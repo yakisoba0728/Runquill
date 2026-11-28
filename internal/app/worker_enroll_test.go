@@ -443,4 +443,10 @@ func TestWorkerEnrollmentCodeStaysOffTheCommandLine(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "not both") || strings.Contains(err.Error(), code) {
 		t.Fatalf("both code forms were accepted: %v", err)
 	}
+	// The argv form still passes validation; the plain-HTTP manager stops it before Docker or the network.
+	err = workerCommand(t.Context(), []string{"enroll", "--name", testWorkerName, "--manager", "http://workers.example.test",
+		"--token-file", filepath.Join(t.TempDir(), "worker.token"), "--code", code})
+	if err == nil || !strings.Contains(err.Error(), "requires HTTPS") {
+		t.Fatalf("--code was not accepted for compatibility: %v", err)
+	}
 }

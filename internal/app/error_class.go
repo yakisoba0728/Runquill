@@ -9,11 +9,24 @@ import (
 // GitHub error text, which can name hosts, paths and engine output. Panel
 // sessions keep the text.
 
-// classifyError maps raw error text to host_unreachable, auth_failed, timeout,
-// github_api or unknown. It never returns any of its input.
+// errorCodes are what classifyError returns; a code passes through unchanged,
+// so text classified once (such as a live diagnostic) stays the same.
+var errorCodes = []string{"host_unreachable", "auth_failed", "timeout", "github_api", "unknown",
+	"runner_image_pending", "runner_image_rejected", "waiting_for_github_queue"}
+
+// classifyError maps raw error text to one of errorCodes. Apart from a code
+// it is given, it never returns any of its input.
 func classifyError(text string) string {
-	if text == "" {
-		return ""
+	switch {
+	case text == "" || slices.Contains(errorCodes, text):
+		return text
+	// Runquill's own waiting reasons, as retryDiagnostic sorts them.
+	case strings.HasPrefix(text, imageWaitPrefix):
+		return "runner_image_pending"
+	case strings.HasPrefix(text, "select runner image: "):
+		return "runner_image_rejected"
+	case strings.HasPrefix(text, "provision runner: waiting for GitHub to queue job"):
+		return "waiting_for_github_queue"
 	}
 	t := strings.ToLower(text)
 	has := func(words ...string) bool {

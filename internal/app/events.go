@@ -52,8 +52,8 @@ func (s *panelSubscriber) offer(event panelEvent) {
 }
 
 // panelEventHub builds the snapshot once per interval for every subscriber.
-// The snapshot does not vary by identity: /snapshot serves one copy to all
-// fleet:read callers, so no per-visibility grouping is needed.
+// One hub serves panel sessions and another API tokens, whose snapshot
+// carries error codes; within a hub the snapshot does not vary by identity.
 type panelEventHub struct {
 	source     func() ([]byte, error)
 	interval   time.Duration

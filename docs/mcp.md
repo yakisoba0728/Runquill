@@ -32,7 +32,7 @@ Use `fleet:read` for agent inspection. For a state change authorized by the oper
 
 Create a `fleet:read` API token under **API tokens** in the panel’s user menu. The endpoint accepts API tokens only: a browser session cookie is always refused with HTTP 401, so a web page cannot use your panel session to call it. A request that carries an `Origin` header must come from the panel origin. One manager runs at most 4 MCP requests at a time, each limited to 5 seconds.
 
-Tools return error codes instead of raw host, retry and GitHub error text, which can name hosts, paths and engine output. A host error, retry reason, pool error, a diagnostic message that quotes an error, and the last error in an expired job's failure read `host_unreachable`, `auth_failed`, `timeout`, `github_api` or `unknown`. The panel shows signed-in users the full text.
+Tools return error codes instead of raw host, retry and GitHub error text, which can name hosts, paths and engine output. A host error, retry reason, pool error, a diagnostic message that quotes an error, and the last error in an expired job's failure read `host_unreachable`, `auth_failed`, `timeout`, `github_api` or `unknown`, and Runquill's own waits read `runner_image_pending`, `runner_image_rejected` or `waiting_for_github_queue`. The panel shows signed-in users the full text.
 
 The endpoint speaks MCP revision `2026-07-28` statelessly and revision `2025-11-25` for clients that start with `initialize`. Clients that only support older revisions are refused with an unsupported-version error.
 
