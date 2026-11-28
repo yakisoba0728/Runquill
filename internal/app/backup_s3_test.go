@@ -277,6 +277,7 @@ func TestS3CatchUpAndRemoteRetention(t *testing.T) {
 	}
 	fake.objects["fleet/a/notes.txt"] = []byte("keep")
 	fake.objects["fleet/a/runquill-queue-old.sqlite3"] = []byte("keep")
+	fake.objects["fleet/a/runquill-queue-x/runquill-queue-20200101T000000Z.sqlite3.sealed"] = []byte("nested")
 	fake.objects["fleet/a/runquill-queue-20200101T000000Z.sqlite3.sealed"] = []byte("old")
 	fake.objects["fleet/b/runquill-queue-20200101T000000Z.sqlite3.sealed"] = []byte("other prefix")
 	fake.failPuts = 1
@@ -293,7 +294,7 @@ func TestS3CatchUpAndRemoteRetention(t *testing.T) {
 		t.Fatalf("catch-up: %+v, %v", result, err)
 	}
 	want := []string{"fleet/a/notes.txt", "fleet/a/" + names[1], "fleet/a/" + names[2], "fleet/a/runquill-queue-old.sqlite3",
-		"fleet/b/runquill-queue-20200101T000000Z.sqlite3.sealed"}
+		"fleet/a/runquill-queue-x/runquill-queue-20200101T000000Z.sqlite3.sealed", "fleet/b/runquill-queue-20200101T000000Z.sqlite3.sealed"}
 	if got := fake.keys(); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("remote keys after retention:\n%v\nwant\n%v", got, want)
 	}

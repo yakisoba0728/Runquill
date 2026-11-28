@@ -37,7 +37,7 @@ Add these variables to copy each scheduled backup to a bucket.
 | `RUNQUILL_BACKUP_S3_ENDPOINT` | required | Endpoint URL without a path, such as `https://s3.eu-central-1.amazonaws.com`. HTTP is allowed only for a loopback address. |
 | `RUNQUILL_BACKUP_S3_BUCKET` | required | Bucket name. |
 | `RUNQUILL_BACKUP_S3_REGION` | `us-east-1` | Signing region. |
-| `RUNQUILL_BACKUP_S3_PREFIX` | empty | Key prefix such as `runquill/`. |
+| `RUNQUILL_BACKUP_S3_PREFIX` | empty | Key prefix such as `runquill/`. Give each manager its own prefix. |
 | `RUNQUILL_BACKUP_S3_ACCESS_KEY_ID` | required | Access key. |
 | `RUNQUILL_BACKUP_S3_SECRET_ACCESS_KEY` | | Secret key. Set this or the file variant. |
 | `RUNQUILL_BACKUP_S3_SECRET_ACCESS_KEY_FILE` | | Read the secret key from a file. |
@@ -45,7 +45,7 @@ Add these variables to copy each scheduled backup to a bucket.
 | `RUNQUILL_BACKUP_S3_KEEP` | `7` | Objects to keep under the prefix, `0` to `1000`. `0` never deletes. |
 | `RUNQUILL_BACKUP_S3_ALLOW_PLAINTEXT` | `false` | Allow unsealed uploads. |
 
-Runquill refuses to upload an unsealed backup. With a schedule and a bucket configured but no passphrase, the manager does not start unless `RUNQUILL_BACKUP_S3_ALLOW_PLAINTEXT=true`, and then it logs a warning for every unsealed upload. `runquill backup --upload` without `--seal` is refused the same way. Uploads use AWS Signature Version 4, never follow redirects, and are confirmed by comparing the object size. After each run the manager uploads any kept local backup not yet confirmed, oldest first, then deletes the oldest Runquill objects beyond `RUNQUILL_BACKUP_S3_KEEP`. A failed upload is retried at the next run.
+Runquill refuses to upload an unsealed backup. With a schedule and a bucket configured but no passphrase, the manager does not start unless `RUNQUILL_BACKUP_S3_ALLOW_PLAINTEXT=true`, and then it logs a warning for every unsealed upload. `runquill backup --upload` without `--seal` is refused the same way. Uploads use AWS Signature Version 4, never follow redirects, and are confirmed by comparing the object size. After each run the manager uploads any kept local backup not yet confirmed, oldest first, then deletes the oldest Runquill objects beyond `RUNQUILL_BACKUP_S3_KEEP`. Retention lists only keys under the prefix and deletes only objects directly under it named `runquill-queue-YYYYMMDDTHHMMSSZ.sqlite3` or `.sqlite3.sealed`. Other objects and deeper keys are left alone. Objects are not tagged with the manager that wrote them, so two managers sharing one prefix prune each other's backups. A failed upload is retried at the next run.
 
 `runquill backup --upload --seal` makes and uploads a single backup with the same settings. Add `--output FILE` to keep a local copy too. Without it, the backup is staged in a private directory inside `RUNQUILL_BACKUP_DIR`, or beside the queue when that is unset, and deleted afterwards.
 
