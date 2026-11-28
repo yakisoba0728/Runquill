@@ -50,7 +50,7 @@ scrape_configs:
       credentials_file: /path/to/runquill/metrics-token
 ```
 
-K3s에서는 매니저 설정에 `RUNQUILL_METRICS_ADDR=127.0.0.1:9090`을 추가하고 매니저를 재시작합니다. 같은 Pod의 수집기를 쓰거나, 로컬에서 확인할 때는 `kubectl -n runquill-system port-forward deployment/runquill 9090:9090`을 사용합니다. 루프백이 아닌 주소에서 수집하려면 토큰을 Kubernetes Secret으로 마운트하고 네트워크 접근을 수집기로 제한합니다.
+K3s에서는 매니저 설정에 `RUNQUILL_METRICS_ADDR=127.0.0.1:9090`을 추가하고 매니저를 재시작합니다. 같은 Pod의 수집기를 쓰거나, 로컬에서 확인할 때는 `kubectl -n runquill-system port-forward deployment/runquill 9090:9090`을 사용합니다. 루프백이 아닌 주소에서 수집하려면 토큰을 Kubernetes Secret으로 마운트하고 네트워크 접근을 수집기로 제한합니다. 기본 매니페스트의 `runquill-manager` NetworkPolicy는 8080과 8081 포트만 허용하므로 메트릭 포트를 추가하고 허용 출처를 수집기로 지정합니다.
 
 메트릭 값은 운영 현황 전체를 나타냅니다. 샘플에는 저장소, 작업, 러너 식별자가 없습니다. 아래의 탄력적 한도 게이지만 호스트 라벨을 가지며, 작업 단계 히스토그램만 풀과 백엔드 라벨을 가집니다.
 
