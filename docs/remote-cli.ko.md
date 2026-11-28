@@ -38,6 +38,8 @@ runquill jobs list --token-file ~/.config/runquill/token --outcome failed --sinc
 
 `hosts:write`와 `jobs:write` 토큰은 소유자가 Operator나 Admin이어야 합니다. 토큰에는 범위가 하나뿐이므로 운영 현황을 조회하고 변경하려면 토큰 두 개가 필요합니다.
 
+패널은 API 토큰에 오류 원문 대신 오류 코드를 돌려주므로, 호스트 오류, 재시도 이유, `fleet status`의 문제에는 `host_unreachable`, `auth_failed`, `timeout`, `github_api`, `unknown` 중 하나가 표시됩니다. [역할과 토큰](panel.ko.md#역할과-토큰)을 참고하세요.
+
 `runquill hosts --help`처럼 `runquill GROUP --help`를 실행하면 모든 명령을 표준 출력에 보여 줍니다. 명령 뒤에 `--help`를 붙이면 그 명령의 플래그도 표준 출력에 보여 주고 상태 코드 0으로 종료합니다. 어느 명령에든 `--json`을 붙이면 기계가 읽을 수 있는 형식으로 출력합니다. `jobs list`는 패널의 `GET /api/jobs` 페이지를, `jobs show`는 `GET /api/jobs/{id}` 행을 출력합니다. `runners list`와 `hosts list`는 스냅샷의 `runner_inventory`와 `fleet.hosts` 배열을 출력합니다. `usage`, `usage --rightsizing`, `elastic`은 `GET /api/usage`, `GET /api/usage/rightsizing`, `GET /api/elastic`을 출력하며, 여기에는 대기 시간의 p50과 p95, 보관 중인 모든 결정도 들어 있습니다. `fleet status`는 MCP `fleet_status` 결과를, `pools list`는 자체 요약을 출력합니다. 변경 명령은 `{"job_id":…,"action":…}` 또는 `{"host":…,"cordoned":…}`를 출력합니다.
 
 CLI는 성공하면 상태 코드 0, 패널이 요청을 거부하거나 처리하지 못하면 1, 인자가 잘못되었거나 URL이나 토큰이 없으면 2로 종료합니다. `fleet status --check`는 요약에 문제가 있으면 그 내용을 출력한 뒤 상태 코드 1로 종료하므로, 예약 점검에서 이를 알림 조건으로 쓸 수 있습니다. 주소가 `404 page not found`만 응답하면 CLI는 그 주소에서 패널 API를 제공하지 않는다고 덧붙입니다. `runquill panel --demo`에는 API가 없고, 이전 버전의 매니저에는 새 엔드포인트가 없습니다.

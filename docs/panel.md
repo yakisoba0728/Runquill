@@ -64,6 +64,8 @@ A token has exactly one scope and reaches only the routes of that scope. A `host
 | `hosts:write` | `POST /api/hosts/cordon` |
 | `jobs:write` | `POST /api/jobs/{id}/cancel`, `POST /api/jobs/{id}/retry` |
 
+API tokens read error codes instead of raw error text. In `GET /snapshot`, `GET /api/events`, `GET /api/jobs` and `GET /api/jobs/{id}`, the fields `docker_error`, host `error`, job `retry_reason` and `pool_error`, a diagnostic `message` that quotes a retry or validation error, and the last error quoted in an expired job's `failure` hold one of `host_unreachable`, `auth_failed`, `timeout`, `github_api` or `unknown`, because that text can name hosts, paths and engine output. Signed-in panel sessions keep the text. Check the manager logs or the panel for the details.
+
 Each member may hold at most 50 unexpired tokens; revoke one before creating another. `GET /api/tokens` returns 100 tokens per page, newest first. Pass the last ID as `before` for the next page. When an administrator lowers a member's role, Runquill deletes that member's tokens whose scope the new role no longer permits. Promoting the member again does not restore them.
 
 A panel sign-in lasts 12 hours, and signing in again starts a separate session. `POST /api/logout/others` ends your other sessions and keeps the current one.

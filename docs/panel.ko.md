@@ -64,6 +64,8 @@
 | `hosts:write` | `POST /api/hosts/cordon` |
 | `jobs:write` | `POST /api/jobs/{id}/cancel`, `POST /api/jobs/{id}/retry` |
 
+API 토큰은 원문 오류 대신 오류 코드를 받습니다. 오류 원문에는 호스트 이름, 경로, 엔진 출력이 들어갈 수 있으므로, `GET /snapshot`, `GET /api/events`, `GET /api/jobs`, `GET /api/jobs/{id}`의 `docker_error`, 호스트 `error`, 작업 `retry_reason`과 `pool_error`, 재시도나 검증 오류를 그대로 옮긴 진단 `message`, 만료된 작업의 `failure`에 인용된 마지막 오류에는 `host_unreachable`, `auth_failed`, `timeout`, `github_api`, `unknown` 중 하나가 들어갑니다. 로그인한 패널 세션은 원문을 그대로 봅니다. 자세한 내용은 매니저 로그나 패널에서 확인하세요.
+
 구성원 한 명은 만료되지 않은 토큰을 최대 50개까지 가질 수 있습니다. 더 만들려면 먼저 하나를 폐기하세요. `GET /api/tokens`는 최신순으로 한 페이지에 100개를 돌려줍니다. 다음 페이지는 마지막 ID를 `before`로 넘겨 받습니다. 관리자가 구성원의 역할을 낮추면, 새 역할로는 만들 수 없는 범위의 토큰을 Runquill이 삭제합니다. 역할을 다시 올려도 삭제된 토큰은 돌아오지 않습니다.
 
 패널 로그인은 12시간 동안 유지되고, 다시 로그인하면 별도의 세션이 생깁니다. `POST /api/logout/others`는 현재 세션만 남기고 다른 세션을 모두 끝냅니다.

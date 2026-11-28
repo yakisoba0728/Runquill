@@ -408,7 +408,7 @@ func TestMCPToolsReadPanelData(t *testing.T) {
 
 	var got mcpJob
 	f.toolOK("get_job", map[string]any{"id": 3}, &got)
-	if got.ID != 3 || got.Outcome != "waiting" || got.RetryReason != "provision runner: boom" || got.Status != "RETRY" ||
+	if got.ID != 3 || got.Outcome != "waiting" || got.RetryReason != "unknown" || got.Status != "RETRY" ||
 		got.Diagnostic == nil || got.URL != "https://github.com/owner/lib/actions/runs/903/job/3" {
 		t.Fatalf("get_job 3: %+v", got)
 	}
