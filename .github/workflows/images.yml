@@ -90,10 +90,47 @@ jobs:
           test "$(docker run --rm runquill-manager:ci --version)" = "$VERSION"
           docker run --rm --entrypoint sh runquill-manager:ci -c \
             'runquill panel --demo --port 8081 & sleep 2; wget -q -O - http://127.0.0.1:8081/ | grep -q assets/panel- && wget -q -O /dev/null http://127.0.0.1:8081/theme.js'
+      # Image scans only report: base images change outside this repository.
+      - name: Scan the manager image
+        if: matrix.arch == 'amd64'
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: runquill-manager:ci
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          cache: false
+          output: ${{ runner.temp }}/trivy-manager.txt
+      - name: Scan the default runner image
+        if: matrix.arch == 'amd64'
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: runquill-runner:ci
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          cache: false
+          timeout: 10m
+          skip-setup-trivy: true
+          output: ${{ runner.temp }}/trivy-runner.txt
+      - name: Report image vulnerabilities
+        if: matrix.arch == 'amd64'
+        run: |
+          {
+            echo '### HIGH and CRITICAL vulnerabilities with fixes (report only)'
+            for image in manager runner; do
+              printf '#### %s\n```\n' "$image"
+              cat "$RUNNER_TEMP/trivy-$image.txt" || echo 'The scan did not finish.'
+              printf '```\n'
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: true
+          # zizmor: ignore[cache-poisoning] the expression keeps the Go cache off when publishing
+          cache: ${{ !inputs.publish }}
           cache-dependency-path: go.sum
       - name: Exercise nested Docker
         env:
@@ -177,6 +214,28 @@ jobs:
         run: |
           docker run --rm --entrypoint bash runquill-runner:ci -ec \
             'test "$(id -u runner):$(id -g runner)" = 1001:1001; runuser -u runner -- ./bin/Runner.Listener --version; dockerd --version'
+      - name: Scan the runner image
+        if: matrix.arch == 'amd64'
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: runquill-runner:ci
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          cache: false
+          timeout: 10m
+          output: ${{ runner.temp }}/trivy-runner.txt
+      - name: Report image vulnerabilities
+        if: matrix.arch == 'amd64'
+        env:
+          RUNNER_VARIANT: ${{ matrix.os }}
+        run: |
+          {
+            printf '### %s runner: HIGH and CRITICAL vulnerabilities with fixes (report only)\n```\n' "$RUNNER_VARIANT"
+            cat "$RUNNER_TEMP/trivy-runner.txt" || echo 'The scan did not finish.'
+            printf '```\n'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Push the tested native image
         if: inputs.publish
         env:
