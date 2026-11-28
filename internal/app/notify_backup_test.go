@@ -26,17 +26,29 @@ func TestNotifyScheduledBackupFailureAndRecovery(t *testing.T) {
 	}
 	srv, sink := notifyTestServer(t, nil)
 	n := notifyTestNew(t, notifyConfig{URL: srv.URL})
-	deps := backupScheduleDeps{config: cfg, database: live, status: &backupStatus{}, notify: n}
+	// Backup names have one-second precision, so each run gets its own hour; two runs in the same second
+	// would collide on the name and the second would fail.
+	clock := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	status := &backupStatus{}
+	deps := backupScheduleDeps{config: cfg, database: live, status: status, notify: n, now: func() time.Time { return clock }}
 	missing := deps
 	missing.database = filepath.Join(root, "missing.sqlite3")
+	run := func(ctx context.Context, deps backupScheduleDeps, wantError bool) {
+		t.Helper()
+		clock = clock.Add(time.Hour)
+		runScheduledBackup(ctx, deps)
+		if ctx.Err() == nil && (status.Snapshot().Error != "") != wantError {
+			t.Fatalf("backup status %+v, want error %t", status.Snapshot(), wantError)
+		}
+	}
 
-	runScheduledBackup(t.Context(), deps)    // nothing to recover from
-	runScheduledBackup(t.Context(), missing) // backup_failed
-	runScheduledBackup(t.Context(), missing) // repeated inside the cooldown
+	run(t.Context(), deps, false)   // nothing to recover from
+	run(t.Context(), missing, true) // backup_failed
+	run(t.Context(), missing, true) // repeated inside the cooldown
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	runScheduledBackup(cancelled, deps) // an interrupted run reports nothing
-	runScheduledBackup(t.Context(), deps)
+	run(cancelled, deps, false) // an interrupted run reports nothing
+	run(t.Context(), deps, false)
 	notifyTestClose(t, n)
 	if got, want := sink.kinds(), []string{"backup_failed", "backup_recovered"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("kinds = %v, want %v", got, want)
