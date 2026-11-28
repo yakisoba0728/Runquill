@@ -5,6 +5,7 @@ export type Role = "viewer" | "operator" | "admin";
 export interface User {
   login: string;
   role: Role;
+  github_id?: number;
 }
 
 export interface Host {

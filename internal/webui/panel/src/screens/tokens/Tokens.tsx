@@ -1,8 +1,9 @@
 // API tokens (design §3.7, §4.9), every role, with the browser session only. GET/POST /api/tokens, DELETE
 // /api/tokens/{id}. Viewers can issue fleet:read only (the server checks too). A new secret shows once in a copy field;
-// Hide token, revoking it or leaving the screen drops it. Ported from the tokens block of v1 team.js.
+// Hide token, revoking it or leaving the screen drops it. Ported from the tokens block of v1 team.js. Admins see every
+// member's tokens, 100 a page with a `before` cursor, with an Owner column read from GET /api/team.
 import { Button, DataTable, Field, Input, Select, toast, type Column } from "@yakihyuk0728/stratum-ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { send } from "../../actions";
 import { errorText, request, type ApiError } from "../../api";
 import { Notice, Page } from "../../components";
@@ -10,14 +11,41 @@ import { CopyField } from "../../components/CopyField";
 import { confirm } from "../../dialogs";
 import { calendarDay } from "../../format";
 import { t } from "../../i18n";
-import { useRequest } from "../../request";
-import { can } from "../../session";
+import { useOlder, useRequest } from "../../request";
+import { can, currentUser } from "../../session";
 
 interface Token {
   id: number;
+  user_id: number;
   name: string;
   scope: string;
   expires_at: number;
+}
+
+const pageSize = 100;
+const teamPages = 50;
+
+/** Admins only: account ID to login for the whole team (GET /api/team, 100 a page). A failed page keeps what was read. */
+function useLogins(enabled: boolean) {
+  const [logins, setLogins] = useState<ReadonlyMap<number, string>>(new Map());
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    void (async () => {
+      const found = new Map<number, string>();
+      let after = 0;
+      for (let page = 0; page < teamPages; page++) {
+        const list = await request<{ github_id: number; login?: string }[]>("./api/team?after=" + after, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        for (const member of list) if (member.login) found.set(member.github_id, member.login);
+        setLogins(new Map(found));
+        if (list.length < pageSize) return;
+        after = list.at(-1)!.github_id;
+      }
+    })().catch(() => {});
+    return () => controller.abort();
+  }, [enabled]);
+  return logins;
 }
 
 const scopes: [string, string][] = [
@@ -29,6 +57,17 @@ const scopeLabel = (scope: string) => t(scopes.find(([value]) => value === scope
 
 export default function Tokens() {
   const tokens = useRequest<Token[]>("./api/tokens");
+  const older = useOlder(tokens.data, pageSize, (before) => "./api/tokens?before=" + before);
+  const rows = useMemo(() => [...(tokens.data ?? []), ...older.rows], [tokens.data, older.rows]);
+  const admin = can("admin");
+  const logins = useLogins(admin);
+  const me = currentUser();
+  const mine = (token: Token) => !admin || token.user_id === me?.github_id;
+  const owner = (token: Token) => {
+    const login = logins.get(token.user_id);
+    const name = login ? "@" + login : t("GitHub ID {id}", { id: token.user_id });
+    return token.user_id === me?.github_id ? t("{name} (you)", { name }) : name;
+  };
   const [name, setName] = useState("");
   const [scope, setScope] = useState("fleet:read");
   const [days, setDays] = useState("30");
@@ -72,7 +111,9 @@ export default function Tokens() {
   };
 
   const revoke = async (token: Token, button: HTMLElement) => {
-    if (!await confirm({ title: t("Revoke the token {name}?", { name: token.name }), confirmLabel: t("Revoke"), danger: true, returnFocus: button })) return;
+    const title = mine(token) ? t("Revoke the token {name}?", { name: token.name })
+      : t("Revoke the token {name} of {owner}?", { name: token.name, owner: owner(token) });
+    if (!await confirm({ title, confirmLabel: t("Revoke"), danger: true, returnFocus: button })) return;
     if (await send("DELETE", "./api/tokens/" + encodeURIComponent(token.id)) === undefined) return;
     if (issued?.id === token.id) hide();
     toast(t("Token revoked."));
@@ -81,10 +122,12 @@ export default function Tokens() {
 
   const columns: Column<Token>[] = [
     { key: "name", header: t("Name"), cell: (token) => token.name },
+    ...(admin ? [{ key: "owner", header: t("Owner"), cell: owner }] : []),
     { key: "scope", header: t("Scope"), cell: (token) => <>{scopeLabel(token.scope)}<span className="block-sub font-mono">{token.scope}</span></> },
     { key: "expires", header: t("Expires"), align: "end", width: 150, cell: (token) => calendarDay(token.expires_at) },
     { key: "action", header: <span className="sr-only">{t("Actions")}</span>, align: "end", width: 120, cell: (token) => (
-      <Button size="sm" variant="secondary" aria-label={t("Revoke the token {name}", { name: token.name })}
+      <Button size="sm" variant="secondary" aria-label={mine(token) ? t("Revoke the token {name}", { name: token.name })
+        : t("Revoke the token {name} of {owner}", { name: token.name, owner: owner(token) })}
         onClick={(event) => void revoke(token, event.currentTarget)}>{t("Revoke")}</Button>
     ) },
   ];
@@ -128,9 +171,15 @@ export default function Tokens() {
           <Button variant="secondary" size="sm" onClick={tokens.reload}>{t("Try again")}</Button>
         </Notice>
       )}
-      <DataTable aria-label={t("API tokens")} className="rows-2" columns={columns} rows={tokens.data ?? []} getRowId={(token) => token.id}
+      <DataTable aria-label={t("API tokens")} className="rows-2" columns={columns} rows={rows} getRowId={(token) => token.id}
         loading={tokens.loading && !tokens.data}
         empty={t(tokens.error ? "API tokens are unavailable." : "No active API tokens. Create one when a script needs access.")} />
+      {older.error && <Notice tone="danger" role="alert"><p>{older.error}</p></Notice>}
+      {older.more && (
+        <div className="table-foot">
+          <Button variant="secondary" loading={older.loading} onClick={older.load}>{t("Load older tokens")}</Button>
+        </div>
+      )}
     </Page>
   );
 }

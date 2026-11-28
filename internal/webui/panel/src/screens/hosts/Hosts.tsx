@@ -148,8 +148,9 @@ function resourceColumns(hosts: Map<string, Host>, measured: boolean): Column<Re
 /** GET /api/hosts/resources every 30s (5s while a disk measurement runs, 60s after an error); ?disk=1 measures. */
 function useResources() {
   const [measure, setMeasure] = useState(false);
+  // keep: the table stays while the address switches to ?disk=1 and back.
   const loaded = useRequest<ResourceReport>("./api/hosts/resources" + (measure ? "?disk=1" : ""), {
-    poll: (data, error) => (error ? 60000 : data?.disk_measuring ? 5000 : 30000),
+    poll: (data, error) => (error ? 60000 : data?.disk_measuring ? 5000 : 30000), keep: true,
   });
   // Once the measurement is done, plain requests return it from the manager's 10-minute cache.
   useEffect(() => {

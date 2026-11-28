@@ -7,6 +7,7 @@ import { errorText, request, type ApiError } from "../../api";
 import { Notice, Page } from "../../components";
 import { confirm } from "../../dialogs";
 import { t } from "../../i18n";
+import { checkUser, currentUser } from "../../session";
 import type { Role } from "../../types";
 
 interface Member {
@@ -108,6 +109,12 @@ export default function Team() {
     if (question && !await confirm({ title: question, confirmLabel: t(update.disabled ? "Disable" : "Change role"), danger: update.disabled, returnFocus })) return false;
     if (await send("PUT", "./api/team/" + encodeURIComponent(member.github_id), update) === undefined) return false;
     toast(t(done));
+    // Your own role: the shell drops the admin screens, this one included, once /api/me says so.
+    const me = currentUser();
+    if (me && (me.github_id === member.github_id || (!!member.login && member.login.toLowerCase() === me.login.toLowerCase()))) {
+      await checkUser();
+      if (currentUser()?.role !== "admin") return true;
+    }
     await load();
     return true;
   };

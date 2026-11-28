@@ -1086,5 +1086,12 @@
   "{n} jobs were stopped at their memory limit": "작업 {n}개가 메모리 한도로 종료되었습니다",
   "All states": "모든 상태",
   "{shown} of {total} shown": "{total}개 중 {shown}개 표시",
-  "Show more": "더 보기"
+  "Show more": "더 보기",
+  "Worker enrollments": "워커 등록",
+  "Owner": "소유자",
+  "{name} (you)": "{name} (나)",
+  "Revoke the token {name} of {owner}?": "{owner}의 {name} 토큰을 폐기할까요?",
+  "Revoke the token {name} of {owner}": "{owner}의 {name} 토큰 폐기",
+  "Load older tokens": "이전 토큰 더 보기",
+  "Your role changed to {role}.": "내 역할이 {role}(으)로 바뀌었습니다."
 }

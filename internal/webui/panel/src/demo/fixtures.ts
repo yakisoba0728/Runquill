@@ -12,7 +12,7 @@ function rows(): HistoryJob[] {
   });
   return [
     row(4828, "pattern-kit", "waiting", { pool: "build", runner_os: "ubuntu2004", queued_at: at(58), wait_seconds: 58,
-      runner_label: "runquill-18062-1-os__ubuntu2004__check", retry_at: at(-12),
+      runner_label: "runquill-18062-1-os__ubuntu2004__check", retry_at: at(-300),
       retry_reason: 'select runner image: runner image "ubuntu2004" is not in the runner image catalogue; add it to RUNQUILL_RUNNER_IMAGES' }),
     row(4826, "papertrail", "running", { pool: "default", host: "local", queued_at: at(119), started_at: at(110), wait_seconds: 5 }),
     row(4824, "pattern-kit", "running", { pool: "build", runner_os: "ubuntu2204", host: "builder-west",
