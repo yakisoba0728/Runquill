@@ -22,6 +22,8 @@ const wait = (row: UsageTotals, seconds: number) => (row.wait_count ? duration(s
 const metrics: Record<string, { label: string; value: (row: Row) => number; text: (row: Row) => string }> = {
   jobs: { label: "Finished jobs", value: (row) => row.jobs, text: (row) => number(row.jobs) },
   failed: { label: "Failed", value: (row) => row.failed, text: (row) => number(row.failed) },
+  github_succeeded: { label: "Succeeded on GitHub", value: (row) => row.github_succeeded, text: (row) => number(row.github_succeeded) },
+  github_failed: { label: "Failed on GitHub", value: (row) => row.github_failed, text: (row) => number(row.github_failed) },
   runner: { label: "Runner time", value: (row) => row.runner_seconds, text: (row) => duration(row.runner_seconds) },
   p50: { label: "Median wait", value: (row) => (row.wait_count ? row.wait_p50_seconds : 0), text: (row) => wait(row, row.wait_p50_seconds) },
   p95: { label: "95th percentile wait", value: (row) => (row.wait_count ? row.wait_p95_seconds : 0), text: (row) => wait(row, row.wait_p95_seconds) },
@@ -54,6 +56,8 @@ function UsageTab({ params }: { params: URLSearchParams }) {
     { key: "key", header: t(groupLabels[shownGroup]), sticky: true, width: 170, cell: (row) => keyLabel(shownGroup, row.key) },
     { key: "jobs", header: t("Finished jobs"), align: "end", cell: (row) => number(row.jobs) },
     { key: "failed", header: t("Failed"), align: "end", cell: (row) => number(row.failed) },
+    { key: "github_succeeded", header: t("Succeeded on GitHub"), align: "end", cell: (row) => number(row.github_succeeded) },
+    { key: "github_failed", header: t("Failed on GitHub"), align: "end", cell: (row) => number(row.github_failed) },
     { key: "runner", header: t("Runner time"), align: "end", cell: (row) => duration(row.runner_seconds) },
     { key: "p50", header: t("Median wait"), align: "end", cell: (row) => wait(row, row.wait_p50_seconds) },
     { key: "p95", header: t("95th percentile wait"), align: "end", cell: (row) => wait(row, row.wait_p95_seconds) },
@@ -64,6 +68,8 @@ function UsageTab({ params }: { params: URLSearchParams }) {
   const totalRows: [ReactNode, ReactNode][] = totals ? [
     [t("Finished jobs"), number(totals.jobs)],
     [t("Failed in Runquill"), <>{number(totals.failed)}{totals.jobs > 0 && <span className="block-sub">{t("{percent} of jobs", { percent: percent(totals.failed / totals.jobs, 1) })}</span>}</>],
+    [t("Succeeded on GitHub"), number(totals.github_succeeded)],
+    [t("Failed on GitHub"), number(totals.github_failed)],
     [t("Runner time"), <>{duration(totals.runner_seconds)}{totals.jobs > 0 && <span className="block-sub">{t("{time} per job", { time: duration(totals.runner_seconds / totals.jobs) })}</span>}</>],
     [t("Jobs with a known wait"), number(totals.wait_count)],
     [t("Average wait"), wait(totals, totals.wait_avg_seconds)],
@@ -123,7 +129,7 @@ function UsageTab({ params }: { params: URLSearchParams }) {
         <DataTable aria-label={t(tableLabels[shownGroup])} columns={columns} rows={rows} getRowId={(row) => row.key || "-"}
           loading={loaded.loading && !data} empty={<EmptyState title={t("No finished jobs in this range.")} />} />
       </section>
-      <p className="summary-line">{t("Counts finished jobs by the UTC day they ended. Failed means Runquill gave up on the job or it was cancelled; GitHub's own job conclusion is not counted. Runner time runs from provisioning to cleanup. Waits run from queueing to provisioning and are estimated from histogram buckets.")}</p>
+      <p className="summary-line">{t("Counts finished jobs by the UTC day they ended. Failed means Runquill gave up on the job or it was cancelled. Succeeded and failed on GitHub count GitHub's own job conclusion: failure includes timed out and startup failure, and cancelled, skipped or unreported jobs count in neither. Runner time runs from provisioning to cleanup. Waits run from queueing to provisioning and are estimated from histogram buckets.")}</p>
     </>
   );
 }
