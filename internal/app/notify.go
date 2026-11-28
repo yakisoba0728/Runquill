@@ -41,11 +41,15 @@ const (
 type notifyKind string
 
 const (
-	notifyQueueStalled   notifyKind = "queue_stalled"
-	notifyQueueRecovered notifyKind = "queue_recovered"
-	notifyHostOffline    notifyKind = "host_offline"
-	notifyHostRecovered  notifyKind = "host_recovered"
-	notifyJobFailed      notifyKind = "job_failed"
+	notifyQueueStalled      notifyKind = "queue_stalled"
+	notifyQueueRecovered    notifyKind = "queue_recovered"
+	notifyHostOffline       notifyKind = "host_offline"
+	notifyHostRecovered     notifyKind = "host_recovered"
+	notifyJobFailed         notifyKind = "job_failed"
+	notifyBackupFailed      notifyKind = "backup_failed"
+	notifyBackupRecovered   notifyKind = "backup_recovered"
+	notifyGitHubUnreachable notifyKind = "github_unreachable"
+	notifyGitHubRecovered   notifyKind = "github_recovered"
 )
 
 // notifyEvent is one notification. Only the fields relevant to Kind need to be set.
@@ -55,8 +59,8 @@ type notifyEvent struct {
 	Repository string        // job_failed
 	Job        string        // job_failed: job name
 	JobID      int64         // job_failed: GitHub job id
-	Reason     string        // job_failed: short reason
-	Waiting    time.Duration // queue_stalled: age of the oldest queued job
+	Reason     string        // job_failed, backup_failed, github_unreachable: short reason
+	Waiting    time.Duration // queue_stalled: age of the oldest queued job; github_unreachable: failing for
 	Threshold  time.Duration // queue_stalled: configured stall threshold
 	Time       time.Time     // defaults to now when zero
 }
@@ -71,12 +75,20 @@ func (e notifyEvent) key() string {
 		return "host/" + e.Host
 	case notifyJobFailed:
 		return "job/" + e.Repository + "/" + strconv.FormatInt(e.JobID, 10) + "/" + e.Job
+	case notifyBackupFailed, notifyBackupRecovered:
+		return "backup"
+	case notifyGitHubUnreachable, notifyGitHubRecovered:
+		return "github"
 	}
 	return string(e.Kind)
 }
 
 func (e notifyEvent) recovery() bool {
-	return e.Kind == notifyQueueRecovered || e.Kind == notifyHostRecovered
+	switch e.Kind {
+	case notifyQueueRecovered, notifyHostRecovered, notifyBackupRecovered, notifyGitHubRecovered:
+		return true
+	}
+	return false
 }
 
 func (e notifyEvent) text() string {
@@ -96,6 +108,14 @@ func (e notifyEvent) text() string {
 		if e.Reason != "" {
 			s += ": " + e.Reason
 		}
+	case notifyBackupFailed:
+		s = "Runquill: scheduled backup failed: " + e.Reason
+	case notifyBackupRecovered:
+		s = "Runquill: scheduled backups are succeeding again"
+	case notifyGitHubUnreachable:
+		s = fmt.Sprintf("Runquill: GitHub API unavailable for %s: %s", e.Waiting.Round(time.Second), e.Reason)
+	case notifyGitHubRecovered:
+		s = "Runquill: GitHub API access recovered"
 	default:
 		s = "Runquill: " + string(e.Kind)
 	}
@@ -586,4 +606,101 @@ func (a *fleetAlerts) jobFailed(j job, now time.Time, reason string) {
 	}
 	a.notifier.Notify(notifyEvent{Kind: notifyJobFailed, Repository: j.repository, Job: j.route,
 		JobID: j.id, Reason: reason, Time: now})
+}
+
+// notifyReasonLimit keeps an error quoted in a notification short.
+const notifyReasonLimit = 300
+
+func notifyReason(s string) string {
+	if r := []rune(s); len(r) > notifyReasonLimit {
+		return string(r[:notifyReasonLimit]) + "…"
+	}
+	return s
+}
+
+// backupObserved notifies about a finished scheduled backup run from its status: backup_failed while the local
+// backup or the S3 upload fails, and backup_recovered once both succeed again. The errors are already redacted.
+func (n *notifier) backupObserved(s backupSnapshot) {
+	switch {
+	case s.Error != "":
+		n.Notify(notifyEvent{Kind: notifyBackupFailed, Reason: notifyReason(s.Error)})
+	case s.Remote == "failed":
+		n.Notify(notifyEvent{Kind: notifyBackupFailed,
+			Reason: notifyReason(fmt.Sprintf("S3 upload with %d backups pending: %s", s.RemotePending, s.RemoteError))})
+	default:
+		n.Notify(notifyEvent{Kind: notifyBackupRecovered})
+	}
+}
+
+// notifyOutcome passes the outcome of a scheduled backup run to the notifier. runScheduledBackup defers it
+// before its recover, so it runs last and also sees the error of a run that panicked.
+func (d *backupScheduleDeps) notifyOutcome(ctx context.Context) {
+	if d.notify == nil || ctx.Err() != nil {
+		return
+	}
+	d.notify.backupObserved(d.status.Snapshot())
+}
+
+const (
+	// githubAlertAfter is how long GitHub must keep failing before github_unreachable is sent.
+	githubAlertAfter = 10 * time.Minute
+	githubAlertEvery = 30 * time.Second
+)
+
+// githubProblem reports why the manager cannot use GitHub, or "" when it can. It reads what the GitHub client
+// already records: App authentication refused with HTTP 401 or 403, and a rate limit still in force.
+func githubProblem(api *github, now time.Time) string {
+	if api.ready.report(now).GitHubAuth == "failing" {
+		return "GitHub App authentication is failing"
+	}
+	if until := api.backoffUntil(now); !until.IsZero() {
+		return "GitHub API rate limit in force until " + until.UTC().Format(time.RFC3339)
+	}
+	return ""
+}
+
+// githubAlerts turns periodic githubProblem observations into notifications. Like deriveNotifyEvents, it
+// returns the problem event on every observation while the failure lasts and leaves repeats to the cooldown.
+type githubAlerts struct {
+	since       time.Time // start of the current failure; zero while GitHub works
+	unreachable bool
+}
+
+func (a *githubAlerts) observe(now time.Time, problem string) []notifyEvent {
+	if problem == "" {
+		a.since = time.Time{}
+		if !a.unreachable {
+			return nil
+		}
+		a.unreachable = false
+		return []notifyEvent{{Kind: notifyGitHubRecovered, Time: now}}
+	}
+	if a.since.IsZero() {
+		a.since = now
+	}
+	if now.Sub(a.since) < githubAlertAfter {
+		return nil
+	}
+	a.unreachable = true
+	return []notifyEvent{{Kind: notifyGitHubUnreachable, Reason: problem, Waiting: now.Sub(a.since), Time: now}}
+}
+
+// watchGitHub sends github_unreachable and github_recovered until ctx ends.
+func watchGitHub(ctx context.Context, api *github, n *notifier) {
+	if n == nil {
+		return
+	}
+	ticker := time.NewTicker(githubAlertEvery)
+	defer ticker.Stop()
+	var alerts githubAlerts
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-ticker.C:
+			for _, ev := range alerts.observe(now, githubProblem(api, now)) {
+				n.Notify(ev)
+			}
+		}
+	}
 }

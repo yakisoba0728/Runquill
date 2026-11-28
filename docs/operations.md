@@ -137,6 +137,8 @@ Use `docker compose exec -T manager runquill status --json` for scripts and moni
 
 `runquill doctor --json` prints the checks as one JSON document, such as `{"checks":[{"name":"configuration","ok":false,"error":"set RUNQUILL_OWNER"}],"passed":false}`. Passing checks omit `error`. As with the plain output, the command exits with status 1 when any check fails. When a check fails, the plain output ends with a link to [Troubleshooting](#troubleshooting).
 
+Doctor also loads the settings that stop the manager at start when they are invalid: [scheduled backups](backups.md) including the S3 settings, [notifications](#send-notifications), [elastic limits](elastic-limits.md) and the [metrics listener](metrics.md). It reports each one only when it is set, and it does not contact the S3 bucket. Like the manager, it creates `RUNQUILL_BACKUP_DIR` if it is missing. When the queue database exists, doctor runs SQLite's `PRAGMA quick_check` on it read-only. If that finds damage, stop the manager and [recover the queue](#back-up-and-recover-the-queue) from a backup.
+
 Doctor reports the registry mirror setting, each Docker pool’s cache setting and configured warm runner target per host, and cache volume counts on reachable local and SSH hosts with caching enabled.
 
 If GitHub shows a queued job that Runquill has not started, run `docker compose exec manager runquill diagnose OWNER/REPO`. It checks the App’s access using a repository-scoped read-only token, reports the last recorded poll, and explains invalid labels, retries, and worker capacity for queued jobs.
@@ -223,10 +225,12 @@ Set `RUNQUILL_NOTIFY_URL` to an incoming webhook, such as a Slack webhook, to re
 | `queue_stalled`, `queue_recovered` | The oldest queued job without a runner has waited longer than `RUNQUILL_NOTIFY_STALL_AFTER` (default `10m`), and again once that wait drops below the threshold. |
 | `host_offline`, `host_recovered` | A Docker host, outbound worker or the Kubernetes backend cannot be inventoried, and again once it is back. |
 | `job_failed` | Runquill marks a job failed after 24 hours without a start. Panel cancellations do not notify. |
+| `backup_failed`, `backup_recovered` | A [scheduled backup](backups.md) or its S3 upload fails, and again once a later run succeeds at both. `reason` carries the error, with secrets removed. |
+| `github_unreachable`, `github_recovered` | For 10 minutes, GitHub has refused the App's authentication with HTTP 401 or 403, or a GitHub rate limit has kept the manager waiting, and again once that has cleared. Network errors alone do not raise it. |
 
 When a per-repository cap is configured, jobs of a repository that already has an active runner are left out of the stalled-queue age, so a cap alone does not raise `queue_stalled`. A condition that persists is repeated after `RUNQUILL_NOTIFY_COOLDOWN` (default `30m`). Recovery is sent once and only after its problem was notified.
 
-`RUNQUILL_NOTIFY_FORMAT=slack` (the default) posts `text` plus `source`, `kind`, `host`, `repository`, `job` (the runner label), `job_id`, `reason`, `waiting_seconds` and `timestamp`. Use `text` for receivers that accept only `{"text": ...}`. Each event gets up to three attempts with a 10-second timeout, retrying on network errors, HTTP 429 and 5xx. Up to 64 events wait in memory, and the oldest is dropped when the queue is full. On shutdown, the manager waits up to 10 seconds for pending deliveries. With [metrics](metrics.md) enabled, the `runquill_notifications_*` counters track the results.
+`RUNQUILL_NOTIFY_FORMAT=slack` (the default) posts `text` plus `source`, `kind`, `host`, `repository`, `job` (the runner label), `job_id`, `reason`, `waiting_seconds` (how long the queue has waited or GitHub has been unreachable) and `timestamp`. Use `text` for receivers that accept only `{"text": ...}`. Each event gets up to three attempts with a 10-second timeout, retrying on network errors, HTTP 429 and 5xx. Up to 64 events wait in memory, and the oldest is dropped when the queue is full. On shutdown, the manager waits up to 10 seconds for pending deliveries. With [metrics](metrics.md) enabled, the `runquill_notifications_*` counters track the results.
 
 ## Back up and recover the queue
 

@@ -135,6 +135,7 @@ type backupScheduleDeps struct {
 	now        func() time.Time
 	after      func(time.Duration) <-chan time.Time
 	firstDelay time.Duration
+	notify     *notifier // backup_failed and backup_recovered; nil sends none
 }
 
 func (d *backupScheduleDeps) defaults() {
@@ -199,6 +200,7 @@ func latestLocalBackupTime(dir string) (time.Time, bool) {
 
 func runScheduledBackup(ctx context.Context, deps backupScheduleDeps) {
 	deps.defaults()
+	defer deps.notifyOutcome(ctx)
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			message := redactSecrets(fmt.Sprint(recovered), deps.config.secrets()...)
