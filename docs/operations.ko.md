@@ -186,7 +186,7 @@ docker compose exec -T manager runquill status
 
 ## 매니저 설정 추가
 
-매니저는 기본으로 Docker를 사용합니다(`RUNQUILL_BACKEND=docker`). [기본 K3s 매니페스트](../deploy/k3s/runquill.yaml)는 `RUNQUILL_BACKEND=kubernetes`와 `RUNQUILL_K8S_RUNNER_NAMESPACE=runquill-runners`를 설정합니다. Pod 리소스, 노드 선택, 러너 모드는 [K3s 러너 설정](../deploy/k3s/README.md#runner-settings)을 참고하세요.
+매니저는 기본으로 Docker를 사용합니다(`RUNQUILL_BACKEND=docker`). [기본 K3s 매니페스트](../deploy/k3s/runquill.yaml)는 `RUNQUILL_BACKEND=kubernetes`와 `RUNQUILL_K8S_RUNNER_NAMESPACE=runquill-runners`를 설정합니다. Pod 리소스, 노드 선택, 러너 모드는 [K3s 러너 설정](../deploy/k3s/README.ko.md#러너-설정)을 참고하세요.
 
 매니저를 직접 실행할 때 `RUNQUILL_BIND`와 `RUNQUILL_PORT`로 웹훅과 상태 확인 리스너를 설정합니다. 기본값은 각각 `127.0.0.1`과 `8080`입니다. `RUNQUILL_DB`의 기본값은 작업 디렉터리의 `runquill.sqlite3`입니다. 기본 Compose 파일은 컨테이너 안에서 `0.0.0.0`에 바인딩하고 호스트의 루프백 인터페이스에서 8080 포트를 열며, 데이터베이스 기본 경로는 `/data/runquill.sqlite3`입니다.
 

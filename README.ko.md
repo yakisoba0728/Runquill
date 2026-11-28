@@ -44,7 +44,7 @@ runs-on: ${{ format('runquill-{0}-{1}-build', github.run_id, github.run_attempt)
 
 운영 환경마다 매니저 하나를 실행하고 SQLite 대기열은 영구 스토리지에 보관합니다. 신뢰하는 작업 전용 호스트에서 운영하세요. 매니저는 Docker 데몬을 제어할 수 있고, GitHub App 키에는 설치 범위 안의 저장소에 접근할 수 있는 권한이 있습니다.
 
-[Docker 워커와 풀](docs/workers.ko.md) · [K3s 배포](deploy/k3s/README.md)
+[Docker 워커와 풀](docs/workers.ko.md) · [K3s 배포](deploy/k3s/README.ko.md)
 
 ## 문서
 
