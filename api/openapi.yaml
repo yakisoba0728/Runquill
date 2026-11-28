@@ -2418,7 +2418,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '501':
-          description: The runner runs on Kubernetes, an agent:// worker or another unsupported host.
+          description: The runner runs on Kubernetes, an agent:// worker, another unsupported host, or a host that is no longer in the current configuration. The manager connects only to configured hosts, never to a host taken from a stale lease or the request.
           content:
             application/json:
               schema:

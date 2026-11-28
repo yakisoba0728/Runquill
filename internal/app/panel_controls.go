@@ -105,7 +105,7 @@ func (a *panelAccess) register(mux *http.ServeMux, panel *panelState) {
 	registerEventRoutes(mux, a, panel)
 	registerUsageRoutes(mux, a, panel.usagePools)
 	registerMigrateRoutes(mux, a, migrateDeps{})
-	registerRunnerLogRoutes(mux, a)
+	registerRunnerLogRoutes(mux, a, panel)
 	registerBackupRoutes(mux, a)
 	registerMCPRoutes(mux, a, panel)
 }

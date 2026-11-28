@@ -115,7 +115,7 @@ The **Right-sizing** table on **Usage** comes from `GET /api/usage/rightsizing`,
 
 Open **Runners**, select a runner and choose **Logs**. Operators and administrators can read the container output of a runner that currently holds a job. This is the output of the runner process (`docker logs --timestamps`, or `podman logs` with `RUNQUILL_CONTAINER_ENGINE=podman`), not the GitHub step log, which stays on GitHub. Each view is audited as `runner.logs`.
 
-- Only runners on the `local` Docker host and `ssh://` hosts are supported. Kubernetes and `agent://` runners answer that logs are unavailable.
+- Only runners on the `local` Docker host and `ssh://` hosts are supported. Kubernetes and `agent://` runners answer that logs are unavailable. The manager connects only to a host in the current configuration, so a runner whose host was removed from the settings also answers that logs are unavailable.
 - A request returns up to 2000 recent lines, or follows new lines for up to 15 minutes. Output stops at 8 MiB, and runs of 200 or more base64 characters are replaced with `[redacted]` as a second guard for runner credentials.
 - At most 8 log requests run at once. API tokens cannot read logs.
 - The manager reads logs with the CLI that `RUNQUILL_CONTAINER_ENGINE` selects and reaches `ssh://` hosts the same way it starts runners there.
