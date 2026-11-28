@@ -58,7 +58,14 @@ const scopeLabel = (scope: string) => t(scopes.find(([value]) => value === scope
 export default function Tokens() {
   const tokens = useRequest<Token[]>("./api/tokens");
   const older = useOlder(tokens.data, pageSize, (before) => "./api/tokens?before=" + before);
-  const rows = useMemo(() => [...(tokens.data ?? []), ...older.rows], [tokens.data, older.rows]);
+  // Creating and revoking change the list here instead of loading the first page again, which would drop the older
+  // pages already shown. A reload that already has a created token shows it once.
+  const [added, setAdded] = useState<Token[]>([]);
+  const [revoked, setRevoked] = useState<ReadonlySet<number>>(new Set());
+  const rows = useMemo(() => {
+    const seen = new Set<number>(revoked);
+    return [...added, ...(tokens.data ?? []), ...older.rows].filter((token) => !seen.has(token.id) && !!seen.add(token.id));
+  }, [added, revoked, tokens.data, older.rows]);
   const admin = can("admin");
   const logins = useLogins(admin);
   const me = currentUser();
@@ -96,13 +103,13 @@ export default function Tokens() {
     setBusy(true);
     setError("");
     try {
-      const token = await request<{ id: number; secret: string }>("./api/tokens", { method: "POST", data: { name, scope, days: Number(days) } });
+      const { secret, ...token } = await request<Token & { secret: string }>("./api/tokens", { method: "POST", data: { name, scope, days: Number(days) } });
       setCopied("");
-      setIssued({ id: token.id, secret: token.secret });
+      setIssued({ id: token.id, secret });
       setName("");
       setScope("fleet:read");
       setDays("30");
-      tokens.reload();
+      setAdded((list) => [token, ...list]);
     } catch (failure) {
       if ((failure as ApiError).status !== 401) setError(errorText(failure));
     } finally {
@@ -117,7 +124,7 @@ export default function Tokens() {
     if (await send("DELETE", "./api/tokens/" + encodeURIComponent(token.id)) === undefined) return;
     if (issued?.id === token.id) hide();
     toast(t("Token revoked."));
-    tokens.reload();
+    setRevoked((ids) => new Set(ids).add(token.id));
   };
 
   const columns: Column<Token>[] = [

@@ -71,4 +71,19 @@ describe("session", () => {
     expect(meReads()).toBe(1);
     stop();
   });
+
+  it("starts a fresh read when forced, and a read that started earlier cannot bring the old role back", async () => {
+    const answers: ((response: Response) => void)[] = [];
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => answers.push(resolve))));
+    const stale = checkUser(); // e.g. the tab became visible just before the role change
+    const fresh = checkUser({ force: true }); // Team, right after changing your own role
+    expect(answers).toHaveLength(2);
+    answers[1](Response.json({ github_id: 7, login: "octocat", role: "operator" }));
+    await fresh;
+    expect(can("admin")).toBe(false);
+    answers[0](Response.json({ github_id: 7, login: "octocat", role: "admin" }));
+    await stale;
+    expect(can("admin")).toBe(false);
+    expect(can("operator")).toBe(true);
+  });
 });

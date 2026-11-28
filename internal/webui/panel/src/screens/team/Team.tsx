@@ -112,7 +112,7 @@ export default function Team() {
     // Your own role: the shell drops the admin screens, this one included, once /api/me says so.
     const me = currentUser();
     if (me && (me.github_id === member.github_id || (!!member.login && member.login.toLowerCase() === me.login.toLowerCase()))) {
-      await checkUser();
+      await checkUser({ force: true }); // a read started before the PUT may still hold the old role
       if (currentUser()?.role !== "admin") return true;
     }
     await load();

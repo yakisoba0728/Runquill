@@ -146,16 +146,17 @@ function resourceColumns(hosts: Map<string, Host>, measured: boolean): Column<Re
 }
 
 /** GET /api/hosts/resources every 30s (5s while a disk measurement runs, 60s after an error); ?disk=1 measures. */
-function useResources() {
+export function useResources() {
   const [measure, setMeasure] = useState(false);
   // keep: the table stays while the address switches to ?disk=1 and back.
   const loaded = useRequest<ResourceReport>("./api/hosts/resources" + (measure ? "?disk=1" : ""), {
     poll: (data, error) => (error ? 60000 : data?.disk_measuring ? 5000 : 30000), keep: true,
   });
-  // Once the measurement is done, plain requests return it from the manager's 10-minute cache.
+  // Once the measurement is done, plain requests return it from the manager's 10-minute cache. Only a finished ?disk=1
+  // answer counts: while it loads, keep still shows the plain report from before, which says nothing is measuring.
   useEffect(() => {
-    if (measure && loaded.data && !loaded.data.disk_measuring) setMeasure(false);
-  }, [measure, loaded.data]);
+    if (measure && !loaded.loading && !loaded.error && loaded.data && !loaded.data.disk_measuring) setMeasure(false);
+  }, [measure, loaded.data, loaded.loading, loaded.error]);
   return { ...loaded, measure: () => setMeasure(true), measuring: measure || !!loaded.data?.disk_measuring };
 }
 

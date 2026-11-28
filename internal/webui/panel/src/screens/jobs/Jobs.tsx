@@ -13,7 +13,7 @@ import { useScreenCommands, type ScreenCommand } from "../../commands";
 import { Clip, Notice, Page, StatusBadge } from "../../components";
 import { RowMenu, rowMenuTabs } from "../../components/RowMenu";
 import { filterJobs, isGitHubJobURL, jobLists, jobReason, jobStatus, poolName, statusLabel } from "../../fleet";
-import { timeOfDay, date, duration, number } from "../../format";
+import { timeOfDay, date, duration, number, useNow } from "../../format";
 import { fill, t } from "../../i18n";
 import { stratum } from "../../i18n/stratum";
 import { live as liveStore, useLive } from "../../live";
@@ -36,6 +36,30 @@ const emptyText: Record<Exclude<Tab, "history">, string> = {
 /** The address of a job (or of the list, id null) on this screen, keeping the filters. */
 const jobHref = (route: Route, id: number | null, tab: Tab | null) =>
   format(withParams({ screen: "jobs", id: id === null ? undefined : String(id), params: route.params }, { tab }));
+
+interface RowMenuProps {
+  job: Job;
+  onAction: (kind: Action) => void;
+}
+
+function RowActions({ job, onAction, now }: RowMenuProps & { now: number }) {
+  const kinds = jobActions(job, undefined, now);
+  return kinds.length > 0 ? (
+    <RowMenu label={t("{action} for job {id}", { action: t("Actions"), id: job.id })}>
+      {kinds.map((kind) => (
+        <Menu.Item key={kind} tone={kind === "cancel" ? "danger" : undefined} onSelect={() => onAction(kind)}>{t(actionText[kind].label)}</Menu.Item>
+      ))}
+    </RowMenu>
+  ) : null;
+}
+
+const TimedRowActions = (props: RowMenuProps) => <RowActions {...props} now={useNow()} />;
+
+/**
+ * A waiting row's menu: the pane's retry and cancel. A row with a retry delay follows the clock, so Retry now goes
+ * once retry_at passes; the others need no clock (the screen itself does not re-render every second).
+ */
+export const JobRowMenu = (props: RowMenuProps) => (props.job.retry_at ? <TimedRowActions {...props} /> : <RowActions {...props} now={Date.now()} />);
 
 function liveColumns(tab: Tab, menu?: (job: Job) => ReactNode): Column<Job>[] {
   return [
@@ -196,16 +220,7 @@ export default function Jobs({ route }: { route: Route }) {
       refocus(table?.querySelector<HTMLElement>('[role="row"][tabindex="0"]') ?? document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]'));
     });
   };
-  const rowMenu = (job: Job) => {
-    const kinds = jobActions(job);
-    return kinds.length > 0 && (
-      <RowMenu label={t("{action} for job {id}", { action: t("Actions"), id: job.id })}>
-        {kinds.map((kind) => (
-          <Menu.Item key={kind} tone={kind === "cancel" ? "danger" : undefined} onSelect={() => void rowAction(kind, job)}>{t(actionText[kind].label)}</Menu.Item>
-        ))}
-      </RowMenu>
-    );
-  };
+  const rowMenu = (job: Job) => <JobRowMenu job={job} onAction={(kind) => void rowAction(kind, job)} />;
 
   // Keep the last pane content through the SplitView's closing slide.
   const shown = useRef(id);

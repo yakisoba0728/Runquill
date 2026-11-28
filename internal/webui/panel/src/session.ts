@@ -29,16 +29,24 @@ export const useUser = () => useSyncExternalStore(subscribe, currentUser);
 export const can = (role: Role) => !isSample() && hasRole(user, role);
 
 let checking: Promise<void> | null = null;
+let reads = 0;
 
-/** Reads /api/me again and stores the user when the role or login changed. A 401 ends the session in api.ts. */
-export function checkUser(): Promise<void> {
+/**
+ * Reads /api/me again and stores the user when the role or login changed. A 401 ends the session in api.ts. Callers
+ * share a read already running, unless force: a change the caller just made (Team) needs a read that starts after it.
+ * Only the newest read stores its answer, so an older one finishing late cannot bring back the old role.
+ */
+export function checkUser({ force = false } = {}): Promise<void> {
   if (isSample() || !user) return Promise.resolve();
-  checking ??= request<User>("./api/me").then((next) => {
-    if (user && next && (next.role !== user.role || next.login !== user.login)) setUser(next);
+  if (checking && !force) return checking;
+  const read = ++reads;
+  const done: Promise<void> = request<User>("./api/me").then((next) => {
+    if (read === reads && user && next && (next.role !== user.role || next.login !== user.login)) setUser(next);
   }, () => {}).finally(() => {
-    checking = null;
+    if (checking === done) checking = null;
   });
-  return checking;
+  checking = done;
+  return done;
 }
 
 /** Starts checking the role on 403 answers and when the tab shows again; returns the stop. */
