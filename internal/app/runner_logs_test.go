@@ -33,6 +33,11 @@ func newLogFixture(t *testing.T) *logFixture {
 		f.mu.Unlock()
 		return exec.CommandContext(ctx, "sh", "-c", shell)
 	}
+	fleet, err := parseDockerFleet("", "local,ssh://deploy@build-1:2222,agent://gpu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.logs.hosts = func() ([]docker, bool) { return fleet.hosts, true }
 	mux := http.NewServeMux()
 	f.logs.register(mux, f.access)
 	f.handler = mux
@@ -104,6 +109,22 @@ func TestRunnerLogsOnlyForTrackedRunners(t *testing.T) {
 	}
 	if f.lastCall() != nil {
 		t.Fatal("docker ran for an unsupported backend")
+	}
+}
+
+func TestRunnerLogsOnlyReachConfiguredHosts(t *testing.T) {
+	f := newLogFixture(t)
+	if _, err := f.q.Exec(`INSERT INTO jobs (job_id, repository, repository_id, installation_id, route, phase, changed_at, runner_name, runner_host)
+            VALUES (5, 'owner/repo', 8, 9, 'r', 1, 1, 'runquill-5-abcdef012345', 'ssh://attacker@stale-host')`); err != nil {
+		t.Fatal(err)
+	}
+	rec := f.call(http.MethodGet, "/api/runners/runquill-5-abcdef012345/logs?host=ssh://deploy@build-1:2222", "", "operator", false)
+	f.expect(rec, http.StatusNotImplemented)
+	// A removed local host is refused too.
+	f.logs.hosts = func() ([]docker, bool) { return nil, false }
+	f.expect(f.call(http.MethodGet, "/api/runners/runquill-1-abcdef012345/logs", "", "operator", false), http.StatusNotImplemented)
+	if f.lastCall() != nil {
+		t.Fatal("the engine ran for a host outside the configuration:", f.lastCall())
 	}
 }
 

@@ -525,8 +525,10 @@ func (s *mcpServer) snapshot() panelSnapshot {
 		return panelSnapshot{}
 	}
 	s.panel.mu.RLock()
-	defer s.panel.mu.RUnlock()
-	return s.panel.snapshot
+	snapshot := s.panel.snapshot
+	s.panel.mu.RUnlock()
+	// MCP callers always use API tokens.
+	return classifiedSnapshot(snapshot)
 }
 
 type fleetProblem struct {
@@ -718,6 +720,7 @@ func (s *mcpServer) listJobs(ctx context.Context, args mcpArgs) (any, error) {
 		return nil, err
 	}
 	page.addLiveDiagnostics(s.snapshot().Fleet)
+	page.classify()
 	return page, nil
 }
 
@@ -761,6 +764,7 @@ func (s *mcpServer) getJob(ctx context.Context, args mcpArgs) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	classifyJob(&row)
 	out := mcpJob{panelHistoryJob: row}
 	if fleet := s.snapshot().Fleet; fleet != nil {
 		for _, live := range fleet.Jobs {

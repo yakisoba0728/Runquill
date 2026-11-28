@@ -64,6 +64,8 @@ A token has exactly one scope and reaches only the routes of that scope. A `host
 | `hosts:write` | `POST /api/hosts/cordon` |
 | `jobs:write` | `POST /api/jobs/{id}/cancel`, `POST /api/jobs/{id}/retry` |
 
+API tokens read error codes instead of raw error text. In `GET /snapshot`, `GET /api/events`, `GET /api/jobs` and `GET /api/jobs/{id}`, the fields `docker_error`, host `error`, job `retry_reason` and `pool_error`, a diagnostic `message` that quotes a retry or validation error, and the last error quoted in an expired job's `failure` hold one of `host_unreachable`, `auth_failed`, `timeout`, `github_api` or `unknown`, because that text can name hosts, paths and engine output. Runquill's own waits read `runner_image_pending`, `runner_image_rejected` or `waiting_for_github_queue`. Signed-in panel sessions keep the text. Check the manager logs or the panel for the details.
+
 Each member may hold at most 50 unexpired tokens; revoke one before creating another. `GET /api/tokens` returns 100 tokens per page, newest first. Pass the last ID as `before` for the next page. When an administrator lowers a member's role, Runquill deletes that member's tokens whose scope the new role no longer permits. Promoting the member again does not restore them.
 
 A panel sign-in lasts 12 hours, and signing in again starts a separate session. `POST /api/logout/others` ends your other sessions and keeps the current one.
@@ -92,7 +94,7 @@ The theme follows the system by default. Choose Light or Dark from the user menu
 
 ## Live updates
 
-The panel subscribes to `GET /api/events`, a Server-Sent Events stream of the fleet snapshot. The manager checks for changes every 2 seconds, sends a keep-alive every 15 seconds and closes each stream after 10 minutes so the browser reconnects and is authorized again. One manager accepts 64 streams in total and 4 per user.
+The panel subscribes to `GET /api/events`, a Server-Sent Events stream of the fleet snapshot. The manager checks for changes every 2 seconds, sends a keep-alive every 15 seconds and closes each stream after 10 minutes so the browser reconnects and is authorized again. One manager accepts 64 streams for panel sessions and 64 for API tokens, and 4 of each per user.
 
 If the stream does not reopen within 10 seconds, or the server refuses it, the panel polls `GET /snapshot` every 3 seconds and backs off up to 30 seconds while the manager is unreachable. It tries the stream again after 60 seconds. The indicator in the sidebar shows **Live**, **Polling**, **Reconnecting**, **Connection lost** or **Paused while hidden**.
 
@@ -115,7 +117,7 @@ The **Right-sizing** table on **Usage** comes from `GET /api/usage/rightsizing`,
 
 Open **Runners**, select a runner and choose **Logs**. Operators and administrators can read the container output of a runner that currently holds a job. This is the output of the runner process (`docker logs --timestamps`, or `podman logs` with `RUNQUILL_CONTAINER_ENGINE=podman`), not the GitHub step log, which stays on GitHub. Each view is audited as `runner.logs`.
 
-- Only runners on the `local` Docker host and `ssh://` hosts are supported. Kubernetes and `agent://` runners answer that logs are unavailable.
+- Only runners on the `local` Docker host and `ssh://` hosts are supported. Kubernetes and `agent://` runners answer that logs are unavailable. The manager connects only to a host in the current configuration, so a runner whose host was removed from the settings also answers that logs are unavailable.
 - A request returns up to 2000 recent lines, or follows new lines for up to 15 minutes. Output stops at 8 MiB, and runs of 200 or more base64 characters are replaced with `[redacted]` as a second guard for runner credentials.
 - At most 8 log requests run at once. API tokens cannot read logs.
 - The manager reads logs with the CLI that `RUNQUILL_CONTAINER_ENGINE` selects and reaches `ssh://` hosts the same way it starts runners there.

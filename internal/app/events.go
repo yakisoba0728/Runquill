@@ -52,8 +52,8 @@ func (s *panelSubscriber) offer(event panelEvent) {
 }
 
 // panelEventHub builds the snapshot once per interval for every subscriber.
-// The snapshot does not vary by identity: /snapshot serves one copy to all
-// fleet:read callers, so no per-visibility grouping is needed.
+// One hub serves panel sessions and another API tokens, whose snapshot
+// carries error codes; within a hub the snapshot does not vary by identity.
 type panelEventHub struct {
 	source     func() ([]byte, error)
 	interval   time.Duration
@@ -79,19 +79,30 @@ func newPanelEventHub(source func() ([]byte, error), interval time.Duration) *pa
 		nextID: uint64(time.Now().UnixMilli())}
 }
 
-func panelSnapshotSource(panel *panelState) func() ([]byte, error) {
+func panelSnapshotSource(panel *panelState, classified bool) func() ([]byte, error) {
 	return func() ([]byte, error) {
 		panel.mu.RLock()
 		snapshot := panel.snapshot
 		panel.mu.RUnlock()
+		if classified {
+			snapshot = classifiedSnapshot(snapshot)
+		}
 		return json.Marshal(snapshot)
 	}
 }
 
-// registerEventRoutes serves GET /api/events with the same permission as /snapshot.
+// registerEventRoutes serves GET /api/events with the same permission as
+// /snapshot. API tokens get their own hub, whose snapshots carry error codes.
 func registerEventRoutes(mux *http.ServeMux, a *panelAccess, panel *panelState) {
-	hub := newPanelEventHub(panelSnapshotSource(panel), panelEventInterval)
-	mux.HandleFunc("GET /api/events", a.require("fleet:read", hub.serve))
+	sessions := newPanelEventHub(panelSnapshotSource(panel, false), panelEventInterval)
+	tokens := newPanelEventHub(panelSnapshotSource(panel, true), panelEventInterval)
+	mux.HandleFunc("GET /api/events", a.require("fleet:read", func(w http.ResponseWriter, r *http.Request, user panelIdentity) {
+		if user.Scope != "" {
+			tokens.serve(w, r, user)
+			return
+		}
+		sessions.serve(w, r, user)
+	}))
 }
 
 func (h *panelEventHub) subscribe(user int64) (*panelSubscriber, error) {

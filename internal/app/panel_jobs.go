@@ -100,7 +100,8 @@ func parsePanelHistoryFilter(query url.Values) (panelHistoryFilter, bool) {
 	return filter, true
 }
 
-func (p *panelState) jobHistory(w http.ResponseWriter, r *http.Request, db *sql.DB) {
+// classified replaces error text with codes for API token callers.
+func (p *panelState) jobHistory(w http.ResponseWriter, r *http.Request, db *sql.DB, classified bool) {
 	filter, ok := parsePanelHistoryFilter(r.URL.Query())
 	if !ok {
 		http.Error(w, "Use a valid repository, outcome, time range, and page.", http.StatusBadRequest)
@@ -121,11 +122,14 @@ func (p *panelState) jobHistory(w http.ResponseWriter, r *http.Request, db *sql.
 	fleet := p.snapshot.Fleet
 	p.mu.RUnlock()
 	page.addLiveDiagnostics(fleet)
+	if classified {
+		page.classify()
+	}
 	panelJSON(w, http.StatusOK, page)
 }
 
 // jobDetail serves one row of the job history, exactly as GET /api/jobs lists it.
-func (p *panelState) jobDetail(w http.ResponseWriter, r *http.Request, db *sql.DB) {
+func (p *panelState) jobDetail(w http.ResponseWriter, r *http.Request, db *sql.DB, classified bool) {
 	id, ok := panelJobID(w, r)
 	if !ok {
 		return
@@ -146,6 +150,9 @@ func (p *panelState) jobDetail(w http.ResponseWriter, r *http.Request, db *sql.D
 	fleet := p.snapshot.Fleet
 	p.mu.RUnlock()
 	page.addLiveDiagnostics(fleet)
+	if classified {
+		page.classify()
+	}
 	panelJSON(w, http.StatusOK, page.Jobs[0])
 }
 

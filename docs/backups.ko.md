@@ -37,7 +37,7 @@
 | `RUNQUILL_BACKUP_S3_ENDPOINT` | 필수 | `https://s3.eu-central-1.amazonaws.com`처럼 경로가 없는 엔드포인트 URL입니다. HTTP는 루프백 주소에만 허용합니다. |
 | `RUNQUILL_BACKUP_S3_BUCKET` | 필수 | 버킷 이름입니다. |
 | `RUNQUILL_BACKUP_S3_REGION` | `us-east-1` | 서명에 쓰는 리전입니다. |
-| `RUNQUILL_BACKUP_S3_PREFIX` | 비어 있음 | `runquill/` 같은 키 접두사입니다. |
+| `RUNQUILL_BACKUP_S3_PREFIX` | 비어 있음 | `runquill/` 같은 키 접두사입니다. 매니저마다 다른 접두사를 씁니다. |
 | `RUNQUILL_BACKUP_S3_ACCESS_KEY_ID` | 필수 | 액세스 키입니다. |
 | `RUNQUILL_BACKUP_S3_SECRET_ACCESS_KEY` | | 시크릿 키입니다. 이 변수나 파일 변수 중 하나를 설정합니다. |
 | `RUNQUILL_BACKUP_S3_SECRET_ACCESS_KEY_FILE` | | 파일에서 시크릿 키를 읽습니다. |
@@ -45,7 +45,7 @@
 | `RUNQUILL_BACKUP_S3_KEEP` | `7` | 접두사 아래에 보관할 객체 수입니다. `0`부터 `1000`까지이며 `0`이면 삭제하지 않습니다. |
 | `RUNQUILL_BACKUP_S3_ALLOW_PLAINTEXT` | `false` | 암호화하지 않은 백업의 업로드를 허용합니다. |
 
-Runquill은 암호화하지 않은 백업을 올리지 않습니다. 예약과 버킷을 설정했는데 암호가 없으면 `RUNQUILL_BACKUP_S3_ALLOW_PLAINTEXT=true`가 아닌 한 매니저가 시작하지 않으며, 허용한 경우에도 암호화하지 않은 업로드마다 경고를 남깁니다. `--seal` 없이 `runquill backup --upload`를 실행해도 같은 이유로 거부합니다. 업로드는 AWS Signature Version 4를 사용하고 리다이렉트를 따르지 않으며, 객체 크기를 비교해 완료를 확인합니다. 매번 실행한 뒤 매니저는 보관 중인 로컬 백업 중 아직 업로드를 확인하지 못한 것을 오래된 순서로 올리고, `RUNQUILL_BACKUP_S3_KEEP`을 넘는 가장 오래된 Runquill 객체를 삭제합니다. 실패한 업로드는 다음 실행에서 다시 시도합니다.
+Runquill은 암호화하지 않은 백업을 올리지 않습니다. 예약과 버킷을 설정했는데 암호가 없으면 `RUNQUILL_BACKUP_S3_ALLOW_PLAINTEXT=true`가 아닌 한 매니저가 시작하지 않으며, 허용한 경우에도 암호화하지 않은 업로드마다 경고를 남깁니다. `--seal` 없이 `runquill backup --upload`를 실행해도 같은 이유로 거부합니다. 업로드는 AWS Signature Version 4를 사용하고 리다이렉트를 따르지 않으며, 객체 크기를 비교해 완료를 확인합니다. 매번 실행한 뒤 매니저는 보관 중인 로컬 백업 중 아직 업로드를 확인하지 못한 것을 오래된 순서로 올리고, `RUNQUILL_BACKUP_S3_KEEP`을 넘는 가장 오래된 Runquill 객체를 삭제합니다. 보관 정리는 접두사 아래의 키만 조회하고, 접두사 바로 아래에 있으며 이름이 `runquill-queue-YYYYMMDDTHHMMSSZ.sqlite3` 또는 `.sqlite3.sealed`인 객체만 삭제합니다. 다른 객체와 더 깊은 경로의 키는 건드리지 않습니다. 객체에 이를 쓴 매니저를 표시하지 않으므로, 두 매니저가 한 접두사를 함께 쓰면 서로의 백업을 정리합니다. 실패한 업로드는 다음 실행에서 다시 시도합니다.
 
 `runquill backup --upload --seal`은 같은 설정으로 백업 하나를 만들어 업로드합니다. 로컬 사본도 남기려면 `--output FILE`을 추가합니다. 추가하지 않으면 `RUNQUILL_BACKUP_DIR` 안의 비공개 디렉터리에, 설정하지 않았으면 큐 옆에 백업을 잠시 만들고 업로드 후 삭제합니다.
 

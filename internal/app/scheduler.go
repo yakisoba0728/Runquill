@@ -151,7 +151,7 @@ func (s *scheduler) tickFleet(ctx context.Context, now time.Time, state *operati
 	for _, j := range expired {
 		reason := "not started within 24 hours"
 		if j.retryReason != "" {
-			reason += "; last error: " + j.retryReason
+			reason += failureLastError + j.retryReason
 		}
 		if err := s.fail(ctx, j, now, reason); err != nil {
 			return err

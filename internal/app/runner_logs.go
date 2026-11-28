@@ -41,6 +41,8 @@ type runnerLogs struct {
 	// command runs the container engine CLI named by binary.
 	command func(ctx context.Context, binary string, args ...string) *exec.Cmd
 	streams chan struct{}
+	// hosts lists the configured Docker hosts; a lease's host is only a key into it.
+	hosts func() ([]docker, bool)
 }
 
 func newRunnerLogs(db *sql.DB) *runnerLogs {
@@ -48,8 +50,10 @@ func newRunnerLogs(db *sql.DB) *runnerLogs {
 }
 
 // registerRunnerLogRoutes serves GET /api/runners/{name}/logs?tail=N&follow=1.
-func registerRunnerLogRoutes(mux *http.ServeMux, a *panelAccess) {
-	newRunnerLogs(a.db).register(mux, a)
+func registerRunnerLogRoutes(mux *http.ServeMux, a *panelAccess, panel *panelState) {
+	l := newRunnerLogs(a.db)
+	l.hosts = panel.resourceHosts
+	l.register(mux, a)
 }
 
 func (l *runnerLogs) register(mux *http.ServeMux, a *panelAccess) {
@@ -108,7 +112,6 @@ func (l *runnerLogs) serve(w http.ResponseWriter, r *http.Request, user panelIde
 		http.Error(w, "Could not read the runner.", http.StatusServiceUnavailable)
 		return
 	}
-	var target docker
 	switch {
 	case host == kubeHost:
 		runnerLogUnavailable(w, "Runner logs are not available for Kubernetes runners.")
@@ -116,15 +119,22 @@ func (l *runnerLogs) serve(w http.ResponseWriter, r *http.Request, user panelIde
 	case strings.HasPrefix(host, workerHostPrefix):
 		runnerLogUnavailable(w, "Runner logs are not available for agent:// worker runners.")
 		return
-	case host == "local":
-	default:
-		// Re-validate the stored host with the fleet's own parser before it reaches the engine.
-		fleet, err := parseDockerFleet("", host)
-		if err != nil || len(fleet.hosts) != 1 || !strings.HasPrefix(host, "ssh://") {
-			runnerLogUnavailable(w, "Runner logs are not available for this runner host.")
-			return
+	}
+	// Connect only to a host in the current configuration, never one named only by a stale lease.
+	var target docker
+	var configured bool
+	if l.hosts != nil {
+		hosts, _ := l.hosts()
+		for _, candidate := range hosts {
+			if candidate.label() == host && candidate.agentName() == "" {
+				target, configured = candidate, true
+				break
+			}
 		}
-		target = fleet.hosts[0]
+	}
+	if !configured {
+		runnerLogUnavailable(w, "Runner logs are not available for this runner host.")
+		return
 	}
 	engine, err := target.containerEngine()
 	if err != nil {

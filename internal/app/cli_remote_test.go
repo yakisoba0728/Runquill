@@ -55,7 +55,7 @@ func newRemoteFixture(t *testing.T) *remoteFixture {
 	panel.snapshot.Fleet = &statusReport{Hosts: []statusHost{
 		{Name: "build-1", Pool: "build", Status: "UP", SlotLimit: 4, OccupiedSlots: 1},
 		{Name: "build-2", Pool: "build", Status: "OFFLINE", Cordoned: true, SlotLimit: 2, ReservedSlots: 2},
-		{Name: "local", Status: "UNAVAILABLE", SlotLimit: 1, Error: "docker\x1b[2J down"},
+		{Name: "local", Status: "UNAVAILABLE", SlotLimit: 1, Error: "dial ssh://build-3: connection refused\x1b[2J"},
 	}}
 	panel.snapshot.Inventory = []panelRunner{{Name: "runquill-7", Host: "build-1", Pool: "build", RuntimeState: "running", JobID: 7}}
 	panel.elastic = newElasticState(elasticConfig{Mode: elasticObserve, Interval: 10 * time.Second})
@@ -322,7 +322,7 @@ func TestRemoteFleetCommandsAgainstPanel(t *testing.T) {
 		{"HOST", "POOL", "STATUS", "CORDONED", "SLOTS", "USED", "RESERVED", "ERROR"},
 		{"build-1", "build", "UP", "no", "4", "1", "0", "-"},
 		{"build-2", "build", "OFFLINE", "yes", "2", "0", "2", "-"},
-		{"local", "-", "UNAVAILABLE", "no", "1", "0", "0", "docker", "[2J", "down"},
+		{"local", "-", "UNAVAILABLE", "no", "1", "0", "0", "host_unreachable"},
 	}
 	if code != 0 || stderr != "" || !slices.EqualFunc(rows(stdout), want, slices.Equal) {
 		t.Fatalf("hosts list: code %d, stderr %q\n%s", code, stderr, stdout)
@@ -414,7 +414,7 @@ func TestRemoteFleetStatusAgainstPanel(t *testing.T) {
 		{"PROBLEMS", "2"},
 		{"KIND", "SUBJECT", "CODE", "MESSAGE"},
 		{"host", "build-2", "offline", "-"},
-		{"host", "local", "unavailable", "docker", "[2J", "down"},
+		{"host", "local", "unavailable", "host_unreachable"},
 	}
 	got := slices.DeleteFunc(rows(stdout), func(fields []string) bool { return len(fields) == 0 })
 	if code != 0 || stderr != "" || !slices.EqualFunc(got, want, slices.Equal) {
@@ -427,7 +427,7 @@ func TestRemoteFleetStatusAgainstPanel(t *testing.T) {
 	}
 	// --json is the MCP fleet_status result, byte for byte.
 	f.panel.mu.RLock()
-	expected, _ := json.Marshal(summarizeFleet(f.panel.snapshot))
+	expected, _ := json.Marshal(summarizeFleet(classifiedSnapshot(f.panel.snapshot)))
 	f.panel.mu.RUnlock()
 	_, code, stdout, _ = runRemote(t, "fleet", "status", "--json", "--check")
 	if code != 1 || strings.TrimSpace(stdout) != string(expected) {
