@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -62,6 +63,7 @@ func (a *panelAccess) register(mux *http.ServeMux, panel *panelState) {
 		panelJSON(w, http.StatusOK, user)
 	}))
 	mux.HandleFunc("POST /api/logout", a.require("browser", a.logout))
+	mux.HandleFunc("POST /api/logout/others", a.require("browser", a.logoutOthers))
 	mux.HandleFunc("GET /api/team", a.require("admin", a.team))
 	mux.HandleFunc("POST /api/team", a.require("admin", a.addTeamMember))
 	mux.HandleFunc("PUT /api/team/{id}", a.require("admin", a.setTeamUser))
@@ -151,6 +153,33 @@ func (a *panelAccess) logout(w http.ResponseWriter, r *http.Request, user panelI
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// logoutOthers ends every other session of the signed-in member and keeps this one.
+func (a *panelAccess) logoutOthers(w http.ResponseWriter, r *http.Request, user panelIdentity) {
+	if err := a.change(r.Context(), user, "session.logout_others", "", func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(r.Context(), "DELETE FROM panel_sessions WHERE user_id = ? AND digest != ?",
+			user.GitHubID, user.credential[:])
+		return err
+	}); err != nil {
+		http.Error(w, "Could not end the other sessions.", http.StatusServiceUnavailable)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// dropOutOfScopeTokens deletes a member's API tokens whose scope the role no
+// longer permits, so a later promotion does not bring them back.
+func dropOutOfScopeTokens(ctx context.Context, tx *sql.Tx, id int64, role string) error {
+	for _, scope := range []string{"fleet:read", "hosts:write", "jobs:write"} {
+		if panelPermission(panelIdentity{Role: role}, scope) {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM panel_tokens WHERE user_id = ? AND scope = ?", id, scope); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 type panelMember struct {
 	panelIdentity
 	Disabled bool `json:"disabled"`
@@ -238,6 +267,9 @@ func (a *panelAccess) setTeamUser(w http.ResponseWriter, r *http.Request, user p
 			id, change.Role, change.Disabled); err != nil {
 			return err
 		}
+		if err := dropOutOfScopeTokens(ctx, tx, id, change.Role); err != nil {
+			return err
+		}
 		if change.Disabled {
 			if _, err := tx.ExecContext(ctx, "DELETE FROM panel_sessions WHERE user_id = ?", id); err != nil {
 				return err
@@ -267,10 +299,30 @@ type panelToken struct {
 	ExpiresAt int64  `json:"expires_at"`
 }
 
+// panelTokenLimit caps the unexpired API tokens one member may hold.
+const panelTokenLimit = 50
+
+// tokens pages newest first by ID: pass the last ID as before for the next page.
 func (a *panelAccess) tokens(w http.ResponseWriter, r *http.Request, user panelIdentity) {
+	query := r.URL.Query()
+	limit, before, valid := 100, int64(math.MaxInt64), true
+	if raw := query.Get("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		valid = err == nil && n > 0
+		limit = min(n, 100)
+	}
+	if raw := query.Get("before"); raw != "" {
+		n, err := strconv.ParseInt(raw, 10, 64)
+		valid = valid && err == nil && n > 0
+		before = n
+	}
+	if !valid {
+		http.Error(w, "Use a positive limit and before.", http.StatusBadRequest)
+		return
+	}
 	rows, err := a.db.QueryContext(r.Context(), `SELECT id,user_id,name,scope,expires_at FROM panel_tokens
-        WHERE (user_id = ? OR ?) AND expires_at > ? ORDER BY id DESC LIMIT 100`,
-		user.GitHubID, user.Role == "admin", time.Now().Unix())
+        WHERE (user_id = ? OR ?) AND expires_at > ? AND id < ? ORDER BY id DESC LIMIT ?`,
+		user.GitHubID, user.Role == "admin", time.Now().Unix(), before, limit)
 	if err != nil {
 		http.Error(w, "Could not read API tokens.", http.StatusServiceUnavailable)
 		return
@@ -324,6 +376,16 @@ func (a *panelAccess) createToken(w http.ResponseWriter, r *http.Request, user p
 	defer tx.Rollback()
 	if err := verifyPanelActor(ctx, tx, user); err != nil {
 		http.Error(w, "Your panel permissions changed. Reload and try again.", http.StatusForbidden)
+		return
+	}
+	var held int
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM panel_tokens WHERE user_id = ? AND expires_at > ?",
+		user.GitHubID, now.Unix()).Scan(&held); err != nil {
+		http.Error(w, "Could not create the token.", http.StatusServiceUnavailable)
+		return
+	}
+	if held >= panelTokenLimit {
+		http.Error(w, fmt.Sprintf("You already have %d active API tokens. Revoke one before creating another.", panelTokenLimit), http.StatusConflict)
 		return
 	}
 	err = tx.QueryRowContext(ctx, `INSERT INTO panel_tokens (digest,user_id,name,scope,expires_at,created_at)

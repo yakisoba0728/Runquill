@@ -305,6 +305,10 @@ func panelHandler(panel *panelState, access *panelAccess, v2 bool) http.Handler 
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+		// HSTS ignores ports, so a loopback panel would pin every other localhost service to HTTPS.
+		if (r.TLS != nil || access != nil && access.cfg.secure) && !isPanelLoopback(host) {
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		mux.ServeHTTP(w, r)
 	})
 }

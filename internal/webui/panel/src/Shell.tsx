@@ -118,6 +118,15 @@ async function signOut() {
   }
 }
 
+async function signOutOthers() {
+  try {
+    await request("./api/logout/others", { method: "POST" });
+    toast(t("Other sessions signed out."), { tone: "success" });
+  } catch (error) {
+    toast((error as ApiError).message, { tone: "danger" });
+  }
+}
+
 const roleNames = { viewer: "Viewer", operator: "Operator", admin: "Admin" } as const;
 
 export function Shell({ user, sample }: { user: User | null; sample?: Sample }) {
@@ -243,6 +252,7 @@ export function Shell({ user, sample }: { user: User | null; sample?: Sample }) 
             <Menu.RadioItem value="dark">{t("Dark")}</Menu.RadioItem>
           </Menu.RadioGroup>
           {user && <Menu.Separator />}
+          {user && <Menu.Item onSelect={() => void signOutOthers()}>{t("Sign out other sessions")}</Menu.Item>}
           {user && <Menu.Item onSelect={() => void signOut()}>{t("Sign out")}</Menu.Item>}
         </Menu>
         <a className="nav-item" href="https://github.com/yakisoba0728/Runquill" target="_blank" rel="noopener noreferrer">
