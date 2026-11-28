@@ -70,12 +70,15 @@ func TestSchedulerBacksOffRunnersThatExitImmediately(t *testing.T) {
 	s := &scheduler{queue: q, github: gh, runtime: runtime, limit: 1}
 	const step = 5 * time.Second
 	var released []time.Time
-	for now := start; now.Before(start.Add(2 * time.Hour)); now = now.Add(step) {
+	for now := start; now.Before(start.Add(2 * time.Hour)); {
 		before := readJob(t, q, 9)
 		if err := s.tick(t.Context(), now); err != nil {
 			t.Fatal(err)
 		}
 		after := readJob(t, q, 9)
+		if before.runnerName == "" && after.runnerName != "" && now.Unix() < before.retryAt {
+			t.Fatalf("launched at %d before the retry time %d", now.Unix(), before.retryAt)
+		}
 		if before.runnerName != "" && after.runnerName == "" {
 			released = append(released, now)
 			if want := now.Add(launchDelay(before.launchFailures)).Unix(); after.retryAt != want || after.launchFailures != before.launchFailures+1 {
@@ -86,6 +89,12 @@ func TestSchedulerBacksOffRunnersThatExitImmediately(t *testing.T) {
 		if len(released) == 1 && provisioned.Load() == 1 && now.Sub(released[0]) > retryDelay {
 			t.Fatalf("a single failed launch must retry after %v as before, still waiting at %v", retryDelay, now.Sub(released[0]))
 		}
+		// Skip the idle wait between launches, but tick one step before the retry time as well as at it.
+		next := now.Add(step)
+		if beforeRetry := time.Unix(after.retryAt, 0).Add(-step); after.runnerName == "" && beforeRetry.After(next) {
+			next = beforeRetry
+		}
+		now = next
 	}
 	// Fixed 15-second retries would register about 360 runners in two hours.
 	if n := provisioned.Load(); n < 8 || n > 20 {
