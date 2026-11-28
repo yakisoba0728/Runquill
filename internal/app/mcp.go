@@ -134,7 +134,12 @@ func mcpWriteError(w http.ResponseWriter, status int, id json.RawMessage, code i
 }
 
 func mcpWrite(w http.ResponseWriter, status int, response rpcResponse) {
-	payload, err := json.Marshal(response)
+	// Without HTML escaping, the echoed id keeps the client's own spelling.
+	var buffer bytes.Buffer
+	encoder := json.NewEncoder(&buffer)
+	encoder.SetEscapeHTML(false)
+	err := encoder.Encode(response)
+	payload := buffer.Bytes()
 	if err != nil {
 		status = http.StatusInternalServerError
 		payload, _ = json.Marshal(rpcResponse{JSONRPC: "2.0", ID: response.ID, Error: &rpcError{Code: rpcInternalError, Message: "Could not encode the MCP response."}})

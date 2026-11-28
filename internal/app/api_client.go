@@ -49,13 +49,12 @@ type apiClient struct {
 }
 
 func newAPIClient(rawURL, token string) (*apiClient, error) {
-	base, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil || base.Hostname() == "" || base.User != nil || base.RawQuery != "" || base.ForceQuery ||
-		base.Fragment != "" || (base.Path != "" && base.Path != "/") ||
-		(base.Scheme != "https" && !(base.Scheme == "http" && isPanelLoopback(base.Hostname()))) {
+	// The panel's own parser drops a default port, so the Host header matches
+	// the configured one when RUNQUILL_URL is copied from RUNQUILL_PANEL_URL.
+	base, err := parsePanelURL(strings.TrimSpace(rawURL))
+	if err != nil {
 		return nil, errors.New("set RUNQUILL_URL or --url to the panel's HTTPS origin, or an HTTP loopback origin")
 	}
-	base.Path, base.RawPath = "", ""
 	if !apiTokenFormat.MatchString(token) {
 		return nil, errors.New("the API token is not a Runquill token (rqk_...); create one in the panel under Team & tokens")
 	}

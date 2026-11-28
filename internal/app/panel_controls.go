@@ -149,7 +149,9 @@ func (a *panelAccess) logout(w http.ResponseWriter, r *http.Request, user panelI
 		_, err := tx.ExecContext(r.Context(), "DELETE FROM panel_sessions WHERE digest = ?", digest[:])
 		return err
 	}); err != nil {
-		http.Error(w, "Could not end the session.", http.StatusServiceUnavailable)
+		if !panelPermissionsChanged(w, err) {
+			http.Error(w, "Could not end the session.", http.StatusServiceUnavailable)
+		}
 		return
 	}
 	a.setCookie(w, "session", "", -1)
@@ -163,7 +165,9 @@ func (a *panelAccess) logoutOthers(w http.ResponseWriter, r *http.Request, user 
 			user.GitHubID, user.credential[:])
 		return err
 	}); err != nil {
-		http.Error(w, "Could not end the other sessions.", http.StatusServiceUnavailable)
+		if !panelPermissionsChanged(w, err) {
+			http.Error(w, "Could not end the other sessions.", http.StatusServiceUnavailable)
+		}
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -288,7 +292,9 @@ func (a *panelAccess) setTeamUser(w http.ResponseWriter, r *http.Request, user p
 		return
 	}
 	if err != nil {
-		http.Error(w, "Could not update the team member.", http.StatusServiceUnavailable)
+		if !panelPermissionsChanged(w, err) {
+			http.Error(w, "Could not update the team member.", http.StatusServiceUnavailable)
+		}
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -426,7 +432,9 @@ func (a *panelAccess) revokeToken(w http.ResponseWriter, r *http.Request, user p
 		return
 	}
 	if err != nil {
-		http.Error(w, "Could not revoke the token.", http.StatusServiceUnavailable)
+		if !panelPermissionsChanged(w, err) {
+			http.Error(w, "Could not revoke the token.", http.StatusServiceUnavailable)
+		}
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -532,7 +540,9 @@ func (a *panelAccess) cordon(w http.ResponseWriter, r *http.Request, user panelI
 		return writeHostCordon(ctx, tx, input.Host, *input.Cordoned)
 	})
 	if err != nil {
-		http.Error(w, "Could not update the host.", http.StatusServiceUnavailable)
+		if !panelPermissionsChanged(w, err) {
+			http.Error(w, "Could not update the host.", http.StatusServiceUnavailable)
+		}
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -554,6 +564,16 @@ func (a *panelAccess) change(ctx context.Context, user panelIdentity, action, ta
 		return err
 	}
 	return tx.Commit()
+}
+
+// panelPermissionsChanged answers 403 and reports true when a change failed
+// because the caller's credential or role changed during the request.
+func panelPermissionsChanged(w http.ResponseWriter, err error) bool {
+	if !errors.Is(err, errPanelUnauthorized) {
+		return false
+	}
+	http.Error(w, "Your panel permissions changed. Reload and try again.", http.StatusForbidden)
+	return true
 }
 
 func verifyPanelActor(ctx context.Context, tx *sql.Tx, user panelIdentity) error {
