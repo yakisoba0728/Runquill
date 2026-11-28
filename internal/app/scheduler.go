@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +21,14 @@ const (
 	idleTimeout     = 5 * time.Minute
 	completionGrace = 30 * time.Second
 	queueExpiry     = 24 * time.Hour
+	// busyRunnerRecheck is how long a leased runner that GitHub reports busy waits before the next lookup.
+	busyRunnerRecheck = 30 * time.Second
+	busyRunnerReason  = "runner is running another job with the same label"
+	// An in-progress job without a lease is checked on GitHub once it has not changed for
+	// unleasedRecheck, then again after as long as it has been unchanged, up to maxUnleasedRecheck.
+	unleasedRecheck    = 5 * time.Minute
+	maxUnleasedRecheck = time.Hour
+	unleasedBatch      = 2
 )
 
 type runnerRuntime interface {
@@ -143,6 +152,9 @@ func (s *scheduler) tickFleet(ctx context.Context, now time.Time, state *operati
 	if err := s.reconcileFleet(ctx, active, snapshots, states, now); err != nil {
 		return err
 	}
+	if err := s.recheckUnleased(ctx, now); err != nil {
+		return err
+	}
 
 	expired, err := s.queue.jobs(ctx, expiredJobsCondition, queued, now.Add(-queueExpiry).Unix())
 	if err != nil {
@@ -251,7 +263,9 @@ func (s *scheduler) tickFleet(ctx context.Context, now time.Time, state *operati
 				if !r.claimed {
 					delay = launchDelay(r.j.launchFailures)
 				}
-				if err := s.retryAfter(ctx, r.j, now, "provision runner", r.err, delay, !r.claimed); err != nil && first == nil {
+				// A rate limit, from GitHub or held back here, carries its own retry time and is no launch failure.
+				failed := !r.claimed && !githubRateLimited(r.err)
+				if err := s.retryAfter(ctx, r.j, now, "provision runner", r.err, delay, failed); err != nil && first == nil {
 					first = err
 				}
 			default:
@@ -607,6 +621,18 @@ func launchDelay(failures int) time.Duration {
 	return min(delay, maxLaunchDelay)
 }
 
+// githubRateLimited reports a request that GitHub refused, or Runquill held back, for a rate limit.
+func githubRateLimited(err error) bool {
+	var apiErr *githubError
+	return errors.As(err, &apiErr) && !apiErr.retryAt.IsZero()
+}
+
+// githubRunnerBusy reports GitHub refusing to delete a runner registration because it is running a job.
+func githubRunnerBusy(err error) bool {
+	var apiErr *githubError
+	return errors.As(err, &apiErr) && apiErr.status == http.StatusUnprocessableEntity
+}
+
 func retryMessage(operation string, cause error) string {
 	text := strings.Map(func(r rune) rune {
 		if unicode.IsSpace(r) {
@@ -759,7 +785,7 @@ func (s *scheduler) launch(ctx context.Context, j job, host, pool string, now ti
 // reconcile checks one leased runner whose observed runtime state is state.
 // removed reports that its runtime was deleted, even when a later step fails.
 func (s *scheduler) reconcile(ctx context.Context, j job, state string, detail jobDiagnostic, now time.Time) (removed bool, err error) {
-	outsideInstallation := false
+	outsideInstallation, deregistered := false, false
 	if state == "running" || state == "pending" || state == "paused" || state == "restarting" {
 		switch j.phase {
 		case completed:
@@ -809,7 +835,19 @@ func (s *scheduler) reconcile(ctx context.Context, j job, state string, detail j
 			return false, err
 		}
 		if registration.Busy {
-			return false, nil
+			return false, s.waitForBusyRunner(ctx, j, now)
+		}
+		if registration.ID > 0 {
+			// Delete the registration first so the runner cannot accept a job while its container is removed.
+			err := s.github.deleteRunner(ctx, j, token, registration.ID)
+			if githubRunnerBusy(err) {
+				// GitHub assigned it a job after the lookup.
+				return false, s.waitForBusyRunner(ctx, j, now)
+			}
+			if err != nil {
+				return false, err
+			}
+			deregistered = true
 		}
 	}
 	if state != "" {
@@ -850,7 +888,7 @@ func (s *scheduler) reconcile(ctx context.Context, j job, state string, detail j
 			return removed, err
 		}
 	}
-	if !outsideInstallation || s.github.runnerGroupID > 0 {
+	if !deregistered && (!outsideInstallation || s.github.runnerGroupID > 0) {
 		if err := s.github.remove(ctx, j); err != nil {
 			return removed, err
 		}
@@ -891,6 +929,54 @@ func (s *scheduler) reconcile(ctx context.Context, j job, state string, detail j
 	}
 	slog.Info("runner removed", "runner", j.runnerName, "repository", j.repository, "job", j.id)
 	return removed, nil
+}
+
+// waitForBusyRunner keeps the lease of a runner that GitHub reports busy and looks again after
+// busyRunnerRecheck, instead of on every pass while it runs another job with the same label.
+func (s *scheduler) waitForBusyRunner(ctx context.Context, j job, now time.Time) error {
+	_, err := s.queue.ExecContext(ctx, "UPDATE jobs SET retry_at = ?, retry_reason = ? WHERE job_id = ? AND runner_name = ?",
+		now.Add(busyRunnerRecheck).Unix(), busyRunnerReason, j.id, j.runnerName)
+	return err
+}
+
+// recheckUnleased asks GitHub about a few in-progress jobs that no Runquill runner holds, such as
+// a job a sibling's runner took, so they complete with GitHub's conclusion when no webhook reports it.
+// Each job waits as long as it has been unchanged before its next check, so the cost stays bounded.
+func (s *scheduler) recheckUnleased(ctx context.Context, now time.Time) error {
+	if s.github == nil || !s.github.backoffUntil(time.Now()).IsZero() {
+		return nil
+	}
+	jobs, err := s.queue.jobs(ctx, "WHERE likely(runner_name IS NULL) AND phase = ? AND changed_at <= ? AND retry_at <= ? ORDER BY changed_at LIMIT ?",
+		inProgress, now.Add(-unleasedRecheck).Unix(), now.Unix(), unleasedBatch)
+	if err != nil {
+		return err
+	}
+	for _, j := range jobs {
+		token, err := s.github.token(ctx, j)
+		var observed workflowJob
+		if err == nil {
+			observed, err = s.github.jobDetails(ctx, j, token)
+		}
+		switch {
+		case githubNotFound(err):
+			err = s.queue.advance(ctx, j.id, completed, now)
+		case err == nil && observed.Status == "completed":
+			err = s.queue.advanceGitHubJob(ctx, j.id, completed, now, observed)
+		case githubRateLimited(err) || ctx.Err() != nil:
+			return ctx.Err()
+		default:
+			if err != nil {
+				slog.Warn("check unleased job", "repository", j.repository, "job", j.id, "error", err)
+			}
+			delay := min(max(unleasedRecheck, now.Sub(time.Unix(j.changedAt, 0))), maxUnleasedRecheck)
+			_, err = s.queue.ExecContext(ctx, "UPDATE jobs SET retry_at = ? WHERE job_id = ? AND runner_name IS NULL AND phase = ?",
+				now.Add(delay).Unix(), j.id, inProgress)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *scheduler) discardOutsideInstallation(ctx context.Context, j job) error {
