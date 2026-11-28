@@ -123,6 +123,8 @@ export default function Jobs({ route }: { route: Route }) {
   const pool = route.params.get("pool") ?? "";
   const state = route.params.get("state") ?? "";
   const [round, setRound] = useState(0);
+  // Clearing filters remounts the search box, dropping text it has not written to the address yet.
+  const [searchRound, setSearchRound] = useState(0);
   const [diagnose, setDiagnose] = useState(false);
   const admin = can("admin");
   const operator = can("operator");
@@ -159,7 +161,10 @@ export default function Jobs({ route }: { route: Route }) {
   closeRef.current = close;
   const navigation = useSplitViewNavigation(ids, id, (next) => open(next, true));
   const filtered = !!(query || pool || state);
-  const clearFilters = () => setParams({ q: null, pool: null, state: null });
+  const clearFilters = (more: Record<string, null> = {}) => {
+    setSearchRound((n) => n + 1);
+    setParams({ q: null, pool: null, state: null, ...more });
+  };
 
   // With a job open, a missing tab follows the job, so a chosen tab is always written.
   const showTab = (value: string) => setParams({ tab: value === "waiting" && id === null ? null : value });
@@ -169,7 +174,7 @@ export default function Jobs({ route }: { route: Route }) {
     { id: "cleaned", label: "Show cleaned-up jobs", run: () => setParams({ tab: "cleaned" }) },
     { id: "history", label: "Show job history", run: () => setParams({ tab: "history" }) },
     ...(filtered || route.params.get("repo") || route.params.get("outcome") || route.params.get("range")
-      ? [{ id: "clear", label: "Clear job filters", run: () => setParams({ q: null, pool: null, state: null, repo: null, outcome: null, range: null }) }] : []),
+      ? [{ id: "clear", label: "Clear job filters", run: () => clearFilters({ repo: null, outcome: null, range: null }) }] : []),
     ...(tab === "history" && history.next && !history.loading ? [{ id: "more", label: "Load older jobs", run: history.loadMore }] : []),
     ...(admin ? [{ id: "diagnose", label: "Check repository", run: () => setDiagnose(true) }] : []),
   ], [filtered, route, tab, id, history.next, history.loading, admin]);
@@ -219,7 +224,7 @@ export default function Jobs({ route }: { route: Route }) {
   const liveContent = tab !== "history" && (
     <>
       <div className="toolbar">
-        <JobSearch query={query} />
+        <JobSearch key={searchRound} query={query} />
         <Select aria-label={t("Pool")} value={pool} onValueChange={(value) => setParams({ pool: value })}
           options={[{ value: "", label: t("All pools") }, ...pools.map((name) => ({ value: name, label: poolName(name) }))]} />
         <Select aria-label={t("State")} value={state} onValueChange={(value) => setParams({ state: value })}
@@ -235,7 +240,7 @@ export default function Jobs({ route }: { route: Route }) {
         onFocus={tab === "waiting" && operator ? rowMenuTabs : undefined}
         loading={!lists}
         empty={filtered
-          ? <EmptyState title={t("No jobs match these filters.")} actions={<Button variant="secondary" size="sm" onClick={clearFilters}>{t("Clear filters")}</Button>} />
+          ? <EmptyState title={t("No jobs match these filters.")} actions={<Button variant="secondary" size="sm" onClick={() => clearFilters()}>{t("Clear filters")}</Button>} />
           : <EmptyState title={t(emptyText[tab])} description={tab === "waiting"
             ? fill("Missing a job? Run {command} to check GitHub App access, its job label and delivery.", { command: <code>runquill diagnose OWNER/REPO</code> })
             : undefined} actions={tab === "waiting" && admin

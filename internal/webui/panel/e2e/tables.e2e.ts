@@ -81,6 +81,14 @@ test("job search filters as typed and writes the address once", async ({ page })
   await expect(page).toHaveURL(/#\/jobs$/);
   await expect(search).toHaveValue("");
   await expect(bodyRows(page)).toHaveCount(200);
+  // Clearing before the typed text reaches the address drops the text too, rather than writing it afterwards.
+  await page.goto("./#/jobs?state=OFFLINE");
+  await search.fill("1499");
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(search).toHaveValue("");
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/#\/jobs$/);
+  await expect(bodyRows(page)).toHaveCount(200);
 });
 
 test("grouped attention items are translated", async ({ page }) => {
