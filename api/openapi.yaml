@@ -148,7 +148,7 @@ components:
           enum: [viewer, operator, admin]
         disabled:
           type: boolean
-          description: Disabling also deletes the member's sessions and API tokens.
+          description: Disabling also deletes the member's sessions and API tokens. A role change deletes the member's API tokens whose scope the new role no longer permits.
     Token:
       type: object
       required: [id, user_id, name, scope, expires_at]
@@ -1573,6 +1573,27 @@ paths:
             text/plain:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/logout/others:
+    post:
+      operationId: logoutOthers
+      tags: [auth]
+      summary: Ends every other session of the signed-in member and keeps this one. Audited as session.logout_others.
+      x-runquill-permission: browser
+      security:
+        - sessionCookie: []
+      responses:
+        '204':
+          description: Other sessions ended.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          description: 'Body "Could not end the other sessions." or "Could not check panel access."'
+          content:
+            text/plain:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/team:
     get:
       operationId: listTeam
@@ -1701,10 +1722,25 @@ paths:
     get:
       operationId: listTokens
       tags: [tokens]
-      summary: Unexpired tokens, newest first, at most 100. Administrators see every member's tokens.
+      summary: Unexpired tokens, newest first, 100 per page by default. Administrators see every member's tokens. For the next page, pass the last ID as before.
       x-runquill-permission: browser
       security:
         - sessionCookie: []
+      parameters:
+        - name: limit
+          in: query
+          description: Page size. Larger values are capped at 100.
+          schema:
+            type: integer
+            minimum: 1
+            default: 100
+        - name: before
+          in: query
+          description: Return only tokens with a smaller ID.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
       responses:
         '200':
           description: Tokens without secrets.
@@ -1714,6 +1750,12 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/Token'
+        '400':
+          description: 'Body "Use a positive limit and before."'
+          content:
+            text/plain:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1723,7 +1765,7 @@ paths:
     post:
       operationId: createToken
       tags: [tokens]
-      summary: Creates an API token for the signed-in user. Audited as token.create.
+      summary: Creates an API token for the signed-in user, who may hold at most 50 unexpired tokens. Audited as token.create.
       x-runquill-permission: browser
       security:
         - sessionCookie: []
@@ -1750,6 +1792,12 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           description: 'Body "Choose a token scope that your role permits.", "Your panel permissions changed. Reload and try again.", or a generic Forbidden message.'
+          content:
+            text/plain:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'Body "You already have 50 active API tokens. Revoke one before creating another."'
           content:
             text/plain:
               schema:

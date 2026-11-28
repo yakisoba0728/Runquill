@@ -46,5 +46,6 @@
   "line {line} is not a job setting",
   "{key} appears more than once in the job",
   "the job ID is too long for a Runquill label (at most {n} characters with the pool)",
-  "use at most {n} runs-on mappings"
+  "use at most {n} runs-on mappings",
+  "You already have {n} active API tokens. Revoke one before creating another."
 ]

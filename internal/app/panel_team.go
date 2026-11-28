@@ -107,7 +107,10 @@ func (a *panelAccess) addTeamMember(w http.ResponseWriter, r *http.Request, user
 		_, err := tx.ExecContext(ctx, `INSERT INTO panel_users(github_id, login, role, disabled) VALUES (?, ?, ?, 0)
             ON CONFLICT(github_id) DO UPDATE SET login = excluded.login, role = excluded.role, disabled = 0`,
 			id, resolved, input.Role)
-		return err
+		if err != nil {
+			return err
+		}
+		return dropOutOfScopeTokens(ctx, tx, id, input.Role)
 	})
 	switch {
 	case errors.Is(err, errLastPanelAdmin):

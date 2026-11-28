@@ -28,6 +28,7 @@ The sidebar shows counts for items needing attention, waiting jobs, running runn
 - **Audit log** lists audited actions with action and actor filters.
 - **Team** lets administrators manage up to 100 team members per page.
 - **API tokens** in the user menu lets each signed-in user manage the tokens allowed by their role.
+- **Sign out other sessions** in the user menu ends your sessions in other browsers and keeps this one.
 - **Settings** edits the fleet limit, polling interval, runner image, Docker workers and pools, including the runner OS names each pool allows and its `warm` and `warm_max_idle_minutes` settings, and applies them without a restart. It lists the [runner image catalogue](runner-images.md#the-runner-image-catalogue) read-only. Outbound `agent://` workers come only from `RUNQUILL_DOCKER_HOSTS`. If the deployment no longer matches the saved settings at startup, the manager uses the deployment's `agent://` workers and drops limit and pool entries for workers it no longer has. An `agent://` worker missing from the saved settings keeps its deployment limit and pool. Saved settings that still cannot be applied stop the manager from starting, so saved pool restrictions are never dropped. It logs each change and `runquill doctor` lists it. The saved row is unchanged until you save **Settings** again. The save bar counts unsaved changes and offers **Save** and **Revert**. If you navigate away, the bar keeps you on Settings until you save or choose **Discard and leave**. Reloading saved settings asks for confirmation, and closing or refreshing the browser tab uses the browser’s unsaved-changes prompt.
 
 Queue diagnostics use the same reason codes in the snapshot, the job history API, the CLI and read-only MCP. They distinguish worker availability, repository caps, image preparation and assignment. New jobs also record when Runquill requested JIT registration, GitHub returned it, and the worker runtime accepted the launch. Kubernetes accepts a launch when it creates the Pod. Time between then and GitHub reporting a start can include Pod scheduling and image pulls. Jobs from older releases show the timestamps Runquill recorded at the time.
@@ -62,6 +63,10 @@ A token has exactly one scope and reaches only the routes of that scope. A `host
 | `fleet:read` | `GET /snapshot`, `GET /api/events`, `GET /api/jobs`, `GET /api/jobs/{id}`, `GET /api/elastic`, `GET /api/hosts/resources`, `GET /api/usage`, `GET /api/usage/rightsizing`, `POST /mcp` |
 | `hosts:write` | `POST /api/hosts/cordon` |
 | `jobs:write` | `POST /api/jobs/{id}/cancel`, `POST /api/jobs/{id}/retry` |
+
+Each member may hold at most 50 unexpired tokens; revoke one before creating another. `GET /api/tokens` returns 100 tokens per page, newest first. Pass the last ID as `before` for the next page. When an administrator lowers a member's role, Runquill deletes that member's tokens whose scope the new role no longer permits. Promoting the member again does not restore them.
+
+A panel sign-in lasts 12 hours, and signing in again starts a separate session. `POST /api/logout/others` ends your other sessions and keeps the current one.
 
 ## Server resources
 
