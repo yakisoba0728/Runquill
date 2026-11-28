@@ -37,6 +37,7 @@ Runquill은 병합하지 않고, 기존 브랜치에 푸시하지 않고, `.gith
 - 작업이 재사용 워크플로를 호출하거나, 파일 자체가 재사용 워크플로(`workflow_call`)인 경우
 - 작업이 YAML 앵커나, 스캐너가 정확히 읽을 수 없는 형식을 쓰는 경우
 - 작업 ID로 Runquill 라벨을 만들 수 없거나, `pool__`이나 `os__`로 시작하거나, 다른 작업 ID와 대소문자만 다른 경우
+- 새 라벨이 같은 파일의 다른 작업 라벨과 같아질 수 있는 경우. 매트릭스 작업 `test`와 작업 `test-1`, 또는 이미 그 접미사를 쓰는 작업이 그렇습니다. 새 라벨끼리 겹치면 두 작업 모두 바꾸지 않습니다.
 
 파일이 너무 크거나, YAML 문서가 여러 개 있거나, 탭으로 들여썼거나, 불필요한 캐리지 리턴이 있거나, 올바른 UTF-8이 아니면 파일 전체를 바꾸지 않습니다.
 
@@ -59,6 +60,7 @@ runquill workflow check --json path/to/workflow.yml
 | `fork-trigger` | warning | self-hosted 작업이 포크 코드를 실행할 수 있는 `pull_request`나 리뷰 이벤트에서 실행됩니다. |
 | `runs-on` | warning | Runquill 라벨 형식이 잘못되었습니다. 유일한 라벨이 아니거나, `format()`으로 만들지 않았거나, `strategy.job-index`가 없는 매트릭스 작업(`strategy`에 `matrix` 키가 있는 작업)이거나, 풀이나 `os__` 접미사가 잘못되었거나, 100자를 넘을 수 있는 라벨입니다. Runquill이 처리하지 않을 self-hosted 작업도 표시합니다. |
 | `duplicate-suffix` | warning | 같은 파일의 두 작업이 같은 Runquill 라벨을 만들어, 어느 작업이든 다른 작업의 러너를 가져갈 수 있습니다. `pool__`과 `os__` 선택자를 포함한 소문자 접미사 전체를 비교하며, `strategy.job-index`를 쓰는 매트릭스 접미사는 `test-1` 같은 고정 접미사와도 일치하는 것으로 봅니다. |
+| `reusable-route` | warning | 재사용 워크플로(`workflow_call`)의 작업이 Runquill 라벨을 씁니다. `github.run_id`와 `github.run_attempt`는 호출한 워크플로의 값이므로, 한 실행에서 이 워크플로를 두 번 호출하거나 호출한 쪽에 같은 접미사를 쓰는 작업이 있으면 같은 라벨이 만들어져 서로의 러너를 가져갈 수 있습니다. 같은 이유로 이전 기능도 이런 작업을 바꾸지 않습니다. |
 | `pool` | warning | 라벨이 설정된 워커 풀에 없는 풀을 지정합니다. |
 | `runner-image` | warning | 라벨이 러너 이미지 목록에 없는 `os__NAME__` 이미지를 고르거나, 풀의 `images` 목록이 허용하지 않는 이미지를 고릅니다. |
 | `docker` | warning | 작업이 Docker를 쓰는 것으로 보이지만(추정), 풀에 `privileged: false`가 설정되어 있습니다. |

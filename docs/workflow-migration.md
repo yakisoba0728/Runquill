@@ -36,7 +36,8 @@ A job is left unchanged, with the reason in the preview, when:
 - `runs-on` is an expression, uses `group` or `labels`, already targets self-hosted or Runquill runners, or is missing;
 - the job calls a reusable workflow, or the file itself is a reusable workflow (`workflow_call`);
 - the job uses YAML anchors or a form the scanner does not read reliably;
-- its job ID cannot form a Runquill label, starts with `pool__` or `os__`, or differs from another job ID only in letter case.
+- its job ID cannot form a Runquill label, starts with `pool__` or `os__`, or differs from another job ID only in letter case;
+- its new label could equal the label of another job in the file, such as matrix job `test` and job `test-1`, or a job that already uses that suffix. When two new labels clash, both jobs are left alone.
 
 A whole file is left unchanged when it is too large, has several YAML documents, is indented with tabs, contains a stray carriage return, or is not valid UTF-8.
 
@@ -59,6 +60,7 @@ runquill workflow check --json path/to/workflow.yml
 | `fork-trigger` | warning | A self-hosted job runs on `pull_request` or review events, which can run fork code. |
 | `runs-on` | warning | A Runquill label is malformed: not the only label, not built with `format()`, a matrix job (one whose `strategy` has a `matrix` key) without `strategy.job-index`, an invalid pool or `os__` suffix or a label that can exceed 100 characters. Also flags self-hosted jobs that Runquill will not serve. |
 | `duplicate-suffix` | warning | Two jobs in the same file build the same Runquill label, so either job can take the other's runner. The whole lowercase suffix is compared, including `pool__` and `os__` selectors, and a matrix suffix with `strategy.job-index` also matches a literal suffix such as `test-1`. |
+| `reusable-route` | warning | A job of a reusable workflow (`workflow_call`) uses a Runquill label. `github.run_id` and `github.run_attempt` are the caller's, so two calls of the workflow in one run, or a caller job with the same suffix, build the same label and can take each other's runner. Migration leaves such jobs alone for the same reason. |
 | `pool` | warning | The label names a pool missing from the configured worker pools. |
 | `runner-image` | warning | The label selects an `os__NAME__` image missing from the runner image catalogue, or one its pool's `images` list does not allow. |
 | `docker` | warning | The job seems to need Docker (by a heuristic), but its pool sets `privileged: false`. |

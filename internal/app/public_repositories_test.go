@@ -301,6 +301,15 @@ func TestSchedulerWaitsWhileForkRunsWantRunquillRunners(t *testing.T) {
 			"a fork workflow run (#31 from outsider/repo) is waiting for a Runquill runner in owner/repo; cancel that run"},
 		{"in-progress fork run", map[string]string{"in_progress": fork}, map[string]string{"31": hosted + "," + waiting}, "#31 from outsider/repo"},
 		{"waiting fork run", map[string]string{"waiting": fork}, map[string]string{"31": waiting}, "#31 from outsider/repo"},
+		// An approved fork run held by a concurrency group is pending, and its job can take the runner once it queues.
+		{"pending fork run", map[string]string{"pending": fork}, map[string]string{"31": waiting}, "#31 from outsider/repo) is waiting"},
+		{"requested fork run", map[string]string{"requested": fork}, map[string]string{"31": waiting}, "#31 from outsider/repo) is waiting"},
+		// GitHub may not list the jobs of a pending or requested run yet, so their labels are unknown.
+		{"pending fork run without jobs", map[string]string{"pending": fork}, nil, "#31 from outsider/repo) in owner/repo does not list the labels"},
+		{"requested fork job without labels", map[string]string{"requested": fork}, map[string]string{"31": `{"status":"queued"}`}, "does not list the labels"},
+		{"pending hosted fork jobs", map[string]string{"pending": fork}, map[string]string{"31": hosted + "," + done}, ""},
+		{"pending own run without jobs", map[string]string{"pending": own}, nil, ""},
+		{"queued fork run without jobs", map[string]string{"queued": fork}, nil, ""},
 		{"deleted fork", map[string]string{"queued": deleted}, map[string]string{"32": waiting}, "#32 from a deleted fork"},
 		{"hosted fork jobs", map[string]string{"queued": fork}, map[string]string{"31": hosted + "," + done}, ""},
 		{"own runs", map[string]string{"queued": own}, map[string]string{"33": waiting}, ""},
