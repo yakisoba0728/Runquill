@@ -72,13 +72,23 @@ sh .github/scripts/test-install-offline.sh dash
 sh .github/scripts/test-install-offline.sh bash
 ```
 
-With a Docker daemon and Compose, run the same release-pair rehearsal as CI:
+With a Docker daemon, Compose and an authenticated `gh`, rehearse an upgrade between two published releases:
 
 ```sh
 python3 .github/scripts/smoke-docker-upgrade.py v0.3.4 v0.4.0
 ```
 
-It seeds panel settings and a queued job in the older release, upgrades the same persistent queue, then enrolls a separate Docker worker and checks that it finishes the original job and cleans up the runner. Following publication, the release workflow selects the previous public release and tests it against the new tag. The rehearsal uses a local GitHub API fixture.
+It seeds panel settings and a queued job in the older release, upgrades the same persistent queue, then enrolls a separate Docker worker and checks that it finishes the original job and cleans up the runner. The rehearsal uses a local GitHub API fixture.
+
+CI upgrades the latest published release to the pull request's own code. It builds the manager and runner images with a version newer than that release, then runs the checkout's `install.sh --upgrade` against release files staged from the checkout. To do the same locally, tag the builds with that version and pass `--local`:
+
+```sh
+docker build --build-arg VERSION=v0.6.1-ci -t ghcr.io/yakisoba0728/runquill:v0.6.1-ci .
+docker build -t ghcr.io/yakisoba0728/runquill-runner:v0.6.1-ci runner
+python3 .github/scripts/smoke-docker-upgrade.py --local v0.6.0 v0.6.1-ci
+```
+
+CI skips the rehearsal while no release exists. Following publication, the release workflow upgrades the previous public release to the new tag.
 
 ## Live GitHub App webhook test
 

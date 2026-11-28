@@ -108,13 +108,41 @@ jobs:
   docker-upgrade:
     if: ${{ !inputs.checks-only && github.repository == 'yakisoba0728/Runquill' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Rehearse the Docker upgrade using a known pair of releases
-        run: python3 .github/scripts/smoke-docker-upgrade.py v0.3.4 v0.4.0
+      - id: plan
+        name: Select the latest published release to upgrade from
+        run: python3 .github/scripts/smoke-docker-upgrade.py --plan
+      - if: steps.plan.outputs.target
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build manager
+        if: steps.plan.outputs.target
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: ghcr.io/yakisoba0728/runquill:${{ steps.plan.outputs.target }}
+          build-args: VERSION=${{ steps.plan.outputs.target }}
+          cache-from: type=gha,scope=manager-amd64
+      - name: Build default runner
+        if: steps.plan.outputs.target
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: runner
+          load: true
+          tags: ghcr.io/yakisoba0728/runquill-runner:${{ steps.plan.outputs.target }}
+          cache-from: type=gha,scope=runner-ubuntu24.04-amd64
+      - name: Upgrade the latest release to this commit
+        if: steps.plan.outputs.target
+        env:
+          PREVIOUS: ${{ steps.plan.outputs.previous }}
+          TARGET: ${{ steps.plan.outputs.target }}
+        run: python3 .github/scripts/smoke-docker-upgrade.py --local "$PREVIOUS" "$TARGET"
 
   images:
     if: ${{ !inputs.checks-only }}

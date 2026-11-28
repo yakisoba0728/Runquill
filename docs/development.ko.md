@@ -72,13 +72,23 @@ sh .github/scripts/test-install-offline.sh dash
 sh .github/scripts/test-install-offline.sh bash
 ```
 
-Docker와 Compose가 있다면 CI와 동일한 버전 조합으로 업그레이드를 검증할 수 있습니다.
+Docker, Compose와 로그인된 `gh`가 있다면 게시된 두 릴리스 사이의 업그레이드를 검증할 수 있습니다.
 
 ```sh
 python3 .github/scripts/smoke-docker-upgrade.py v0.3.4 v0.4.0
 ```
 
-이 검증은 이전 릴리스에서 패널 설정과 대기 작업을 만들고 같은 대기열 볼륨으로 업그레이드합니다. 그런 다음 별도의 Docker 워커를 등록해 원래 작업의 완료와 러너 정리를 확인합니다. 릴리스 워크플로는 게시 후 직전 공개 릴리스에서 새 태그로의 업그레이드를 검증합니다. 이 업그레이드 테스트는 로컬 GitHub API 대역을 사용합니다.
+이 검증은 이전 릴리스에서 패널 설정과 대기 작업을 만들고 같은 대기열 볼륨으로 업그레이드합니다. 그런 다음 별도의 Docker 워커를 등록해 원래 작업의 완료와 러너 정리를 확인합니다. 이 업그레이드 테스트는 로컬 GitHub API 대역을 사용합니다.
+
+CI는 최신 공개 릴리스를 풀 리퀘스트의 코드로 업그레이드합니다. 그 릴리스보다 새 버전으로 매니저와 러너 이미지를 빌드하고, 소스에서 준비한 릴리스 파일로 소스의 `install.sh --upgrade`를 실행합니다. 로컬에서 같은 검증을 하려면 빌드에 그 버전 태그를 붙이고 `--local`을 전달합니다.
+
+```sh
+docker build --build-arg VERSION=v0.6.1-ci -t ghcr.io/yakisoba0728/runquill:v0.6.1-ci .
+docker build -t ghcr.io/yakisoba0728/runquill-runner:v0.6.1-ci runner
+python3 .github/scripts/smoke-docker-upgrade.py --local v0.6.0 v0.6.1-ci
+```
+
+릴리스가 아직 없으면 CI는 이 검증을 건너뜁니다. 릴리스 워크플로는 게시 후 직전 공개 릴리스에서 새 태그로의 업그레이드를 검증합니다.
 
 ## 실제 GitHub App 웹훅 검증
 

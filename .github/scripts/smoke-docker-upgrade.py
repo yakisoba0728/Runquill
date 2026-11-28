@@ -4,6 +4,7 @@ import hmac
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import secrets
 import shutil
@@ -18,6 +19,10 @@ from urllib.request import Request, urlopen
 REPOSITORY = "yakisoba0728/Runquill"
 IMAGE = f"ghcr.io/{REPOSITORY.lower()}"
 TESTDATA = Path(__file__).resolve().parents[1] / "testdata/docker-upgrade"
+CHECKOUT = Path(__file__).resolve().parents[2]
+# The files release.yml publishes for a Docker install, except the K3s manifest.
+RELEASE_FILES = ("compose.yaml", "compose.ssh.yaml", "compose.panel.yaml", "compose.worker.yaml",
+                 "compose.mirror.yaml", "install.sh", "LICENSE")
 PANEL_ORIGIN = "http://127.0.0.1:8081"
 WEBHOOK_SECRET = "upgrade-fixture-webhook"
 PYTHON_IMAGE = "python:3.14-alpine"
@@ -42,14 +47,28 @@ def version_key(tag):
     return tuple(map(int, match.groups()))
 
 
-def previous_release(target):
+def previous_release(target=None):
+    """Return the newest published stable release older than target (any, without target), or None."""
     tags = run("gh", "api", "--paginate", f"repos/{REPOSITORY}/releases?per_page=100", "--jq",
                '.[] | select(.draft == false and .prerelease == false) | .tag_name').splitlines()
-    candidates = [tag for tag in tags if re.fullmatch(r"v\d+\.\d+\.\d+", tag)
-                  and (0, 3, 4) <= version_key(tag) < version_key(target)]
-    if not candidates:
-        raise RuntimeError(f"No earlier published stable release supported by this check for {target}")
-    return max(candidates, key=version_key)
+    candidates = [tag for tag in tags if re.fullmatch(r"v\d+\.\d+\.\d+", tag) and (0, 3, 4) <= version_key(tag)
+                  and (target is None or version_key(tag) < version_key(target))]
+    return max(candidates, key=version_key, default=None)
+
+
+def plan():
+    """Write the GitHub Actions outputs for rehearsing this checkout: the release to upgrade from and its own version."""
+    tag = os.environ["GITHUB_REF_NAME"] if os.environ.get("GITHUB_REF_TYPE") == "tag" else None
+    previous = previous_release(tag)
+    if previous is None:
+        print("::notice::No published release to upgrade from yet, so the upgrade rehearsal is skipped")
+        return
+    major, minor, patch = version_key(previous)
+    # version_key ignores the suffix, so the build must be numerically newer than the release it upgrades.
+    target = tag or f"v{major}.{minor}.{patch + 1}-ci"
+    with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        output.write(f"previous={previous}\ntarget={target}\n")
+    print(f"Rehearsing an upgrade from {previous} to this checkout as {target}")
 
 
 def wait_for(description, probe, timeout=65):
@@ -78,8 +97,10 @@ def request(url, method, body=None, headers=None, status=200):
 
 
 class UpgradeTest:
-    def __init__(self, root):
+    def __init__(self, root, local=()):
         self.root = root
+        # Tags built from this checkout: their images are already loaded and their release files are staged here.
+        self.local = set(local)
         self.install = root / "installed"
         self.project = "runquill-upgrade-" + secrets.token_hex(5)
         self.worker = self.project + "-worker"
@@ -93,12 +114,42 @@ class UpgradeTest:
     def compose(self, *args, **kwargs):
         return run(*self.compose_args, *args, **kwargs)
 
+    def stage_release(self, tag):
+        release = self.root / "release"
+        release.mkdir()
+        for name in RELEASE_FILES:
+            shutil.copyfile(CHECKOUT / name, release / name)
+        arch = {"x86_64": "amd64", "aarch64": "arm64"}[platform.machine()]
+        container = run("docker", "create", f"{IMAGE}:{tag}")
+        try:
+            run("docker", "cp", f"{container}:/usr/local/bin/runquill", str(release / f"runquill-linux-{arch}"))
+        finally:
+            run("docker", "rm", container)
+        sums = "".join(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n" for path in sorted(release.iterdir()))
+        (release / "SHA256SUMS").write_text(sums)
+
     def install_version(self, tag, *options):
+        if tag in self.local:
+            self.stage_release(tag)
         run("docker", "run", "--rm", "-v", f"{self.root}:/test", "-w", "/test", "alpine:3.23", "sh", "-ec", """
             owner=$1
             shift
             trap 'chown -R "$owner" /test' EXIT
-            apk add --no-cache curl
+            if [ -d release ]; then
+                # Serve release downloads from the staged files, so this checkout's installer runs unchanged.
+                cat > /usr/local/bin/curl <<'EOF'
+#!/bin/sh
+prev='' url=''
+for arg; do
+    if [ "$prev" = -o ]; then cp "/test/release/${url##*/}" "$arg" || exit 22; fi
+    case $arg in https://*) url=$arg ;; esac
+    prev=$arg
+done
+EOF
+                chmod 755 /usr/local/bin/curl
+            else
+                apk add --no-cache curl
+            fi
             url="https://github.com/yakisoba0728/Runquill/releases/download/$1"
             for asset in install.sh SHA256SUMS; do
                 curl --proto '=https' --proto-redir '=https' --retry 4 --retry-all-errors -fsSL "$url/$asset" -o "$asset"
@@ -111,7 +162,8 @@ class UpgradeTest:
         return run("docker", "run", "--rm", "-v", f"{self.install}:/distribution:ro", "alpine:3.23", path, "--version")
 
     def start_manager(self, tag):
-        self.compose("pull", "manager", capture=False)
+        if tag not in self.local:
+            self.compose("pull", "manager", capture=False)
         self.compose("up", "-d", "--no-build", "manager", "github", capture=False)
         self.webhook = "http://" + self.compose("port", "manager", "8080")
         self.origin = "http://" + self.compose("port", "manager", "8081")
@@ -223,7 +275,11 @@ RUNQUILL_RUNNER_IMAGE={IMAGE}-runner:{old}
         inner = wait_for("worker Docker engine", lambda: self.compose("exec", "-T", "engine", "docker", "info", "--format", "{{.ID}}"))
         assert inner != run("docker", "info", "--format", "{{.ID}}"), "Worker engine must be independent"
         runner = f"{IMAGE}-runner:{new}"
-        self.compose("exec", "-T", "engine", "docker", "pull", runner, capture=False)
+        if new in self.local:
+            run("bash", "-c", 'set -euo pipefail; image=$1; shift; docker save "$image" | "$@" exec -T engine docker load',
+                "bash", runner, *self.compose_args, capture=False)
+        else:
+            self.compose("exec", "-T", "engine", "docker", "pull", runner, capture=False)
         self.compose("exec", "-T", "engine", "docker", "build", "--build-arg", f"RUNNER_IMAGE={runner}",
                      "-t", FIXTURE_IMAGE, "/fixture/runner", capture=False)
         pools = {"default": {"hosts": [HOST], "image": FIXTURE_IMAGE, "privileged": False},
@@ -271,15 +327,24 @@ RUNQUILL_RUNNER_IMAGE={IMAGE}-runner:{old}
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (2, 3):
-        sys.exit(f"Usage: {sys.argv[0]} [previous-release] target-release")
-    target = sys.argv[-1]
-    old = sys.argv[1] if len(sys.argv) == 3 else previous_release(target)
+    args = sys.argv[1:]
+    if args == ["--plan"]:
+        sys.exit(plan())
+    local = args[:1] == ["--local"]
+    args = args[local:]
+    if len(args) not in (1, 2):
+        sys.exit(f"Usage: {sys.argv[0]} [--local] [previous-release] target-release\n"
+                 f"       {sys.argv[0]} --plan\n"
+                 "--local upgrades to images already tagged with target-release and to this checkout's release files.")
+    target = args[-1]
+    old = args[0] if len(args) == 2 else previous_release(target)
+    if old is None:
+        sys.exit(f"No earlier published stable release supported by this check for {target}")
     if version_key(old) >= version_key(target):
         sys.exit("The baseline release must be older than the target release")
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix="runquill-upgrade-") as directory:
-        test = UpgradeTest(Path(directory).resolve())
+        test = UpgradeTest(Path(directory).resolve(), [target] if local else [])
         try:
             test.exercise(old, target)
         finally:
