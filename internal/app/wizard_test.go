@@ -787,13 +787,24 @@ func TestStandaloneSetupPagesLoadTheWizardStylesheet(t *testing.T) {
 		done <- err
 	}()
 	base := "http://" + listener.Addr().String()
+	browser, _ := setupBrowser(t, base+"/?key="+setupBrowserKey())
 	get := func(path string) *http.Response {
 		t.Helper()
-		res, err := http.Get(base + path)
+		res, err := browser.Get(base + path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return res
+	}
+	locked := get("/wizard.css")
+	locked.Body.Close()
+	if locked.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("stylesheet without the setup cookie: HTTP %d", locked.StatusCode)
+	}
+	opened := get("/?key=" + setupBrowserKey())
+	opened.Body.Close()
+	if opened.StatusCode != http.StatusOK || opened.Request.URL.RawQuery != "" {
+		t.Fatalf("setup link: HTTP %d at %s", opened.StatusCode, opened.Request.URL)
 	}
 	css := get("/wizard.css")
 	data, _ := io.ReadAll(css.Body)
@@ -819,7 +830,8 @@ func TestStandaloneSetupPagesLoadTheWizardStylesheet(t *testing.T) {
 	for len(output) > 0 {
 		printed.WriteString(<-output)
 	}
-	if !strings.Contains(printed.String(), "@198.51.100.7\n") {
+	if !strings.Contains(printed.String(), "Open "+base+"/?key="+setupBrowserKey()+" in your browser to test.\n") ||
+		!strings.Contains(printed.String(), "@198.51.100.7\n") {
 		t.Fatalf("the forward command should name this server:\n%s", printed.String())
 	}
 }

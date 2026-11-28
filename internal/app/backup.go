@@ -23,13 +23,14 @@ const (
 )
 
 const queueBackupMetadata = `CREATE TABLE runquill_backup (owner TEXT NOT NULL, app_id TEXT NOT NULL)`
-const queueBackupOptionalJobColumns = "jit_requested_ms jit_registered_ms runner_launch_ms github_completed_at conclusion workflow_name head_branch"
+const queueBackupOptionalJobColumns = "jit_requested_ms jit_registered_ms runner_launch_ms launch_failures github_completed_at conclusion workflow_name head_branch"
 
 var (
 	errQueueBackupIdentity          = errors.New("queue backup belongs to another GitHub owner or app")
 	errBackupVerificationPassphrase = errors.New("could not load the backup passphrase for verification")
 	errBackupVerificationWorkspace  = errors.New("could not create a temporary directory beside the backup for verification")
 	errPlaintextRestore             = errors.New("refusing to restore an unsealed backup while a backup passphrase is configured. Restore a sealed backup, or pass --allow-plaintext if you trust this file")
+	errMislabeledSealedBackup       = errors.New("refusing to restore: the file name ends in .sealed, but the file does not start with the RQSEALED header. It may be damaged or replaced")
 )
 
 // backupVerifyPrefix names the private directory that holds an unsealed copy
@@ -149,6 +150,9 @@ func restoreQueueFrom(ctx context.Context, out io.Writer, source, destination, p
 	sealed, err := isSealedBackup(source)
 	if err != nil {
 		return err
+	}
+	if !sealed && strings.HasSuffix(source, ".sealed") {
+		return errMislabeledSealedBackup
 	}
 	if sealed {
 		passphrase, err := backupPassphrase(os.Getenv, passphraseFile)

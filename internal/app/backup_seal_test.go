@@ -16,6 +16,62 @@ import (
 
 const testPassphrase = "correct horse battery staple"
 
+// The real derivation runs 600,000 PBKDF2 iterations per seal or unseal, which
+// takes seconds under -race. TestSealedBackupUsesRealKDF turns it back on.
+func init() { backupseal.UseFastKDFForTests(true) }
+
+func useRealSealKDF(t *testing.T) {
+	backupseal.UseFastKDFForTests(false)
+	t.Cleanup(func() { backupseal.UseFastKDFForTests(true) })
+}
+
+func TestSealedBackupUsesRealKDF(t *testing.T) {
+	useRealSealKDF(t)
+	ctx := t.Context()
+	t.Setenv("RUNQUILL_OWNER", "owner")
+	t.Setenv("RUNQUILL_APP_ID", "123")
+	t.Setenv("RUNQUILL_BACKUP_PASSPHRASE", testPassphrase)
+	t.Setenv("RUNQUILL_BACKUP_PASSPHRASE_FILE", "")
+	dir := t.TempDir()
+	live := filepath.Join(dir, "live.sqlite3")
+	q, err := openQueue(live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.close()
+	if _, err := q.Exec("INSERT INTO jobs (job_id, repository, repository_id, installation_id, route, phase, changed_at) VALUES (4, 'owner/repo', 8, 9, 'runquill-12-1-kdf', 0, 123)"); err != nil {
+		t.Fatal(err)
+	}
+	sealed := filepath.Join(dir, "backup.sealed")
+	if err := sealedBackupCommand(ctx, io.Discard, live, sealed, ""); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(sealed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backupseal.UseFastKDFForTests(true)
+	if err := backupseal.Decrypt(io.Discard, bytes.NewReader(data), []byte(testPassphrase)); !errors.Is(err, backupseal.ErrAuthentication) {
+		t.Fatalf("the shortened derivation opened a file sealed with the real one: %v", err)
+	}
+	backupseal.UseFastKDFForTests(false)
+	target := filepath.Join(dir, "recovered.sqlite3")
+	if err := restoreQueue(ctx, io.Discard, sealed, target); err != nil {
+		t.Fatal(err)
+	}
+	if err := activateQueue(ctx, io.Discard, target); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := openQueue(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.close()
+	if jobs, err := restored.jobs(ctx, "ORDER BY sequence"); err != nil || len(jobs) != 1 || jobs[0].id != 4 {
+		t.Fatalf("restored jobs %+v, %v", jobs, err)
+	}
+}
+
 func TestBackupPassphraseSources(t *testing.T) {
 	env := map[string]string{}
 	getenv := func(name string) string { return env[name] }
@@ -191,7 +247,6 @@ func TestPlaintextRestoreNeedsConsentWhileSealing(t *testing.T) {
 		{"", []string{"--from", plain, "--passphrase-file", filepath.Join(dir, "missing")}},
 		{testPassphrase, []string{"--from", plain}},
 		{testPassphrase, []string{"--from-s3", "runquill-queue-20260101T000000Z.sqlite3"}},
-		{testPassphrase, []string{"--from-s3", "runquill-queue-20260102T000000Z.sqlite3.sealed"}},
 	} {
 		t.Setenv("RUNQUILL_BACKUP_PASSPHRASE", tc.env)
 		if err := runQueueBackupWithDB(t, target, append([]string{"restore"}, tc.args...)...); !errors.Is(err, errPlaintextRestore) {
@@ -209,6 +264,29 @@ func TestPlaintextRestoreNeedsConsentWhileSealing(t *testing.T) {
 	if err := runQueueBackupWithDB(t, target, "restore", "--activate", "--allow-plaintext"); err == nil {
 		t.Fatal("accepted --allow-plaintext with --activate")
 	}
+
+	// A file named as sealed must be sealed, with or without a passphrase or consent.
+	mislabeled := filepath.Join(dir, "runquill-queue-20260102T000000Z.sqlite3.sealed")
+	if err := os.WriteFile(mislabeled, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, passphraseFile := range []string{passFile, ""} {
+		t.Setenv("RUNQUILL_BACKUP_PASSPHRASE_FILE", passphraseFile)
+		for _, args := range [][]string{
+			{"--from", mislabeled},
+			{"--from", mislabeled, "--allow-plaintext"},
+			{"--from-s3", "runquill-queue-20260102T000000Z.sqlite3.sealed"},
+			{"--from-s3", "runquill-queue-20260102T000000Z.sqlite3.sealed", "--allow-plaintext"},
+		} {
+			if err := runQueueBackupWithDB(t, target, append([]string{"restore"}, args...)...); !errors.Is(err, errMislabeledSealedBackup) {
+				t.Fatalf("restore %v of an unsealed file named as sealed: %v", args, err)
+			}
+			if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("refused restore %v wrote the queue", args)
+			}
+		}
+	}
+	t.Setenv("RUNQUILL_BACKUP_PASSPHRASE_FILE", passFile)
 
 	for i, args := range [][]string{
 		{"--from", plain, "--allow-plaintext"},

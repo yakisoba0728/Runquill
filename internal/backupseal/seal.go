@@ -12,6 +12,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync/atomic"
+	"testing"
 )
 
 // Sealed backup format, version 1. Integers are big-endian.
@@ -57,7 +59,23 @@ var (
 
 // sealKey is replaceable so tests can memoize the deliberately slow derivation.
 var sealKey = func(passphrase []byte, salt []byte, iterations int) ([]byte, error) {
+	if fastKDF.Load() {
+		iterations = 1
+	}
 	return pbkdf2.Key(sha256.New, string(passphrase), salt, iterations, 32)
+}
+
+var fastKDF atomic.Bool
+
+// UseFastKDFForTests makes key derivation run one PBKDF2 iteration instead of
+// the count in the header, so tests in other packages can seal and unseal
+// quickly. Files sealed this way open only while it is on. It panics outside a
+// test binary, so a production build always uses the full derivation.
+func UseFastKDFForTests(fast bool) {
+	if !testing.Testing() {
+		panic("backupseal: UseFastKDFForTests called outside a test binary")
+	}
+	fastKDF.Store(fast)
 }
 
 func sealHeader(salt []byte, iterations, chunk int) []byte {

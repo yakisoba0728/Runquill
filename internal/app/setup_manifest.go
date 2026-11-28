@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -242,9 +243,19 @@ func registerManifestApp(ctx context.Context, out io.Writer, client *http.Client
 	return res.app, res.err
 }
 
+// setupBrowserCookie carries setupBrowserKey after the browser opens the printed
+// link. Its name differs from the wizard's because cookies ignore the port.
+const setupBrowserCookie = "runquill_cli_setup"
+
+// setupBrowserKey is the secret in the printed setup link. Other local users can
+// reach the loopback port, so every route needs it. One key serves each browser
+// step of a setup run, so the cookie from the first step keeps working.
+var setupBrowserKey = sync.OnceValue(rand.Text)
+
 func runSetupBrowser[T any](ctx context.Context, out io.Writer, listener net.Listener, handler http.Handler, action, formOrigin string, finished <-chan T) (T, error) {
 	var zero T
 	host := listener.Addr().String()
+	key := setupBrowserKey()
 	server := &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
@@ -254,6 +265,17 @@ func runSetupBrowser[T any](ctx context.Context, out io.Writer, listener net.Lis
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			if r.Host != host {
 				http.Error(w, "Invalid setup host.", http.StatusBadRequest)
+				return
+			}
+			if r.Method == http.MethodGet && r.URL.Path == "/" && wizardEquals(r.URL.Query().Get("key"), key) {
+				// Lax, not Strict: GitHub's redirect to /callback is a cross-site
+				// navigation, and a Strict cookie would not come with it.
+				http.SetCookie(w, &http.Cookie{Name: setupBrowserCookie, Value: key, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 3600})
+				http.Redirect(w, r, "/", http.StatusSeeOther)
+				return
+			}
+			if cookie, err := r.Cookie(setupBrowserCookie); err != nil || !wizardEquals(cookie.Value, key) {
+				http.Error(w, "Open the private setup link printed by Runquill.", http.StatusUnauthorized)
 				return
 			}
 			if r.Method == http.MethodGet && r.URL.Path == "/wizard.css" {
@@ -267,7 +289,7 @@ func runSetupBrowser[T any](ctx context.Context, out io.Writer, listener net.Lis
 		WriteTimeout:      20 * time.Second,
 		IdleTimeout:       10 * time.Second,
 	}
-	if _, err := fmt.Fprintf(out, "Open http://%s/ in your browser %s.\n", host, action); err != nil {
+	if _, err := fmt.Fprintf(out, "Open http://%s/?key=%s in your browser %s.\n", host, key, action); err != nil {
 		return zero, err
 	}
 	port := listener.Addr().(*net.TCPAddr).Port
@@ -275,7 +297,8 @@ func runSetupBrowser[T any](ctx context.Context, out io.Writer, listener net.Lis
 	if target == "" {
 		target = "user@server"
 	}
-	if _, err := fmt.Fprintf(out, "For a remote server, forward the setup port from your computer. Then open the URL above.\n  ssh -N -L 127.0.0.1:%[1]d:127.0.0.1:%[1]d %[2]s\n", port, target); err != nil {
+	if _, err := fmt.Fprintf(out, "The key in the URL is a secret for this setup session. Do not share it.\n"+
+		"For a remote server, forward the setup port from your computer. Then open the URL above.\n  ssh -N -L 127.0.0.1:%[1]d:127.0.0.1:%[1]d %[2]s\n", port, target); err != nil {
 		return zero, err
 	}
 	defer func() {

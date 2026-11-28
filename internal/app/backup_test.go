@@ -28,7 +28,7 @@ func TestBackupOnlineAndRestoreToFencedQueue(t *testing.T) {
 	if _, err := q.Exec("INSERT INTO jobs (job_id, repository, repository_id, installation_id, route, phase, changed_at, runner_name, runner_host, runner_id) VALUES (5, 'owner/repo', 8, 9, 'runquill-12-1-example', 1, 123, 'runquill-5-abcdef012345', 'local', 77)"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.Exec("UPDATE jobs SET jit_requested_ms = 123001, jit_registered_ms = 123020, runner_launch_ms = 123490, conclusion = 'success' WHERE job_id = 5"); err != nil {
+	if _, err := q.Exec("UPDATE jobs SET jit_requested_ms = 123001, jit_registered_ms = 123020, runner_launch_ms = 123490, launch_failures = 3, conclusion = 'success' WHERE job_id = 5"); err != nil {
 		t.Fatal(err)
 	}
 	digest := strings.Repeat("a", 64)
@@ -103,11 +103,12 @@ func TestBackupOnlineAndRestoreToFencedQueue(t *testing.T) {
 	if err != nil || len(jobs) != 1 || jobs[0].id != 5 || jobs[0].runnerID != 77 || jobs[0].runnerHost != "local" {
 		t.Fatalf("snapshot lost a lease or included newer jobs: %+v, %v", jobs, err)
 	}
-	var requested, registered, launched int64
+	var requested, registered, launched, launchFailures int64
 	var conclusion string
-	if err := restored.QueryRow("SELECT jit_requested_ms, jit_registered_ms, runner_launch_ms, conclusion FROM jobs WHERE job_id = 5").
-		Scan(&requested, &registered, &launched, &conclusion); err != nil || requested != 123001 || registered != 123020 || launched != 123490 || conclusion != "success" {
-		t.Fatalf("restored job stages: %d %d %d %q, %v", requested, registered, launched, conclusion, err)
+	if err := restored.QueryRow("SELECT jit_requested_ms, jit_registered_ms, runner_launch_ms, launch_failures, conclusion FROM jobs WHERE job_id = 5").
+		Scan(&requested, &registered, &launched, &launchFailures, &conclusion); err != nil || requested != 123001 || registered != 123020 || launched != 123490 ||
+		launchFailures != 3 || conclusion != "success" {
+		t.Fatalf("restored job stages and launch backoff: %d %d %d %d %q, %v", requested, registered, launched, launchFailures, conclusion, err)
 	}
 	// An unsealed restore never adopts the live queue's binding.
 	var archived, authorities int
@@ -137,6 +138,87 @@ func TestBackupOnlineAndRestoreToFencedQueue(t *testing.T) {
 	}
 	if err := q.QueryRow("SELECT count(*) FROM jobs").Scan(&liveJobs); err != nil || liveJobs != 2 {
 		t.Fatalf("original queue was modified: got %d jobs, %v", liveJobs, err)
+	}
+}
+
+// queueBackupExclusions lists the tables in a manager's queue that backups leave
+// out on purpose. A new table or jobs column belongs in queueBackupTables or here.
+var queueBackupExclusions = map[string]string{
+	"worker_enrollment_codes": "one-time enrollment credentials",
+	"worker_observations":     "a worker's last report, which it sends again when it reconnects",
+	"panel_users":             "panel access, rebuilt from RUNQUILL_PANEL_BOOTSTRAP_ID",
+	"panel_sessions":          "panel credentials",
+	"panel_tokens":            "panel credentials",
+	"panel_audit":             "panel audit records",
+	"usage_daily":             "usage statistics",
+	"usage_rolled":            "usage statistics",
+	"usage_meta":              "usage statistics",
+	"job_resources":           "usage statistics: per-job resource samples, pruned with their jobs",
+	// Without a row, cleanup treats an object as first seen and removes nothing for a
+	// full retention period. Restored rows could describe another server's hosts.
+	"runner_assets": "host-local image and cache records that cleanup rebuilds",
+}
+
+func TestQueueBackupCoversEveryManagerColumn(t *testing.T) {
+	ctx := t.Context()
+	q, err := openQueue(filepath.Join(t.TempDir(), "live.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.close()
+	// Add every other schema the manager creates in the queue database.
+	if err := migrateUsage(ctx, q.DB); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrateAssets(ctx, q.DB); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.Exec(panelAccessSchema + ";" + workerEnrollmentSchema + ";" + workerObservationSchema); err != nil {
+		t.Fatal(err)
+	}
+	backedUp := map[string]map[string]bool{}
+	for _, table := range queueBackupTables {
+		columns := strings.Fields(table.columns)
+		if table.name == "jobs" {
+			columns = append(columns, strings.Fields(queueBackupOptionalJobColumns)...)
+		}
+		backedUp[table.name] = map[string]bool{}
+		for _, column := range columns {
+			backedUp[table.name][column] = true
+		}
+	}
+	rows, err := q.Query("SELECT m.name, c.name FROM sqlite_schema m JOIN pragma_table_info(m.name) c WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%' ORDER BY 1, 2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	seen := map[string]bool{}
+	for rows.Next() {
+		var table, column string
+		if err := rows.Scan(&table, &column); err != nil {
+			t.Fatal(err)
+		}
+		seen[table] = true
+		if _, excluded := queueBackupExclusions[table]; excluded {
+			continue
+		}
+		if !backedUp[table][column] {
+			t.Errorf("queue backups leave out %s.%s; add it to queueBackupTables or queueBackupExclusions", table, column)
+		}
+		delete(backedUp[table], column)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for table, columns := range backedUp {
+		for column := range columns {
+			t.Errorf("queue backups list %s.%s, which the schema lacks", table, column)
+		}
+	}
+	for table := range queueBackupExclusions {
+		if !seen[table] {
+			t.Errorf("queueBackupExclusions names %s, which the schema lacks", table)
+		}
 	}
 }
 

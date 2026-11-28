@@ -2,7 +2,7 @@
 
 [Runquill README](../README.md) · [한국어](backups.ko.md)
 
-A queue backup is a consistent SQLite copy of jobs, runner leases, host maintenance state, repository scan history and operational settings. It includes enrolled outbound workers' host and engine IDs and token digests, which only a [sealed](#sealed-backups) restore brings back. It excludes worker enrollment codes and observations, panel users, sessions, tokens, audit records and [usage statistics](panel.md#usage-statistics). The basic `runquill backup` and `runquill restore` flow is in [Back up and recover the queue](operations.md#back-up-and-recover-the-queue). This guide adds encryption, a schedule and offsite copies.
+A queue backup is a consistent SQLite copy of jobs with their launch retry state, runner leases, host maintenance state, repository scan history and operational settings. It includes enrolled outbound workers' host and engine IDs and token digests, which only a [sealed](#sealed-backups) restore brings back. It excludes worker enrollment codes and observations, panel users, sessions, tokens, audit records, runner image and cache cleanup records, and [usage statistics](panel.md#usage-statistics). The basic `runquill backup` and `runquill restore` flow is in [Back up and recover the queue](operations.md#back-up-and-recover-the-queue). This guide adds encryption, a schedule and offsite copies.
 
 ## Sealed backups
 
@@ -26,6 +26,8 @@ The manager takes a backup once per interval when these variables are set. At st
 
 Files are named `runquill-queue-YYYYMMDDTHHMMSSZ.sqlite3`, with `.sealed` appended when sealed. Each one is checked against the manager's `RUNQUILL_OWNER` and `RUNQUILL_APP_ID` before it is published, and only files with this name pattern are pruned. Invalid settings stop the manager at startup. A failed run is logged, shown on the panel's **Backups** screen and retried at the next interval.
 
+The manager reads `RUNQUILL_BACKUP_PASSPHRASE_FILE` again for each scheduled backup. After you rotate the passphrase in that file, for example in a Kubernetes Secret volume that updates in place, the next backup is sealed with the new passphrase, and **Verify latest backup** and restores use it too. Keep the old passphrase to open backups sealed before the rotation. If the file cannot be read or holds fewer than 12 characters at that time, the run fails and the kept backups stay as they are. A value in `RUNQUILL_BACKUP_PASSPHRASE` changes only when the manager restarts.
+
 On **Backups**, an administrator can use **Verify latest backup** to check the most recent retained local copy. The manager authenticates a sealed copy with its configured passphrase and checks the SQLite format, integrity and GitHub App identity. It unseals into a private temporary directory in `RUNQUILL_BACKUP_DIR`, so that directory needs free space for one plaintext copy and must be writable. The check keeps the original file and active queue intact. The panel shows the file, time and result from the latest verification since startup. Completed and failed checks are recorded as `queue.backup.verify` attempts in the audit log.
 
 ## Upload to S3-compatible storage
@@ -41,7 +43,7 @@ Add these variables to copy each scheduled backup to a bucket.
 | `RUNQUILL_BACKUP_S3_ACCESS_KEY_ID` | required | Access key. |
 | `RUNQUILL_BACKUP_S3_SECRET_ACCESS_KEY` | | Secret key. Set this or the file variant. |
 | `RUNQUILL_BACKUP_S3_SECRET_ACCESS_KEY_FILE` | | Read the secret key from a file. |
-| `RUNQUILL_BACKUP_S3_PATH_STYLE` | `false` | Use `endpoint/bucket/key` instead of `bucket.endpoint/key`, as many self-hosted stores need. |
+| `RUNQUILL_BACKUP_S3_PATH_STYLE` | `false` | Use `endpoint/bucket/key` instead of `bucket.endpoint/key`, as many self-hosted stores need. With an HTTPS endpoint and a bucket name that contains a dot, Runquill uses path style anyway and logs it, because such a host name does not match the endpoint's wildcard certificate. |
 | `RUNQUILL_BACKUP_S3_KEEP` | `7` | Objects to keep under the prefix, `0` to `1000`. `0` never deletes. |
 | `RUNQUILL_BACKUP_S3_ALLOW_PLAINTEXT` | `false` | Allow unsealed uploads. |
 
@@ -103,4 +105,4 @@ docker compose -f compose.yaml -f compose.backups.yaml run --rm --no-deps -e RUN
 
 Restore from S3 needs only the S3 variables and the passphrase. It does not need `RUNQUILL_BACKUP_INTERVAL`.
 
-An unsealed file is not authenticated, so anyone who can write to the backup directory or bucket could replace it. While a passphrase is configured through `RUNQUILL_BACKUP_PASSPHRASE`, `RUNQUILL_BACKUP_PASSPHRASE_FILE` or `--passphrase-file`, `runquill restore` refuses an unsealed file, whatever its name. Add `--allow-plaintext` only for a file you trust. An unsealed restore never brings back enrolled worker credentials, with or without a passphrase. After activation, issue a new enrollment code on **Hosts** for each panel-enrolled worker, stop that worker, and run the enroll command from the directory that holds its existing token file. Without `RUNQUILL_WORKER_ENROLLMENT_URL`, the manager does not start while a configured worker lacks credentials, so keep it set or provide the workers in `RUNQUILL_WORKER_AUTH_FILE`. Workers configured in that file are unaffected.
+An unsealed file is not authenticated, so anyone who can write to the backup directory or bucket could replace it. While a passphrase is configured through `RUNQUILL_BACKUP_PASSPHRASE`, `RUNQUILL_BACKUP_PASSPHRASE_FILE` or `--passphrase-file`, `runquill restore` refuses an unsealed file, whatever its name. Add `--allow-plaintext` only for a file you trust. A file whose name ends in `.sealed` but that lacks the sealed header is always refused, even with `--allow-plaintext`, because it may be damaged or replaced. An unsealed restore never brings back enrolled worker credentials, with or without a passphrase. After activation, issue a new enrollment code on **Hosts** for each panel-enrolled worker, stop that worker, and run the enroll command from the directory that holds its existing token file. Without `RUNQUILL_WORKER_ENROLLMENT_URL`, the manager does not start while a configured worker lacks credentials, so keep it set or provide the workers in `RUNQUILL_WORKER_AUTH_FILE`. Workers configured in that file are unaffected.

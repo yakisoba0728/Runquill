@@ -2,12 +2,15 @@ package app
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yakisoba0728/Runquill/internal/backupseal"
 )
 
 func scheduleEnv(dir string, extra ...string) func(string) string {
@@ -134,6 +137,66 @@ func TestScheduledBackupsVerifyPruneAndRestore(t *testing.T) {
 	}
 	if after, _ := listLocalBackups(dir); len(after) != 2 {
 		t.Fatalf("failed run changed kept backups: %v", after)
+	}
+}
+
+func TestScheduledBackupRereadsRotatedPassphrase(t *testing.T) {
+	ctx := t.Context()
+	t.Setenv("RUNQUILL_OWNER", "owner")
+	t.Setenv("RUNQUILL_APP_ID", "123")
+	root := t.TempDir()
+	live := filepath.Join(root, "live.sqlite3")
+	q, err := openQueue(live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.close()
+	const oldPassphrase, newPassphrase = "old-test-passphrase", "new-test-passphrase"
+	file := filepath.Join(root, "passphrase")
+	if err := os.WriteFile(file, []byte(oldPassphrase), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "backups")
+	cfg, err := loadBackupScheduleConfig(scheduleEnv(dir, "RUNQUILL_BACKUP_PASSPHRASE_FILE", file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A Kubernetes Secret volume swaps the file in place.
+	rotated := filepath.Join(root, "rotated")
+	if err := os.WriteFile(rotated, []byte(newPassphrase+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(rotated, file); err != nil {
+		t.Fatal(err)
+	}
+	clock := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	status := &backupStatus{}
+	deps := backupScheduleDeps{config: cfg, database: live, status: status, now: func() time.Time { return clock }}
+	runScheduledBackup(ctx, deps)
+	snapshot := status.Snapshot()
+	if snapshot.Error != "" || !snapshot.Sealed {
+		t.Fatalf("status %+v", snapshot)
+	}
+	sealed := filepath.Join(dir, snapshot.Name)
+	if err := unsealFileTo(ctx, sealed, filepath.Join(root, "old.sqlite3"), []byte(oldPassphrase)); !errors.Is(err, backupseal.ErrAuthentication) {
+		t.Fatalf("the backup opened with the replaced passphrase: %v", err)
+	}
+	if err := unsealFileTo(ctx, sealed, filepath.Join(root, "new.sqlite3"), []byte(newPassphrase)); err != nil {
+		t.Fatalf("the backup does not open with the rotated passphrase: %v", err)
+	}
+
+	// An unreadable passphrase fails the run instead of sealing with the old one or none.
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(time.Hour)
+	runScheduledBackup(ctx, deps)
+	failed := status.Snapshot()
+	if !strings.Contains(failed.Error, "reload the backup passphrase") || failed.Name != snapshot.Name {
+		t.Fatalf("status after the passphrase file disappeared: %+v", failed)
+	}
+	if names, _ := listLocalBackups(dir); len(names) != 1 {
+		t.Fatalf("backups after a failed run: %v", names)
 	}
 }
 

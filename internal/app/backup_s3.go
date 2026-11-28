@@ -123,6 +123,12 @@ func loadS3Config(getenv func(string) string) (*s3Config, error) {
 			*flag.value = parsed
 		}
 	}
+	// As a host name label, a dotted bucket name does not match the endpoint's
+	// wildcard certificate. The configuration is loaded once per process.
+	if !cfg.pathStyle && cfg.endpoint.Scheme == "https" && strings.Contains(bucket, ".") {
+		cfg.pathStyle = true
+		slog.Info("using path-style S3 requests because the bucket name contains a dot", "bucket", bucket)
+	}
 	if raw := strings.TrimSpace(getenv("RUNQUILL_BACKUP_S3_KEEP")); raw != "" {
 		cfg.keep, err = strconv.Atoi(raw)
 		if err != nil || cfg.keep < 0 || cfg.keep > 1000 {

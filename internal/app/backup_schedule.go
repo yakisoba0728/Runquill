@@ -26,8 +26,26 @@ type backupScheduleConfig struct {
 	interval   time.Duration
 	dir        string
 	keep       int
-	passphrase []byte // nil writes unsealed backups
+	passphrase []byte // the passphrase at startup; nil writes unsealed backups
+	getenv     func(string) string
 	s3         *s3Config
+}
+
+// currentPassphrase reads the passphrase source again for each sealed run, so
+// a rotated passphrase file, such as an updated Kubernetes Secret volume, seals
+// the next backup.
+func (c *backupScheduleConfig) currentPassphrase() ([]byte, error) {
+	if c.getenv == nil {
+		return c.passphrase, nil
+	}
+	passphrase, err := backupPassphrase(c.getenv, "")
+	if err == nil {
+		err = backupseal.CheckPassphrase(passphrase)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reload the backup passphrase: %w", err)
+	}
+	return passphrase, nil
 }
 
 func (c *backupScheduleConfig) secrets() []string {
@@ -45,7 +63,7 @@ func loadBackupScheduleConfig(getenv func(string) string) (*backupScheduleConfig
 	if raw == "" {
 		return nil, nil
 	}
-	cfg := &backupScheduleConfig{keep: defaultBackupKeep}
+	cfg := &backupScheduleConfig{keep: defaultBackupKeep, getenv: getenv}
 	var err error
 	cfg.interval, err = time.ParseDuration(raw)
 	if err != nil || cfg.interval < backupMinInterval {
@@ -255,6 +273,12 @@ func takeScheduledBackup(ctx context.Context, deps backupScheduleDeps, at time.T
 	if err != nil {
 		return "", 0, err
 	}
+	var passphrase []byte
+	if cfg.passphrase != nil {
+		if passphrase, err = cfg.currentPassphrase(); err != nil {
+			return "", 0, err
+		}
+	}
 	removeStaleBackupStages(cfg.dir)
 	removeStaleVerifyDirs(cfg.dir)
 	stage, err := os.MkdirTemp(cfg.dir, backupStagePrefix+"*")
@@ -271,9 +295,9 @@ func takeScheduledBackup(ctx context.Context, deps backupScheduleDeps, at time.T
 		return "", 0, err
 	}
 	artifact := plain
-	if cfg.passphrase != nil {
+	if passphrase != nil {
 		artifact = filepath.Join(stage, name)
-		if err := sealFileTo(ctx, plain, artifact, cfg.passphrase); err != nil {
+		if err := sealFileTo(ctx, plain, artifact, passphrase); err != nil {
 			return "", 0, err
 		}
 	}

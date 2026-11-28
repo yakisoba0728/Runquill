@@ -78,6 +78,18 @@ func TestBackupSealUsesTheDocumentedKDF(t *testing.T) {
 	if err := Decrypt(io.Discard, bytes.NewReader(sealed), []byte("wrong passphrase!")); !errors.Is(err, ErrAuthentication) {
 		t.Fatalf("wrong passphrase: %v", err)
 	}
+	// The test-only derivation cannot open a fully derived file.
+	UseFastKDFForTests(true)
+	t.Cleanup(func() { UseFastKDFForTests(false) })
+	if err := Decrypt(io.Discard, bytes.NewReader(sealed), []byte(testPassphrase)); !errors.Is(err, ErrAuthentication) {
+		t.Fatalf("the shortened derivation opened a fully derived file: %v", err)
+	}
+	fast := sealBytes(t, []byte("payload"))
+	var opened bytes.Buffer
+	if err := Decrypt(&opened, bytes.NewReader(fast), []byte(testPassphrase)); err != nil || opened.String() != "payload" ||
+		binary.BigEndian.Uint32(fast[10:14]) != sealIterations {
+		t.Fatalf("shortened round trip: %q, %v", opened.String(), err)
+	}
 }
 
 func TestBackupUnsealRejectsTamperingInEveryRegion(t *testing.T) {

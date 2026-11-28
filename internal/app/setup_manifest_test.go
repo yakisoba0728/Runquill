@@ -7,6 +7,7 @@ import (
 	"html"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"reflect"
@@ -99,26 +100,16 @@ func testRegisterManifestApp(t *testing.T, opts setupOptions, migrate bool, owne
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	browser := &http.Client{Timeout: 2 * time.Second}
+	browser, base := setupBrowser(t, browserURL)
 	request := func(method, address, host string) (int, string, http.Header) {
 		t.Helper()
-		req, err := http.NewRequestWithContext(ctx, method, address, nil)
-		if err != nil {
-			t.Fatal(err)
+		return setupRequest(t, ctx, browser, method, address, host)
+	}
+	// Another local user can reach the port but has neither the key nor its cookie.
+	for _, address := range []string{base, base + "?key=wrong", base + "wizard.css"} {
+		if status, _, _ := request(http.MethodGet, address, ""); status != http.StatusUnauthorized {
+			t.Fatalf("%s without the key returned HTTP %d", address, status)
 		}
-		if host != "" {
-			req.Host = host
-		}
-		res, err := browser.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer res.Body.Close()
-		body, err := io.ReadAll(res.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return res.StatusCode, string(body), res.Header
 	}
 	if status, _, _ := request(http.MethodGet, browserURL, "setup.invalid"); status != http.StatusBadRequest {
 		t.Fatalf("wrong Host accepted with HTTP %d", status)
@@ -146,11 +137,15 @@ func testRegisterManifestApp(t *testing.T, opts setupOptions, migrate bool, owne
 		permissions["contents"], permissions["pull_requests"], permissions["workflows"] = "write", "write", "write"
 	}
 	if manifest.Public == nil || *manifest.Public || manifest.HookAttributes.Active == nil || *manifest.HookAttributes.Active ||
-		manifest.RedirectURL != browserURL+"callback" || strings.Contains(page, "migration pull requests") != migrate ||
+		manifest.RedirectURL != base+"callback" || strings.Contains(page, "migration pull requests") != migrate ||
 		!reflect.DeepEqual(manifest.Permissions, permissions) {
 		t.Fatalf("unexpected App configuration: %+v", manifest)
 	}
 	callback := manifest.RedirectURL + "?" + url.Values{"code": {"test-code"}, "state": {form[1]}}.Encode()
+	// Even with the state, a callback without the cookie cannot register another App.
+	if status, _, _ := setupRequest(t, ctx, &http.Client{Timeout: 2 * time.Second}, http.MethodGet, callback, ""); status != http.StatusUnauthorized {
+		t.Fatalf("callback without the setup cookie returned HTTP %d", status)
+	}
 	if status, _, _ := request(http.MethodGet, manifest.RedirectURL+"?code=test-code&state=wrong", ""); status != http.StatusBadRequest {
 		t.Fatalf("wrong state accepted with HTTP %d", status)
 	}
@@ -192,6 +187,42 @@ func testRegisterManifestApp(t *testing.T, opts setupOptions, migrate bool, owne
 	if err != nil || app.ID != 123 || app.Slug != "runquill-test" || app.Owner.Login != owner || app.PEM != "fixture-key" {
 		t.Fatalf("manifest conversion returned unexpected credentials or error: %v", err)
 	}
+}
+
+// setupBrowser returns a browser with a cookie jar and the setup origin, ending
+// in a slash, for a setup link printed by runSetupBrowser.
+func setupBrowser(t *testing.T, link string) (*http.Client, string) {
+	t.Helper()
+	base, key, found := strings.Cut(link, "?key=")
+	if !found || len(key) < 26 {
+		t.Fatalf("the setup link %q has no key", link)
+	}
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &http.Client{Jar: jar, Timeout: 2 * time.Second}, base
+}
+
+func setupRequest(t *testing.T, ctx context.Context, client *http.Client, method, address, host string) (int, string, http.Header) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(ctx, method, address, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if host != "" {
+		req.Host = host
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.StatusCode, string(body), res.Header
 }
 
 func TestConvertManifestCodeKeepsCredentialsOutOfErrors(t *testing.T) {
