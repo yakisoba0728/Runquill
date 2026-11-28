@@ -217,8 +217,13 @@ func TestPanelAcceptsTheSchemeDefaultPortInHost(t *testing.T) {
 	h := newPanelHarness(t)
 	for origin, hosts := range map[string]map[string]int{
 		"https://panel.example.com:443": {"panel.example.com": 401, "panel.example.com:443": 401, "PANEL.example.com:443": 401,
-			"panel.example.com:80": 403, "panel.example.com:8443": 403, "other.example.com:443": 403},
-		"http://localhost": {"localhost": 401, "localhost:80": 401, "localhost:443": 403, "localhost:8080": 403},
+			"panel.example.com:80": 403, "panel.example.com:8443": 403, "other.example.com:443": 403,
+			"panel.example.com:": 403, "[panel.example.com]:443": 403},
+		"https://panel.example.com:8443": {"panel.example.com:8443": 401, "panel.example.com:8443:443": 403, "panel.example.com": 403},
+		"http://localhost": {"localhost": 401, "localhost:80": 401, "localhost:443": 403, "localhost:8080": 403,
+			"localhost:8080:80": 403},
+		"http://localhost:8080": {"localhost:8080": 401, "localhost:8080:80": 403},
+		"http://[::1]":          {"[::1]": 401, "[::1]:80": 401, "[::1]:8080": 403, "::1:80": 403, "::1": 403},
 	} {
 		cfg, err := parsePanelOAuthConfig(origin, "test-client", "test-secret", "101")
 		if err != nil {
@@ -276,6 +281,85 @@ func TestPanelSessionWorksBehindProxyBasicAuth(t *testing.T) {
 	}
 }
 
+// Signing out always ends the session and clears the cookie, even for a member
+// demoted or already signed out in another tab while the request ran.
+func TestPanelLogoutAlwaysSignsOut(t *testing.T) {
+	h := newPanelHarness(t)
+	h.signIn(100, "admin")
+	origin := h.access.cfg.origin
+	logouts := func() int {
+		t.Helper()
+		var n int
+		if err := h.q.DB.QueryRow("SELECT count(*) FROM panel_audit WHERE action = 'session.logout'").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	logout := func(cookie *http.Cookie, user panelIdentity) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest("POST", origin+"/api/logout", nil)
+		req.AddCookie(cookie)
+		rec := httptest.NewRecorder()
+		h.access.logout(rec, req, user)
+		return rec
+	}
+	identify := func(cookie *http.Cookie) panelIdentity {
+		t.Helper()
+		req := httptest.NewRequest("GET", origin+"/api/me", nil)
+		req.AddCookie(cookie)
+		user, err := h.access.identify(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return user
+	}
+	cleared := func(rec *httptest.ResponseRecorder) bool {
+		for _, c := range rec.Result().Cookies() {
+			if c.Name == h.access.cookieName("session") && c.MaxAge < 0 {
+				return true
+			}
+		}
+		return false
+	}
+
+	// Demoted after the request was identified.
+	operator := h.signIn(101, "operator")
+	user := identify(operator)
+	if _, err := h.q.DB.Exec("UPDATE panel_users SET role = 'viewer' WHERE github_id = 101"); err != nil {
+		t.Fatal(err)
+	}
+	rec := logout(operator, user)
+	if rec.Code != http.StatusNoContent || !cleared(rec) || logouts() != 1 {
+		t.Fatalf("demoted logout: HTTP %d, cleared %v, %d audit rows", rec.Code, cleared(rec), logouts())
+	}
+	h.expect(h.do("GET", "/api/me", "", "", operator), 401)
+
+	// Signed out in another tab between identify and this logout: no second audit row.
+	viewer := h.signIn(102, "viewer")
+	user = identify(viewer)
+	for range 2 {
+		rec = logout(viewer, user)
+		if rec.Code != http.StatusNoContent || !cleared(rec) {
+			t.Fatalf("double logout: HTTP %d, cleared %v", rec.Code, cleared(rec))
+		}
+	}
+	if logouts() != 2 {
+		t.Fatalf("double logout wrote %d audit rows, want 2 in all", logouts())
+	}
+	h.expect(h.do("GET", "/api/me", "", "", viewer), 401)
+
+	// Through the route: the Origin check stays, and a later logout needs a session.
+	other := h.signIn(103, "viewer")
+	req := httptest.NewRequest("POST", origin+"/api/logout", nil)
+	req.Header.Set("Origin", "https://foreign.invalid")
+	req.AddCookie(other)
+	rec = httptest.NewRecorder()
+	h.handler.ServeHTTP(rec, req)
+	h.expect(rec, 403)
+	h.expect(h.do("POST", "/api/logout", "", "", other), 204)
+	h.expect(h.do("POST", "/api/logout", "", "", other), 401)
+}
+
 // A credential revoked or a role changed between identify and the change is
 // refused the same way by every handler that records a change.
 func TestPanelChangesAfterPermissionsChangeAnswer403(t *testing.T) {
@@ -291,11 +375,6 @@ func TestPanelChangesAfterPermissionsChangeAnswer403(t *testing.T) {
 	panel.snapshot.Fleet = &statusReport{Hosts: []statusHost{{Name: "local"}}}
 	origin := h.access.cfg.origin
 	for name, call := range map[string]func(http.ResponseWriter, panelIdentity){
-		"logout": func(w http.ResponseWriter, user panelIdentity) {
-			req := httptest.NewRequest("POST", origin+"/api/logout", nil)
-			req.AddCookie(admin)
-			h.access.logout(w, req, user)
-		},
 		"logout others": func(w http.ResponseWriter, user panelIdentity) {
 			h.access.logoutOthers(w, httptest.NewRequest("POST", origin+"/api/logout/others", nil), user)
 		},

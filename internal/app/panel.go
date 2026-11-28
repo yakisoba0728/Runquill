@@ -314,13 +314,23 @@ func panelHandler(panel *panelState, access *panelAccess, v2 bool) http.Handler 
 }
 
 // panelHostMatches compares a request's Host with the configured host, which
-// parsePanelURL stored without the scheme's default port.
+// parsePanelURL stored without the scheme's default port. Only a well-formed
+// host:port whose port is that default loses it.
 func panelHostMatches(requestHost string, cfg panelOAuthConfig) bool {
-	defaultPort := ":80"
+	defaultPort := "80"
 	if cfg.secure {
-		defaultPort = ":443"
+		defaultPort = "443"
 	}
-	return strings.EqualFold(strings.TrimSuffix(requestHost, defaultPort), cfg.host)
+	// Brackets are kept for, and only for, an IPv6 literal.
+	host, port, err := net.SplitHostPort(requestHost)
+	ipv6 := strings.Contains(host, ":")
+	if err == nil && port == defaultPort && ipv6 == strings.HasPrefix(requestHost, "[") {
+		requestHost = host
+		if ipv6 {
+			requestHost = "[" + host + "]"
+		}
+	}
+	return strings.EqualFold(requestHost, cfg.host)
 }
 
 func runPanelDemo(ctx context.Context, port uint) error {

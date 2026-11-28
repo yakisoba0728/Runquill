@@ -138,24 +138,41 @@ func decodePanelJSONLimit(w http.ResponseWriter, r *http.Request, target any, li
 	return true
 }
 
-func (a *panelAccess) logout(w http.ResponseWriter, r *http.Request, user panelIdentity) {
+func (a *panelAccess) logout(w http.ResponseWriter, r *http.Request, _ panelIdentity) {
 	cookie, err := r.Cookie(a.cookieName("session"))
 	if err != nil {
 		http.Error(w, "Sign in to Runquill.", http.StatusUnauthorized)
 		return
 	}
-	digest := panelDigest(cookie.Value)
-	if err := a.change(r.Context(), user, "session.logout", "", func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(r.Context(), "DELETE FROM panel_sessions WHERE digest = ?", digest[:])
-		return err
-	}); err != nil {
-		if !panelPermissionsChanged(w, err) {
-			http.Error(w, "Could not end the session.", http.StatusServiceUnavailable)
-		}
+	// Signing out never depends on the role: a member demoted, or signed out in
+	// another tab, while this request ran still loses this session and cookie.
+	a.setCookie(w, "session", "", -1)
+	if err := a.endSession(r.Context(), panelDigest(cookie.Value)); err != nil {
+		http.Error(w, "Could not end the session.", http.StatusServiceUnavailable)
 		return
 	}
-	a.setCookie(w, "session", "", -1)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// endSession deletes the session with digest and audits it only when it still existed.
+func (a *panelAccess) endSession(ctx context.Context, digest [32]byte) error {
+	tx, err := a.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var owner int64
+	err = tx.QueryRowContext(ctx, "DELETE FROM panel_sessions WHERE digest = ? RETURNING user_id", digest[:]).Scan(&owner)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := auditPanel(ctx, tx, owner, "session.logout", ""); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // logoutOthers ends every other session of the signed-in member and keeps this one.
