@@ -26,6 +26,19 @@ export const outcomeStatus = (job: HistoryJob) => (job.outcome === "waiting" ? (
 export const historyReason = (job: HistoryJob) =>
   serverText(job.failure || job.diagnostic?.message || (job.outcome === "waiting" ? job.retry_reason : "") || "");
 
+// GitHub's job conclusion: the failure set matches usage.go's github_failed. Other values show as GitHub sends them.
+const conclusions: Record<string, [string, string]> = {
+  success: ["DONE", "Success"], failure: ["FAILED", "Failure"], timed_out: ["FAILED", "Timed out"],
+  startup_failure: ["FAILED", "Startup failure"], cancelled: ["", "Cancelled"], skipped: ["", "Skipped"],
+};
+
+/** GitHub's conclusion as a badge, or a dash until GitHub reports one. */
+export function Conclusion({ value }: { value?: string }) {
+  if (!value) return "—";
+  const [status, label] = conclusions[value] ?? ["", value];
+  return <StatusBadge status={status} label={t(label)} />;
+}
+
 export type Action = "retry" | "cancel";
 
 export const actionText: Record<Action, { label: string; command: string; question: string; done: string }> = {
@@ -161,6 +174,7 @@ function Facts({ live, history, loading, error, reload }: {
     rows.push([t("Outcome"), <StatusBadge status={outcomeStatus(history)} />], [t("Queued"), date(history.queued_at)],
       [t("Started"), date(history.started_at)], [t("Finished"), date(history.finished_at)]);
   }
+  if (history?.github_conclusion) rows.push([t("GitHub conclusion"), <Conclusion value={history.github_conclusion} />]);
   const events = ([
     ["Created on GitHub", timing?.github_created_at],
     ["Discovered", timing?.discovered_at],

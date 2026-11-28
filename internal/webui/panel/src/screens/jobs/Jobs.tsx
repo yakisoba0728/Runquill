@@ -22,7 +22,7 @@ import type { HistoryJob, Job } from "../../types";
 import { refocus } from "../../dialogs";
 import { can } from "../../session";
 import { Diagnose } from "./Diagnose";
-import { actionText, applyJobAction, askJobAction, historyReason, jobActions, JobPane, outcomeStatus, type Action } from "./JobDetail";
+import { actionText, applyJobAction, askJobAction, Conclusion, historyReason, jobActions, JobPane, outcomeStatus, type Action } from "./JobDetail";
 import { historyQuery, holder, jobId, outcomes, pickTab, ranges, tabs, type Tab } from "./params";
 
 const labels = stratum();
@@ -73,6 +73,7 @@ const historyColumns: Column<HistoryJob>[] = [
       </>
     );
   } },
+  { key: "conclusion", header: t("GitHub conclusion"), cell: (job) => <Conclusion value={job.github_conclusion} /> },
   { key: "pool", header: t("Pool"), cell: (job) => (
     <>{job.pool ? poolName(job.pool) : "—"}{job.runner_os && <Clip className="block-sub" text={t("Runner OS {name}", { name: job.runner_os })} />}</>
   ) },

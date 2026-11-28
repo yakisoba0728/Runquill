@@ -18,13 +18,13 @@ function rows(): HistoryJob[] {
     row(4824, "pattern-kit", "running", { pool: "build", runner_os: "ubuntu2204", host: "builder-west",
       runner_label: "runquill-18061-1-os__ubuntu2204__lint", queued_at: at(221), started_at: at(213), wait_seconds: 4 }),
     row(4823, "forecast", "finished", { pool: "default", host: "local", queued_at: at(2300), started_at: at(2290),
-      finished_at: at(1720), cleaned_at: at(1716), wait_seconds: 4 }),
+      finished_at: at(1720), cleaned_at: at(1716), wait_seconds: 4, github_conclusion: "success" }),
     row(4821, "forecast", "failed", { pool: "default", queued_at: at(90000), finished_at: at(3600), wait_seconds: 86400,
       failure: "not started within 24 hours" }),
     row(4819, "pattern-kit", "failed", { pool: "build", queued_at: at(5400), finished_at: at(5100), wait_seconds: 300,
-      failure: "cancelled by @garden-admin" }),
+      failure: "cancelled by @garden-admin", github_conclusion: "cancelled" }),
     row(4817, "first-workflow", "finished", { pool: "default", host: "local", queued_at: at(506), started_at: at(494),
-      finished_at: at(479), cleaned_at: at(475), wait_seconds: 6 }),
+      finished_at: at(479), cleaned_at: at(475), wait_seconds: 6, github_conclusion: "failure" }),
   ];
 }
 
@@ -92,7 +92,7 @@ function random(seed: number) {
   };
 }
 
-interface UsageJob { day: string; repository: string; pool: string; host: string; failed: boolean; runner: number; wait: number }
+interface UsageJob { day: string; repository: string; pool: string; host: string; failed: boolean; runner: number; wait: number; conclusion: string }
 
 function jobsOn(day: string): UsageJob[] {
   const index = Math.floor(Date.parse(day + "T00:00:00Z") / 86400000);
@@ -103,10 +103,13 @@ function jobsOn(day: string): UsageJob[] {
     return Array.from({ length: count }, () => {
       const failed = next() < 0.06;
       const neverStarted = failed && next() < 0.5;
+      const host = neverStarted ? "" : repository.hosts[Math.floor(next() * repository.hosts.length)];
+      const runner = neverStarted ? 0 : Math.round(60 + next() * 900);
+      // Derived from the runner time so the random sequence, and the other sample numbers, stay as they were.
+      const conclusion = neverStarted ? "" : failed ? "cancelled" : runner % 9 === 0 ? "failure" : "success";
       return {
         day, repository: repository.name, pool: repository.pool, failed,
-        host: neverStarted ? "" : repository.hosts[Math.floor(next() * repository.hosts.length)],
-        runner: neverStarted ? 0 : Math.round(60 + next() * 900),
+        host, runner, conclusion,
         wait: neverStarted ? 300 + Math.round(next() * 3000) : Math.round(2 + next() ** 3 * 240),
       };
     });
@@ -120,6 +123,8 @@ function totals(jobs: UsageJob[]) {
   return {
     jobs: jobs.length,
     failed: jobs.filter((job) => job.failed).length,
+    github_succeeded: jobs.filter((job) => job.conclusion === "success").length,
+    github_failed: jobs.filter((job) => job.conclusion === "failure").length,
     runner_seconds: jobs.reduce((sum, job) => sum + job.runner, 0),
     wait_count: waits.length,
     wait_avg_seconds: waits.length ? Math.floor(waits.reduce((a, b) => a + b, 0) / waits.length) : 0,

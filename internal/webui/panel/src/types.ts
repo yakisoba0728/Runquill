@@ -92,6 +92,7 @@ export interface HistoryJob {
   cleaned_at?: string;
   wait_seconds?: number;
   failure?: string;
+  github_conclusion?: string;
   diagnostic?: { code?: string; message?: string };
   retry_at?: string;
   retry_reason?: string;
@@ -114,6 +115,8 @@ export interface JobResources {
 export interface UsageTotals {
   jobs: number;
   failed: number;
+  github_succeeded: number;
+  github_failed: number;
   runner_seconds: number;
   wait_count: number;
   wait_avg_seconds: number;
