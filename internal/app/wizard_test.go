@@ -227,6 +227,38 @@ func TestWizardStartsPublishedManagerWithoutWaitingForTheRunnerPull(t *testing.T
 	}
 }
 
+func TestWizardStopWaitsForDeployment(t *testing.T) {
+	dir, bin := t.TempDir(), t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// A deployment command that runs until the wizard stops it.
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\nexec sleep 30\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, setupEnvFile), []byte(setupEnvironment("owner", 1, "ghcr.io/owner/runquill", "v0.3.2")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	web := &setupWizard{dir: dir, log: io.Discard, ctx: ctx, phase: "ready"}
+	rec := httptest.NewRecorder()
+	web.deploy(rec, httptest.NewRequest(http.MethodPost, "/deploy", nil))
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("deploy returned %d", rec.Code)
+	}
+	web.stop(cancel)
+	web.mu.Lock()
+	phase, failed := web.phase, web.failed
+	web.phase = "ready"
+	web.mu.Unlock()
+	if phase != "ready" || !failed {
+		t.Fatalf("stop returned while the deployment was still running: phase %q, failed %t", phase, failed)
+	}
+	rec = httptest.NewRecorder()
+	web.deploy(rec, httptest.NewRequest(http.MethodPost, "/deploy", nil))
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("a stopped wizard started a deployment: %d", rec.Code)
+	}
+}
+
 func TestWizardTailscaleRoutesKeepPanelPrivateAndRefuseConflicts(t *testing.T) {
 	const hostname = "runquill.example.ts.net"
 	private := wizardRoute{"serve", wizardServePort, "/", "http://127.0.0.1:8081"}
