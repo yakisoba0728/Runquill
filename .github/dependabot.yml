@@ -1,10 +1,12 @@
-# One grouped pull request a week per ecosystem. See docs/development.md#dependency-updates.
+# One grouped pull request a week per ecosystem, for releases at least 7 days old. See docs/development.md#dependency-updates.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]
@@ -13,6 +15,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       go:
         patterns: ["*"]
@@ -22,6 +26,8 @@ updates:
     directory: /internal/webui/panel
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       panel:
         patterns: ["*"]
@@ -34,6 +40,8 @@ updates:
       - /runner
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       base-images:
         patterns: ["*"]

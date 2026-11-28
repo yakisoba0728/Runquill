@@ -10,11 +10,11 @@
 
 | 태그 | 기반 | 목록 이름 |
 | --- | --- | --- |
-| `ghcr.io/yakisoba0728/runquill-runner:v0.3.3` | Ubuntu 24.04, 업스트림 GitHub Actions 러너 이미지 | `ubuntu24.04` |
-| `ghcr.io/yakisoba0728/runquill-runner:v0.3.3-ubuntu22.04` | Ubuntu 22.04 | `ubuntu22.04` |
-| `ghcr.io/yakisoba0728/runquill-runner:v0.3.3-ubuntu26.04` | Ubuntu 26.04 | `ubuntu26.04` |
-| `ghcr.io/yakisoba0728/runquill-runner:v0.3.3-debian12` | Debian 12 | `debian12` |
-| `ghcr.io/yakisoba0728/runquill-runner:v0.3.3-debian13` | Debian 13 | `debian13` |
+| `ghcr.io/yakisoba0728/runquill-runner:v0.6.0` | Ubuntu 24.04, 업스트림 GitHub Actions 러너 이미지 | `ubuntu24.04` |
+| `ghcr.io/yakisoba0728/runquill-runner:v0.6.0-ubuntu22.04` | Ubuntu 22.04 | `ubuntu22.04` |
+| `ghcr.io/yakisoba0728/runquill-runner:v0.6.0-ubuntu26.04` | Ubuntu 26.04 | `ubuntu26.04` |
+| `ghcr.io/yakisoba0728/runquill-runner:v0.6.0-debian12` | Debian 12 | `debian12` |
+| `ghcr.io/yakisoba0728/runquill-runner:v0.6.0-debian13` | Debian 13 | `debian13` |
 
 모든 변형에는 다이제스트로 고정한 같은 Actions 러너와 Docker 바이너리, UID 1001의 `runner` 사용자가 들어 있으므로 권한 있는 풀, `privileged: false`를 설정한 풀, K3s `plain` 모드에서 모두 동작합니다. 소스에서 빌드하려면 `docker build runner`에 `--build-arg RUNQUILL_RUNNER_OS=NAME`을 전달합니다. CI는 모든 변형을 빌드하고 러너 사용자와 버전을 확인합니다. 중첩 Docker 테스트는 기본 변형에서만 실행합니다.
 
@@ -35,7 +35,7 @@
 `RUNQUILL_RUNNER_IMAGES`는 `NAME: 이미지 참조` 형식의 JSON 객체입니다. 항목을 추가하고, 같은 이름의 기본 항목은 대체합니다.
 
 ```dotenv
-RUNQUILL_RUNNER_IMAGES='{"ubuntu22.04":"ghcr.io/yakisoba0728/runquill-runner:v0.3.3-ubuntu22.04","ubuntu26.04":"ghcr.io/yakisoba0728/runquill-runner:v0.3.3-ubuntu26.04","debian12":"ghcr.io/yakisoba0728/runquill-runner:v0.3.3-debian12","debian13":"ghcr.io/yakisoba0728/runquill-runner:v0.3.3-debian13"}'
+RUNQUILL_RUNNER_IMAGES='{"ubuntu22.04":"ghcr.io/yakisoba0728/runquill-runner:v0.6.0-ubuntu22.04","ubuntu26.04":"ghcr.io/yakisoba0728/runquill-runner:v0.6.0-ubuntu26.04","debian12":"ghcr.io/yakisoba0728/runquill-runner:v0.6.0-debian12","debian13":"ghcr.io/yakisoba0728/runquill-runner:v0.6.0-debian13"}'
 ```
 
 - 이름은 1~40자의 영문 소문자, 숫자, 점, 하이픈으로 이루어지고 영문자나 숫자로 시작합니다. 객체에는 이름을 최대 64개까지 넣을 수 있습니다.

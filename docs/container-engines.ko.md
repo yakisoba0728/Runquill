@@ -28,11 +28,11 @@ Podman과 rootless 엔진은 구현되어 있고, 기록한 엔진 출력을 사
 
 | 태그 | 기반 |
 | --- | --- |
-| `ghcr.io/yakisoba0728/runquill-runner:v0.3.3` | Ubuntu 24.04, 업스트림 GitHub Actions 러너 이미지 |
-| `ghcr.io/yakisoba0728/runquill-runner:v0.3.3-ubuntu22.04` | Ubuntu 22.04 |
-| `ghcr.io/yakisoba0728/runquill-runner:v0.3.3-ubuntu26.04` | Ubuntu 26.04 |
-| `ghcr.io/yakisoba0728/runquill-runner:v0.3.3-debian12` | Debian 12 |
-| `ghcr.io/yakisoba0728/runquill-runner:v0.3.3-debian13` | Debian 13 |
+| `ghcr.io/yakisoba0728/runquill-runner:v0.6.0` | Ubuntu 24.04, 업스트림 GitHub Actions 러너 이미지 |
+| `ghcr.io/yakisoba0728/runquill-runner:v0.6.0-ubuntu22.04` | Ubuntu 22.04 |
+| `ghcr.io/yakisoba0728/runquill-runner:v0.6.0-ubuntu26.04` | Ubuntu 26.04 |
+| `ghcr.io/yakisoba0728/runquill-runner:v0.6.0-debian12` | Debian 12 |
+| `ghcr.io/yakisoba0728/runquill-runner:v0.6.0-debian13` | Debian 13 |
 
 모든 변형에는 같은 버전으로 고정한 Actions 러너와 Docker 바이너리, UID 1001의 `runner` 사용자가 들어 있습니다. 소스에서 빌드하려면 `docker build runner`에 `--build-arg RUNQUILL_RUNNER_OS=ubuntu22.04`, `ubuntu26.04`, `debian12`, `debian13` 중 하나를 전달합니다. 변형은 전체 공통 `RUNQUILL_RUNNER_IMAGE`나 풀의 `image`로 쓰거나, 작업이 `os__NAME__` 라벨로 고르게 할 수 있습니다. [러너 이미지](runner-images.ko.md)
 
