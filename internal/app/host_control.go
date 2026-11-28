@@ -3,8 +3,10 @@ package app
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
+	"slices"
 )
 
 func setHostCordon(ctx context.Context, out io.Writer, name string, cordoned bool) error {
@@ -14,25 +16,22 @@ func setHostCordon(ctx context.Context, out io.Writer, name string, cordoned boo
 		return err
 	}
 	defer db.Close()
+	var initialized bool
+	err = db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='docker_hosts')").Scan(&initialized)
+	if err == nil && !initialized {
+		err = errors.New("no runner host table")
+	}
+	if err != nil {
+		return fmt.Errorf("read runner host state in %s (start the manager to initialize the queue): %w", path, err)
+	}
 	label := "Docker host"
 	if env("RUNQUILL_BACKEND", "docker") == "kubernetes" {
 		label = "Kubernetes runner pool"
 		if name != kubeHost {
 			return fmt.Errorf("unknown Kubernetes runner pool %q", name)
 		}
-	} else {
-		// Resolve hosts as status and the panel do, so hosts saved in Settings count too.
-		state, err := appliedRunnerSettings(ctx, db, env("RUNQUILL_RUNNER_IMAGE", "runquill-runner:local"), 1)
-		if err != nil {
-			return fmt.Errorf("read runner settings from %s (start the manager to initialize the queue): %w", path, err)
-		}
-		fleet, ok := state.runners.runtime.(*dockerFleet)
-		if !ok {
-			return fmt.Errorf("unknown Docker host %q", name)
-		}
-		if _, err := fleet.host(name); err != nil {
-			return err
-		}
+	} else if err := checkCordonHost(ctx, db, name, cordoned); err != nil {
+		return err
 	}
 	if err := writeHostCordon(ctx, db, name, cordoned); err != nil {
 		return fmt.Errorf("update runner host state in %s (start the manager to initialize the queue): %w", path, err)
@@ -42,6 +41,36 @@ func setHostCordon(ctx context.Context, out io.Writer, name string, cordoned boo
 		mode = "cordoned"
 	}
 	_, err = fmt.Fprintf(out, "%s %s %s.\n", label, name, mode)
+	return err
+}
+
+// checkCordonHost accepts a host of the fleet that status and the panel show, which
+// includes hosts saved in Settings. Uncordon also accepts a host that has a state row
+// or is in RUNQUILL_DOCKER_HOSTS, so a host removed from Settings does not keep a
+// cordon that returns when the host is added again.
+func checkCordonHost(ctx context.Context, db *sql.DB, name string, cordoned bool) error {
+	if !cordoned {
+		states, err := readHostStates(ctx, db)
+		if err != nil {
+			return err
+		}
+		if _, ok := states[name]; ok {
+			return nil
+		}
+		if fleet, err := newDockerFleet("", env("RUNQUILL_DOCKER_HOSTS", "local")); err == nil &&
+			slices.ContainsFunc(fleet.hosts, func(host docker) bool { return host.label() == name }) {
+			return nil
+		}
+	}
+	state, err := appliedRunnerSettings(ctx, db, env("RUNQUILL_RUNNER_IMAGE", "runquill-runner:local"), 1)
+	if err != nil {
+		return err
+	}
+	fleet, ok := state.runners.runtime.(*dockerFleet)
+	if !ok {
+		return fmt.Errorf("unknown Docker host %q", name)
+	}
+	_, err = fleet.host(name)
 	return err
 }
 

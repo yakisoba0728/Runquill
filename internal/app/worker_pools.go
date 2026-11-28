@@ -15,7 +15,7 @@ const (
 	defaultWorkerPool     = route.DefaultPool
 	maxPerRepositoryLimit = 10_000
 	// defaultRunnerPidsLimit keeps a fork bomb in one job from using up the host's process IDs.
-	defaultRunnerPidsLimit = 4096
+	defaultRunnerPidsLimit = 16384
 	maxRunnerPidsLimit     = 1 << 22 // the kernel's highest pid_max
 )
 

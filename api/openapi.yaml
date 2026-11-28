@@ -758,7 +758,8 @@ components:
         pids_limit:
           type: integer
           format: int64
-          description: Processes and threads each runner may hold, 1 to 4194304; absent or 0 uses 4096 and -1 leaves the engine's default.
+          maximum: 4194304
+          description: Processes and threads each runner may hold, 1 to 4194304; absent or 0 uses 16384 and -1 leaves the engine's default.
         image:
           type: string
         privileged:

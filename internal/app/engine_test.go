@@ -57,7 +57,7 @@ func TestContainerEngineCreateArgs(t *testing.T) {
 	packageEnv := " --env npm_config_cache=/home/runner/.cache/npm --env GOMODCACHE=/home/runner/.cache/go-mod" +
 		" --env NUGET_PACKAGES=/home/runner/.cache/nuget-packages --env BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun"
 	toolEnv := " --env RUNNER_TOOL_CACHE=/home/runner/.cache/tools img"
-	pids := " --pids-limit 4096"
+	pids := " --pids-limit 16384"
 	for _, test := range []struct {
 		name, engine, volume, tools string
 		unprivileged                bool

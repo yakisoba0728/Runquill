@@ -55,7 +55,7 @@ func TestWorkerPoolsValidatePolicyAndSetDockerResources(t *testing.T) {
 			buildFlags = strings.Contains(line, "--cpus 2.5 --memory 4096m --memory-swap 4096m --pids-limit 512 ") && strings.HasSuffix(line, " registry.example/runquill:build")
 		}
 		if strings.Contains(line, "create --name default-runner") {
-			defaultFlags = !strings.Contains(line, "--memory") && !strings.Contains(line, "--cpus") && strings.Contains(line, "--pids-limit 4096 ") &&
+			defaultFlags = !strings.Contains(line, "--memory") && !strings.Contains(line, "--cpus") && strings.Contains(line, "--pids-limit 16384 ") &&
 				!strings.Contains(line, "registry.example/runquill:build")
 		}
 	}
@@ -167,10 +167,10 @@ func TestWorkerPoolsSetPrivilegeAndRepositoryCache(t *testing.T) {
 		case strings.Contains(line, "create --name cached-8"):
 			cached8 = unprivileged && mounted(8) && !strings.Contains(line, "runquill-cache-7")
 		case strings.Contains(line, "create --name default-runner"):
-			privileged = strings.Contains(line, "--privileged --env RUNQUILL_REGISTRY_MIRROR=http://10.0.0.5:5000 --pids-limit 4096 runner:local") && !strings.Contains(line, "--mount") && !strings.Contains(line, "--user") &&
+			privileged = strings.Contains(line, "--privileged --env RUNQUILL_REGISTRY_MIRROR=http://10.0.0.5:5000 --pids-limit 16384 runner:local") && !strings.Contains(line, "--mount") && !strings.Contains(line, "--user") &&
 				!strings.Contains(line, "RUNNER_TOOL_CACHE") && !strings.Contains(line, "GOMODCACHE")
 		case strings.Contains(line, "create --name privileged-cached"):
-			privilegedCached = strings.Contains(line, "--privileged --env RUNQUILL_REGISTRY_MIRROR=http://10.0.0.5:5000 --pids-limit 4096 --env npm_config_cache=") && mounted(7) && !strings.Contains(line, "--user")
+			privilegedCached = strings.Contains(line, "--privileged --env RUNQUILL_REGISTRY_MIRROR=http://10.0.0.5:5000 --pids-limit 16384 --env npm_config_cache=") && mounted(7) && !strings.Contains(line, "--user")
 		case strings.Contains(line, "create --name uncached"):
 			t.Errorf("created a runner without its cache scope: %s", line)
 		}
