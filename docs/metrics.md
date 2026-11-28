@@ -50,7 +50,7 @@ scrape_configs:
       credentials_file: /path/to/runquill/metrics-token
 ```
 
-For K3s, add `RUNQUILL_METRICS_ADDR=127.0.0.1:9090` to the manager configuration and restart it. Use a collector in the same Pod or `kubectl -n runquill-system port-forward deployment/runquill 9090:9090` for local inspection. To scrape a non-loopback address, mount the token as a Kubernetes Secret and restrict network access to the collector.
+For K3s, add `RUNQUILL_METRICS_ADDR=127.0.0.1:9090` to the manager configuration and restart it. Use a collector in the same Pod or `kubectl -n runquill-system port-forward deployment/runquill 9090:9090` for local inspection. To scrape a non-loopback address, mount the token as a Kubernetes Secret and restrict network access to the collector. The bundled `runquill-manager` NetworkPolicy admits only ports 8080 and 8081, so add the metrics port to it with the collector as the allowed source.
 
 Metric values describe the fleet as a whole. Samples carry no repository, job or runner identifiers. Only the elastic gauges below carry a host label, and only the job stage histograms carry pool and backend labels.
 

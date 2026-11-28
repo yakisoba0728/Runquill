@@ -122,10 +122,32 @@ spec:
               containerPort: 8080
             - name: panel
               containerPort: 8081
+          # /healthz waits behind the single queue connection, so liveness tolerates slow answers.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: ingest
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 30
           readinessProbe:
             httpGet:
               path: /healthz
               port: ingest
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: ingest
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 4
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
           volumeMounts:
             - name: state
               mountPath: /data
@@ -156,3 +178,21 @@ spec:
     - name: panel
       port: 8081
       targetPort: panel
+---
+# Ingress only: egress goes to GitHub, the Kubernetes API, S3 and webhooks at addresses that differ per cluster.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: runquill-manager
+  namespace: runquill-system
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: runquill
+  policyTypes: ["Ingress"]
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 8080
+        - protocol: TCP
+          port: 8081

@@ -4,6 +4,21 @@ services:
     image: ${RUNQUILL_MANAGER_IMAGE:-runquill-manager:local}
     restart: unless-stopped
     stop_grace_period: 15s
+    # Report-only: Docker marks the container unhealthy but does not restart it.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-Y", "off", "-T", "5", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    # The manager runs as root and reaches Docker through the socket or SSH; it needs no setuid binary.
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "127.0.0.1:8080:8080"
     environment:
