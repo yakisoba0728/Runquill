@@ -3,6 +3,7 @@ package app
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -95,6 +96,8 @@ type docker struct {
 	worker    string
 	cpus      float64
 	memoryMiB int64
+	// pidsLimit is the pool's pids_limit: 0 uses defaultRunnerPidsLimit and -1 leaves the engine's default.
+	pidsLimit int64
 	// unprivileged runs plain runners as UID 1001 without Docker-in-Docker; the zero value keeps --privileged.
 	unprivileged bool
 	cache        bool
@@ -112,16 +115,26 @@ type docker struct {
 }
 
 func (d docker) command(ctx context.Context, input []byte, args ...string) (string, error) {
+	output, err := d.commandPartial(ctx, input, args...)
+	if err != nil {
+		return "", err
+	}
+	return output, nil
+}
+
+// commandPartial is command, but it also returns what a failed command wrote to
+// standard output, such as the lines "inspect" printed before naming a missing container.
+func (d docker) commandPartial(ctx context.Context, input []byte, args ...string) (string, error) {
 	engine, err := d.containerEngine()
 	if err != nil {
 		return "", err
 	}
 	if d.host == "" {
-		return engineCommand(ctx, engine.name, input, args...)
+		return engineCommandPartial(ctx, 30*time.Second, engine.name, input, args...)
 	}
-	output, err := engineCommand(ctx, engine.name, input, append(engine.remoteArgs(d.host), args...)...)
+	output, err := engineCommandPartial(ctx, 30*time.Second, engine.name, input, append(engine.remoteArgs(d.host), args...)...)
 	if err != nil {
-		return "", fmt.Errorf("%s on %s: %w", args[0], d.host, err)
+		return output, fmt.Errorf("%s on %s: %w", args[0], d.host, err)
 	}
 	return output, nil
 }
@@ -135,6 +148,16 @@ func engineCommand(ctx context.Context, binary string, input []byte, args ...str
 }
 
 func engineCommandTimeout(ctx context.Context, timeout time.Duration, binary string, input []byte, args ...string) (string, error) {
+	output, err := engineCommandPartial(ctx, timeout, binary, input, args...)
+	if err != nil {
+		return "", err
+	}
+	return output, nil
+}
+
+// engineCommandPartial keeps the standard output of a command that exits with an
+// error. A command stopped by its context returns none.
+func engineCommandPartial(ctx context.Context, timeout time.Duration, binary string, input []byte, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binary, args...)
@@ -150,9 +173,9 @@ func engineCommandTimeout(ctx context.Context, timeout time.Duration, binary str
 			return "", ctx.Err()
 		}
 		if detail := strings.TrimSpace(stderr.String()); detail != "" {
-			return "", fmt.Errorf("%s %s: %w: %s", binary, args[0], err, detail)
+			return string(result), fmt.Errorf("%s %s: %w: %s", binary, args[0], err, detail)
 		}
-		return "", fmt.Errorf("%s %s: %w", binary, args[0], err)
+		return string(result), fmt.Errorf("%s %s: %w", binary, args[0], err)
 	}
 	return string(result), nil
 }
@@ -218,6 +241,9 @@ func (d docker) createPlan(engine *containerEngine, name, cacheVolume, toolVolum
 	if d.memoryMiB != 0 {
 		memory := strconv.FormatInt(d.memoryMiB, 10) + "m"
 		args = append(args, "--memory", memory, "--memory-swap", memory)
+	}
+	if d.pidsLimit >= 0 {
+		args = append(args, "--pids-limit", strconv.FormatInt(cmp.Or(d.pidsLimit, defaultRunnerPidsLimit), 10))
 	}
 	if cacheVolume != "" || d.scratchCache {
 		for _, env := range packageCacheEnv {

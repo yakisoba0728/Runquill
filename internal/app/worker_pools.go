@@ -14,6 +14,9 @@ import (
 const (
 	defaultWorkerPool     = route.DefaultPool
 	maxPerRepositoryLimit = 10_000
+	// defaultRunnerPidsLimit keeps a fork bomb in one job from using up the host's process IDs.
+	defaultRunnerPidsLimit = 4096
+	maxRunnerPidsLimit     = 1 << 22 // the kernel's highest pid_max
 )
 
 type workerPool struct {
@@ -34,6 +37,8 @@ type workerPool struct {
 	Warm int `json:"warm,omitempty"`
 	// WarmMaxIdleMinutes replaces a warm runner no job took; 0 uses defaultWarmMaxIdle.
 	WarmMaxIdleMinutes int `json:"warm_max_idle_minutes,omitempty"`
+	// PidsLimit caps each runner's processes and threads; 0 uses defaultRunnerPidsLimit and -1 the engine's default.
+	PidsLimit int64 `json:"pids_limit,omitempty"`
 }
 
 type workerPools map[string]workerPool
@@ -67,6 +72,9 @@ func (f *dockerFleet) configurePools(raw string) (workerPools, error) {
 		}
 		if pool.MemoryMiB < 0 || pool.MemoryMiB > (1<<63-1)>>20 || pool.MemoryMiB > 0 && pool.MemoryMiB < 6 {
 			return nil, fmt.Errorf("worker pool %q: memory_mib must be zero or at least 6 MiB, within a 64-bit byte count", name)
+		}
+		if !validPidsLimit(pool.PidsLimit) {
+			return nil, fmt.Errorf("worker pool %q: pids_limit must be -1, 0 or between 1 and %d", name, maxRunnerPidsLimit)
 		}
 		if pool.MaxPerRepository < 0 || pool.MaxPerRepository > maxPerRepositoryLimit {
 			return nil, fmt.Errorf("worker pool %q: max_per_repository must be between 0 and %d", name, maxPerRepositoryLimit)
@@ -113,7 +121,7 @@ func (f *dockerFleet) configurePools(raw string) (workerPools, error) {
 			host.pool = defaultWorkerPool
 		}
 		pool := pools[host.pool]
-		host.cpus, host.memoryMiB = pool.CPUs, pool.MemoryMiB
+		host.cpus, host.memoryMiB, host.pidsLimit = pool.CPUs, pool.MemoryMiB, pool.PidsLimit
 		host.unprivileged, host.cache = pool.Privileged != nil && !*pool.Privileged, pool.Cache
 		if pool.Image != "" {
 			host.image = pool.Image
@@ -124,6 +132,10 @@ func (f *dockerFleet) configurePools(raw string) (workerPools, error) {
 		host.warm, host.warmMaxIdle = pool.Warm, warmMaxIdle(pool)
 	}
 	return pools, nil
+}
+
+func validPidsLimit(limit int64) bool {
+	return limit >= -1 && limit <= maxRunnerPidsLimit
 }
 
 func (p workerPools) forJob(j job) (string, error) {

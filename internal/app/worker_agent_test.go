@@ -261,7 +261,7 @@ func TestOutboundWorkerCarriesPoolRuntimeOptions(t *testing.T) {
 	dir := workerTestDocker(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	fleet.hosts[0].unprivileged, fleet.hosts[0].cache = true, true
+	fleet.hosts[0].unprivileged, fleet.hosts[0].cache, fleet.hosts[0].pidsLimit = true, true, 512
 	if err := fleet.startOn(ctx, testWorkerHost, testWorkerJob, "test-jit"); err == nil {
 		t.Fatal("dispatched a cached runner without a repository")
 	}
@@ -287,6 +287,7 @@ func TestOutboundWorkerCarriesPoolRuntimeOptions(t *testing.T) {
 	}
 	log, err := os.ReadFile(filepath.Join(dir, "commands"))
 	if err != nil || !strings.Contains(string(log), "--user 1001:1001") || strings.Contains(string(log), "--privileged") ||
+		!strings.Contains(string(log), "--pids-limit 512 ") ||
 		!strings.Contains(string(log), "type=volume,src=runquill-cache-42,dst=/home/runner/.cache") ||
 		!strings.Contains(string(log), "type=volume,src=runquill-cache-42-tools-") ||
 		!strings.Contains(string(log), "--env RUNNER_TOOL_CACHE=/home/runner/.cache/tools "+cacheFixtureImageID) {
@@ -298,6 +299,9 @@ func TestOutboundWorkerCarriesPoolRuntimeOptions(t *testing.T) {
 		{ID: "a", Operation: "start", Name: testWorkerJob, Image: testWorkerImage, JIT: "x", CacheRepository: -1, Expires: time.Now()},
 		{ID: "a", Operation: "start", Name: testWorkerJob, Image: testWorkerImage, JIT: "x", ScratchCache: true, Expires: time.Now()},
 		{ID: "a", Operation: "remove", Name: testWorkerJob, ScratchCache: true, Expires: time.Now()},
+		{ID: "a", Operation: "start", Name: testWorkerJob, Image: testWorkerImage, JIT: "x", PidsLimit: -2, Expires: time.Now()},
+		{ID: "a", Operation: "start", Name: testWorkerJob, Image: testWorkerImage, JIT: "x", PidsLimit: maxRunnerPidsLimit + 1, Expires: time.Now()},
+		{ID: "a", Operation: "remove", Name: testWorkerJob, PidsLimit: 512, Expires: time.Now()},
 	} {
 		if validWorkerTask(task) {
 			t.Errorf("accepted invalid worker task %+v", task)

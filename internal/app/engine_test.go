@@ -57,6 +57,7 @@ func TestContainerEngineCreateArgs(t *testing.T) {
 	packageEnv := " --env npm_config_cache=/home/runner/.cache/npm --env GOMODCACHE=/home/runner/.cache/go-mod" +
 		" --env NUGET_PACKAGES=/home/runner/.cache/nuget-packages --env BUN_INSTALL_CACHE_DIR=/home/runner/.cache/bun"
 	toolEnv := " --env RUNNER_TOOL_CACHE=/home/runner/.cache/tools img"
+	pids := " --pids-limit 4096"
 	for _, test := range []struct {
 		name, engine, volume, tools string
 		unprivileged                bool
@@ -65,28 +66,32 @@ func TestContainerEngineCreateArgs(t *testing.T) {
 		volumeArgs, dirs            []string
 	}{
 		{"docker dind", "docker", "", "", false, docker{image: "img"},
-			common + dockerLogs + "--privileged img", "run/runquill-jit", nil, nil},
+			common + dockerLogs + "--privileged" + pids + " img", "run/runquill-jit", nil, nil},
 		{"docker plain cached", "docker", "runquill-cache-7", "runquill-cache-7-tools-key", true, docker{image: "img", cpus: 1.5, memoryMiB: 512, worker: "w1"},
 			common + dockerLogs + "--label io.runquill.worker=w1 " + plain +
-				" --cpus 1.5 --memory 512m --memory-swap 512m" + packageEnv + dockerMounts + toolEnv,
+				" --cpus 1.5 --memory 512m --memory-swap 512m" + pids + packageEnv + dockerMounts + toolEnv,
 			"run/runquill/jit", nil, []string{"run/runquill/", "home/runner/.cache/", "home/runner/.cache/tools/"}},
+		{"docker dind pool pids limit", "docker", "", "", false, docker{image: "img", pidsLimit: 256},
+			common + dockerLogs + "--privileged --pids-limit 256 img", "run/runquill-jit", nil, nil},
+		{"docker plain engine pids default", "docker", "", "", true, docker{image: "img", pidsLimit: -1},
+			common + dockerLogs + plain + " img", "run/runquill/jit", nil, []string{"run/runquill/"}},
 		{"docker dind mirror", "docker", "", "", false, docker{image: "img", mirror: "http://10.0.0.5:5000"},
-			common + dockerLogs + "--privileged --env RUNQUILL_REGISTRY_MIRROR=http://10.0.0.5:5000 img", "run/runquill-jit", nil, nil},
+			common + dockerLogs + "--privileged --env RUNQUILL_REGISTRY_MIRROR=http://10.0.0.5:5000" + pids + " img", "run/runquill-jit", nil, nil},
 		{"docker dind cached mirror", "docker", "runquill-cache-7", "runquill-cache-7-tools-key", false, docker{image: "img", mirror: "https://mirror.internal"},
-			common + dockerLogs + "--privileged --env RUNQUILL_REGISTRY_MIRROR=https://mirror.internal" + packageEnv + dockerMounts + toolEnv,
+			common + dockerLogs + "--privileged --env RUNQUILL_REGISTRY_MIRROR=https://mirror.internal" + pids + packageEnv + dockerMounts + toolEnv,
 			"run/runquill-jit", nil, []string{"home/runner/.cache/", "home/runner/.cache/tools/"}},
 		{"docker plain ignores mirror", "docker", "", "", true, docker{image: "img", mirror: "http://10.0.0.5:5000"},
-			common + dockerLogs + plain + " img", "run/runquill/jit", nil, []string{"run/runquill/"}},
+			common + dockerLogs + plain + pids + " img", "run/runquill/jit", nil, []string{"run/runquill/"}},
 		{"podman dind", "podman", "", "", false, docker{image: "img"},
-			common + podmanLogs + "--privileged img", "run/runquill-jit", nil, nil},
+			common + podmanLogs + "--privileged" + pids + " img", "run/runquill-jit", nil, nil},
 		{"docker plain scratch cache", "docker", "", "", true, docker{image: "img", scratchCache: true},
-			common + dockerLogs + plain + packageEnv + " --mount type=volume,dst=/home/runner/.cache" + toolEnv,
+			common + dockerLogs + plain + pids + packageEnv + " --mount type=volume,dst=/home/runner/.cache" + toolEnv,
 			"run/runquill/jit", nil, []string{"run/runquill/", "home/runner/.cache/", "home/runner/.cache/tools/"}},
 		{"podman dind scratch cache mirror", "podman", "", "", false, docker{image: "img", scratchCache: true, mirror: "http://10.0.0.5:5000"},
-			common + podmanLogs + "--privileged --env RUNQUILL_REGISTRY_MIRROR=http://10.0.0.5:5000" + packageEnv + " --mount type=volume,dst=/home/runner/.cache" + toolEnv,
+			common + podmanLogs + "--privileged --env RUNQUILL_REGISTRY_MIRROR=http://10.0.0.5:5000" + pids + packageEnv + " --mount type=volume,dst=/home/runner/.cache" + toolEnv,
 			"run/runquill-jit", nil, []string{"home/runner/.cache/", "home/runner/.cache/tools/"}},
 		{"podman plain cached", "podman", "runquill-cache-7", "runquill-cache-7-tools-key", true, docker{image: "img"},
-			common + podmanLogs + plain + packageEnv + podmanMounts + toolEnv, "run/runquill/jit",
+			common + podmanLogs + plain + pids + packageEnv + podmanMounts + toolEnv, "run/runquill/jit",
 			[]string{"volume create --ignore --label io.runquill.cache=1 runquill-cache-7", "volume create --ignore --label io.runquill.cache=1 --opt nocopy runquill-cache-7-tools-key"},
 			[]string{"run/runquill/", "home/runner/.cache/", "home/runner/.cache/tools/"}},
 	} {

@@ -8,6 +8,12 @@ import (
 )
 
 func setHostCordon(ctx context.Context, out io.Writer, name string, cordoned bool) error {
+	path := env("RUNQUILL_DB", "runquill.sqlite3")
+	db, err := openQueueDB(path, "rw")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
 	label := "Docker host"
 	if env("RUNQUILL_BACKEND", "docker") == "kubernetes" {
 		label = "Kubernetes runner pool"
@@ -15,20 +21,19 @@ func setHostCordon(ctx context.Context, out io.Writer, name string, cordoned boo
 			return fmt.Errorf("unknown Kubernetes runner pool %q", name)
 		}
 	} else {
-		fleet, err := newDockerFleet("", env("RUNQUILL_DOCKER_HOSTS", "local"))
+		// Resolve hosts as status and the panel do, so hosts saved in Settings count too.
+		state, err := appliedRunnerSettings(ctx, db, env("RUNQUILL_RUNNER_IMAGE", "runquill-runner:local"), 1)
 		if err != nil {
-			return err
+			return fmt.Errorf("read runner settings from %s (start the manager to initialize the queue): %w", path, err)
+		}
+		fleet, ok := state.runners.runtime.(*dockerFleet)
+		if !ok {
+			return fmt.Errorf("unknown Docker host %q", name)
 		}
 		if _, err := fleet.host(name); err != nil {
 			return err
 		}
 	}
-	path := env("RUNQUILL_DB", "runquill.sqlite3")
-	db, err := openQueueDB(path, "rw")
-	if err != nil {
-		return err
-	}
-	defer db.Close()
 	if err := writeHostCordon(ctx, db, name, cordoned); err != nil {
 		return fmt.Errorf("update runner host state in %s (start the manager to initialize the queue): %w", path, err)
 	}

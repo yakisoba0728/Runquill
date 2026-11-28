@@ -323,7 +323,7 @@ func TestDockerRunnerToolCache(t *testing.T) {
 	script := `#!/bin/bash
 set -euo pipefail
 test "$(id -u)" = 1001
-test "$1" = --jitconfig
+test "$#" -eq 0
 test "$RUNNER_TOOL_CACHE" = /home/runner/.cache/tools
 test -d "$RUNNER_TOOL_CACHE" -a -w "$RUNNER_TOOL_CACHE"
 test "$(stat -c %u "$RUNNER_TOOL_CACHE")" = 1001
@@ -331,7 +331,7 @@ test "$(stat -c %u "$RUNNER_TOOL_CACHE")" = 1001
 platform="$ID:$VERSION_ID"
 marker="$RUNNER_TOOL_CACHE/node/22.0.0/x64.complete"
 packages="/home/runner/.cache/runquill-test-package"
-case "$2" in
+case "$ACTIONS_RUNNER_INPUT_JITCONFIG" in
   write) mkdir -p "$(dirname "$marker")"; echo "$platform" > "$marker"; touch "$packages" ;;
   present) test "$(cat "$marker")" = "$platform"; test -f "$packages" ;;
   absent-image) test ! -e "$marker"; test -f "$packages" ;;
@@ -440,8 +440,8 @@ func TestDockerRunner(t *testing.T) {
 		"run.sh": `#!/bin/bash
 set -euo pipefail
 test "$(id -un)" = runner
-test "$1" = --jitconfig
-test "$2" = test-config
+test "$#" -eq 0
+test "$ACTIONS_RUNNER_INPUT_JITCONFIG" = test-config
 test ! -e /run/runquill-jit
 test "$(cat /proc/1/cgroup)" = '0::/'
 printf 'FROM alpine:3.23\nRUN echo runquill > /result\n' | docker build -t runquill-built -
