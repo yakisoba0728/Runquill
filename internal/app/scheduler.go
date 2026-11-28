@@ -23,7 +23,7 @@ const (
 	queueExpiry     = 24 * time.Hour
 	// busyRunnerRecheck is how long a leased runner that GitHub reports busy waits before the next lookup.
 	busyRunnerRecheck = 30 * time.Second
-	busyRunnerReason  = "runner is running another job with the same label"
+	busyRunnerReason  = "GitHub reports the runner busy"
 	// An in-progress job without a lease is checked on GitHub once it has not changed for
 	// unleasedRecheck, then again after as long as it has been unchanged, up to maxUnleasedRecheck.
 	unleasedRecheck    = 5 * time.Minute
@@ -816,12 +816,15 @@ func (s *scheduler) reconcile(ctx context.Context, j job, state string, detail j
 				return false, s.queue.advanceGitHubJob(ctx, j.id, completed, now, observed)
 			}
 			if observed.Status == "in_progress" || j.phase == inProgress {
-				// Recheck periodically when GitHub misses a lifecycle webhook.
+				// Recheck periodically when GitHub misses a lifecycle webhook. The runner is running
+				// this job, so a busy wait from an earlier pass no longer applies.
 				_, err := s.queue.ExecContext(ctx, `UPDATE jobs SET phase = ?, changed_at = ?,
                     github_created_at = coalesce(github_created_at, nullif(?, 0)),
-                    github_started_at = coalesce(github_started_at, nullif(?, 0))
+                    github_started_at = coalesce(github_started_at, nullif(?, 0)),
+                    retry_at = CASE WHEN retry_reason = ? THEN 0 ELSE retry_at END,
+                    retry_reason = CASE WHEN retry_reason = ? THEN '' ELSE retry_reason END
                     WHERE job_id = ? AND phase < ?`, inProgress, now.Unix(),
-					githubTimestamp(observed.CreatedAt), githubTimestamp(observed.StartedAt), j.id, completed)
+					githubTimestamp(observed.CreatedAt), githubTimestamp(observed.StartedAt), busyRunnerReason, busyRunnerReason, j.id, completed)
 				return false, err
 			}
 		}
@@ -909,12 +912,12 @@ func (s *scheduler) reconcile(ctx context.Context, j job, state string, detail j
         launched_at = NULL, retry_at = ?,
         runner_cleaned_at = CASE WHEN phase = ? THEN max(changed_at, ?) END,
         runner_cleaned_host = CASE WHEN phase = ? THEN runner_host END,
-        retry_reason = CASE WHEN phase = ? THEN coalesce(nullif(?, ''), nullif(retry_reason, ''),
+        retry_reason = CASE WHEN phase = ? THEN coalesce(nullif(?, ''), nullif(nullif(retry_reason, ?), ''),
             'runner became unavailable while the job was queued') ELSE '' END,
         launch_failures = CASE WHEN phase = ? THEN launch_failures + 1 ELSE 0 END
         WHERE job_id = ? AND runner_name = ?
         RETURNING phase, coalesce(discovered_at, 0), coalesce(github_started_at, 0), coalesce(github_completed_at, 0),
-            `+jobLaunchTimingColumns, now.Add(launchDelay(j.launchFailures)).Unix(), completed, time.Now().Unix(), completed, queued, previousRunner,
+            `+jobLaunchTimingColumns, now.Add(launchDelay(j.launchFailures)).Unix(), completed, time.Now().Unix(), completed, queued, previousRunner, busyRunnerReason,
 		queued, j.id, j.runnerName).Scan(&released.phase, &released.discoveredAt, &released.githubStartedAt, &released.githubCompletedAt,
 		&released.jitRequestedMS, &released.jitRegisteredMS, &released.runnerLaunchMS)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -960,8 +963,16 @@ func (s *scheduler) recheckUnleased(ctx context.Context, now time.Time) error {
 		switch {
 		case githubNotFound(err):
 			err = s.queue.advance(ctx, j.id, completed, now)
+		case errors.Is(err, errRepositoryOutsideInstallation):
+			err = s.discardOutsideInstallation(ctx, j)
 		case err == nil && observed.Status == "completed":
-			err = s.queue.advanceGitHubJob(ctx, j.id, completed, now, observed)
+			// Record the job as finished when GitHub finished it, not when this check noticed,
+			// so usage lands on the right day and the 7-day retention starts from it.
+			finished := now.Unix()
+			if at := githubTimestamp(observed.CompletedAt); at > 0 {
+				finished = min(max(at, j.changedAt), finished)
+			}
+			err = s.queue.advanceGitHubJob(ctx, j.id, completed, time.Unix(finished, 0), observed)
 		case githubRateLimited(err) || ctx.Err() != nil:
 			return ctx.Err()
 		default:

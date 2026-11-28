@@ -821,3 +821,124 @@ func TestSchedulerCompletesUnleasedJobsFromGitHub(t *testing.T) {
 		}
 	}
 }
+
+// Usage is bucketed and pruned by changed_at, so a late check must not move the job to the day it noticed.
+func TestSchedulerUnleasedJobKeepsGitHubCompletionTime(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	changed := now.Add(-3 * 24 * time.Hour)
+	for _, tt := range []struct {
+		name        string
+		completedAt string
+		want        time.Time
+	}{
+		{"GitHub completion time", now.Add(-2 * 24 * time.Hour).UTC().Format(time.RFC3339), now.Add(-2 * 24 * time.Hour)},
+		{"never before the last change", now.Add(-4 * 24 * time.Hour).UTC().Format(time.RFC3339), changed},
+		{"never in the future", now.Add(time.Hour).UTC().Format(time.RFC3339), now},
+		{"missing completion time", "", now},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			q := testQueue(t)
+			j := recordTestJob(t, q, 9, "runquill-1-1-ci", now)
+			if _, err := q.ExecContext(t.Context(), "UPDATE jobs SET phase = ?, changed_at = ? WHERE job_id = ?",
+				inProgress, changed.Unix(), j.id); err != nil {
+				t.Fatal(err)
+			}
+			gh := testGitHub(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method + " " + r.URL.Path {
+				case "POST /app/installations/1/access_tokens":
+					fmt.Fprint(w, `{"token":"stub"}`)
+				case "GET /repos/owner/repo/actions/jobs/9":
+					fmt.Fprintf(w, `{"status":"completed","conclusion":"success","completed_at":%q}`, tt.completedAt)
+				default:
+					t.Errorf("unexpected GitHub request: %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			})
+			s := &scheduler{queue: q, github: gh}
+			if err := s.recheckUnleased(t.Context(), now); err != nil {
+				t.Fatal(err)
+			}
+			if got := readJob(t, q, j.id); got.phase != completed || got.changedAt != tt.want.Unix() {
+				t.Fatalf("completed job changed at %v, want %v", time.Unix(got.changedAt, 0).UTC(), tt.want.UTC())
+			}
+		})
+	}
+}
+
+// A repository removed from a selected installation is discarded, as reconcile does for a leased job.
+func TestSchedulerDiscardsUnleasedJobOutsideInstallation(t *testing.T) {
+	q := testQueue(t)
+	now := time.Unix(1_800_000_000, 0)
+	j := recordTestJob(t, q, 9, "runquill-1-1-ci", now)
+	if _, err := q.ExecContext(t.Context(), "UPDATE jobs SET phase = ?, changed_at = ? WHERE job_id = ?",
+		inProgress, now.Add(-time.Hour).Unix(), j.id); err != nil {
+		t.Fatal(err)
+	}
+	gh := testGitHub(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "POST /app/installations/1/access_tokens":
+			w.WriteHeader(http.StatusUnprocessableEntity)
+		case "GET /repos/owner/repo/installation":
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			t.Errorf("unexpected GitHub request: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	gh.repositoryScope = scopeSelected
+	s := &scheduler{queue: q, github: gh}
+	if err := s.recheckUnleased(t.Context(), now); err != nil {
+		t.Fatal(err)
+	}
+	if jobs, err := q.jobs(t.Context(), "WHERE job_id = ?", j.id); err != nil || len(jobs) != 0 {
+		t.Fatalf("job outside the installation kept: %+v, %v", jobs, err)
+	}
+}
+
+// The busy wait describes the runner, not the job, so it ends once GitHub shows the job running
+// and never becomes the reason a released job waits or fails.
+func TestSchedulerClearsBusyRunnerReason(t *testing.T) {
+	const runner = "runquill-9-0123456789ab"
+	for _, tt := range []struct {
+		name, state, status string
+		wantPhase           phase
+		wantLease           string
+		wantReason          string
+	}{
+		{"job started on the runner", "running", "in_progress", inProgress, runner, ""},
+		{"runner released while the job is queued", "", "queued", queued, "", "runner became unavailable while the job was queued"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			q := testQueue(t)
+			now := time.Unix(1_800_000_000, 0)
+			j := recordTestJob(t, q, 9, "runquill-1-1-ci", now)
+			if _, err := q.ExecContext(t.Context(), `UPDATE jobs SET changed_at = ?, runner_name = ?, runner_host = 'local',
+				runner_id = 55, launched_at = ?, retry_at = ?, retry_reason = ? WHERE job_id = ?`, now.Add(-10*time.Minute).Unix(), runner,
+				now.Add(-10*time.Minute).Unix(), now.Add(-time.Second).Unix(), busyRunnerReason, j.id); err != nil {
+				t.Fatal(err)
+			}
+			gh := testGitHub(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method + " " + r.URL.Path {
+				case "POST /app/installations/1/access_tokens":
+					fmt.Fprint(w, `{"token":"stub"}`)
+				case "GET /repos/owner/repo/actions/jobs/9":
+					fmt.Fprintf(w, `{"status":%q}`, tt.status)
+				case "DELETE /repos/owner/repo/actions/runners/55":
+					w.WriteHeader(http.StatusNoContent)
+				default:
+					t.Errorf("unexpected GitHub request: %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			})
+			s := &scheduler{queue: q, github: gh}
+			if _, err := s.reconcile(t.Context(), readJob(t, q, j.id), tt.state, jobDiagnostic{}, now); err != nil {
+				t.Fatal(err)
+			}
+			got := readJob(t, q, j.id)
+			if got.phase != tt.wantPhase || got.runnerName != tt.wantLease || got.retryReason != tt.wantReason ||
+				tt.wantLease != "" && got.retryAt != 0 {
+				t.Fatalf("job after reconcile: %+v", got)
+			}
+		})
+	}
+}

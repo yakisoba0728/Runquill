@@ -329,22 +329,23 @@ func TestPollerRunFollowsIntervalAndRateLimits(t *testing.T) {
 	// Turning polling on in the panel wakes the poller without a restart.
 	edit(20 * time.Millisecond)
 	waitFor("repeated sweeps", func() bool { return sweeps.Load() >= 3 })
-	if failed, polled := pollFailed(); failed || !polled {
-		t.Fatalf("panel poll state after successful sweeps: failed %v, last poll recorded %v", failed, polled)
-	}
+	waitFor("the panel to record a successful poll", func() bool {
+		failed, polled := pollFailed()
+		return !failed && polled
+	})
 
 	rateLimit.Store(true)
-	waitFor("a rate-limited sweep", func() bool { return limited.Load() == 1 })
+	// The panel shows the failure once the loop has handled the rate-limited sweep.
+	waitFor("the panel to record the rate-limited poll", func() bool {
+		failed, _ := pollFailed()
+		return failed
+	})
 	// The interval would allow many sweeps here; the rate limit backs off for at least a minute,
-	// and editing the poll settings does not cut it short.
-	time.Sleep(100 * time.Millisecond)
+	// and editing the poll settings does not cut it short. A slow machine only makes fewer calls.
 	edit(10 * time.Millisecond)
 	time.Sleep(200 * time.Millisecond)
 	if n := limited.Load(); n != 1 {
 		t.Fatalf("the poller called GitHub %d times during a rate limit", n)
-	}
-	if failed, polled := pollFailed(); !failed || !polled {
-		t.Fatalf("panel poll state: failed %v, last poll recorded %v", failed, polled)
 	}
 	cancel()
 	select {
