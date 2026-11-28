@@ -196,3 +196,19 @@ func TestGitHubResultColumnsMigrateOldQueue(t *testing.T) {
 		t.Fatalf("old usage %+v, %v", report.Totals, err)
 	}
 }
+
+func TestWebhookCompletesJobWithItsConclusionAtOnce(t *testing.T) {
+	q := openUsageQueue(t, filepath.Join(t.TempDir(), "queue.sqlite3"))
+	t.Cleanup(q.close)
+	// Usage can roll up a completed job without a runner at any moment, so no write may leave it completed without its conclusion.
+	if _, err := q.Exec(fmt.Sprintf(`CREATE TRIGGER completed_without_conclusion AFTER UPDATE ON jobs
+        WHEN new.phase = %d AND new.conclusion IS NULL BEGIN SELECT RAISE(ABORT, 'completed without conclusion'); END`, completed)); err != nil {
+		t.Fatal(err)
+	}
+	handler := webhook(q, &github{owner: "owner"}, []byte("fixture-secret"), nil)
+	sendWorkflowJob(t, handler, "queued", 11, "")
+	sendWorkflowJob(t, handler, "completed", 11, `,"conclusion":"success"`)
+	if row, err := readPanelJob(t.Context(), q.DB, 11, nil, time.Now()); err != nil || row.GitHubConclusion != "success" {
+		t.Fatalf("completed job row %+v, %v", row, err)
+	}
+}

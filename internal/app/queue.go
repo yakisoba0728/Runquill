@@ -222,9 +222,9 @@ func (q *queue) record(ctx context.Context, j job, now time.Time) (bool, error) 
 	result, err := q.ExecContext(ctx, `
         INSERT INTO jobs (job_id, repository, repository_id, installation_id, route, phase, changed_at,
                           github_created_at, discovered_at, discovery_source, github_started_at, github_completed_at,
-                          workflow_name, head_branch)
+                          conclusion, workflow_name, head_branch)
         VALUES (?, ?, ?, ?, ?, ?, ?, nullif(?, 0), nullif(?, 0), nullif(?, ''), nullif(?, 0), nullif(?, 0),
-                nullif(?, ''), nullif(?, ''))
+                nullif(?, ''), nullif(?, ''), nullif(?, ''))
         ON CONFLICT (job_id) DO UPDATE SET
             installation_id = CASE WHEN excluded.phase = jobs.phase THEN excluded.installation_id ELSE jobs.installation_id END,
             phase = excluded.phase,
@@ -233,13 +233,14 @@ func (q *queue) record(ctx context.Context, j job, now time.Time) (bool, error) 
             github_created_at = coalesce(jobs.github_created_at, excluded.github_created_at),
             github_started_at = coalesce(jobs.github_started_at, excluded.github_started_at),
             github_completed_at = coalesce(jobs.github_completed_at, excluded.github_completed_at),
+            conclusion = coalesce(jobs.conclusion, excluded.conclusion),
             workflow_name = coalesce(jobs.workflow_name, excluded.workflow_name),
             head_branch = coalesce(jobs.head_branch, excluded.head_branch)
         WHERE excluded.phase > jobs.phase OR excluded.phase = ? AND jobs.phase = ? AND jobs.runner_name IS NULL
             AND excluded.installation_id <> jobs.installation_id AND excluded.repository_id = jobs.repository_id`,
 		j.id, j.repository, j.repositoryID, j.installationID, j.route, j.phase, now.Unix(),
 		j.githubCreatedAt, discoveredAt, source, j.githubStartedAt, j.githubCompletedAt,
-		j.workflowName, j.headBranch, queued, queued)
+		j.conclusion, j.workflowName, j.headBranch, queued, queued)
 	if err != nil {
 		return false, err
 	}
@@ -247,8 +248,9 @@ func (q *queue) record(ctx context.Context, j job, now time.Time) (bool, error) 
 	if err != nil || j.conclusion == "" {
 		return changed > 0, err
 	}
-	// Separate from the upsert so a job Runquill already completed, by failing or
-	// cancelling it, still takes GitHub's result without any other column changing.
+	// The upsert sets the conclusion together with the completed phase, so usage
+	// never rolls up the job without it. A job Runquill already completed, by failing
+	// or cancelling it, skips the upsert and takes GitHub's result here instead.
 	_, err = q.ExecContext(ctx, `UPDATE jobs SET conclusion = ?
         WHERE job_id = ? AND phase = ? AND conclusion IS NULL`, j.conclusion, j.id, completed)
 	return changed > 0, err
