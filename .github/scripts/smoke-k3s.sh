@@ -12,7 +12,7 @@ fixture="runquill-kube-fixture:$cluster"
 tester="runquill-kube-tester:$cluster"
 export KUBECONFIG="$scratch/kubeconfig"
 
-# shellcheck disable=SC2329 # invoked by the EXIT trap below
+# shellcheck disable=SC2317,SC2329 # invoked by the EXIT trap below; older ShellCheck reports SC2317
 cleanup() {
     local result=$?
     if [ "$result" -ne 0 ] && [ -s "$KUBECONFIG" ]; then

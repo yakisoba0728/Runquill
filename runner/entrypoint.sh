@@ -16,7 +16,7 @@ dockerd_pid=
 runner_pid=
 
 # ShellCheck cannot see this call through the EXIT trap.
-# shellcheck disable=SC2329
+# shellcheck disable=SC2317,SC2329
 cleanup() {
     local pid
     trap '' INT TERM
