@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -186,6 +187,54 @@ func testRegisterManifestApp(t *testing.T, opts setupOptions, migrate bool, owne
 	app, err := <-apps, <-errs
 	if err != nil || app.ID != 123 || app.Slug != "runquill-test" || app.Owner.Login != owner || app.PEM != "fixture-key" {
 		t.Fatalf("manifest conversion returned unexpected credentials or error: %v", err)
+	}
+}
+
+func TestConcurrentSetupRunsKeepTheirOwnCookies(t *testing.T) {
+	defaultKey := setupBrowserKey
+	t.Cleanup(func() { setupBrowserKey = defaultKey })
+	// One browser opens the links of two setup processes, such as two servers
+	// forwarded over SSH. Cookies ignore the port, so both runs share a jar.
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	browser := &http.Client{Jar: jar, Timeout: 2 * time.Second}
+	var bases []string
+	for _, key := range []string{"first-setup-key-0123456789", "second-setup-key-012345678"} {
+		setupBrowserKey = func() string { return key }
+		listener, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "form") })
+		mux.HandleFunc("GET /callback", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "callback") })
+		output := make(manifestTestOutput, 2)
+		finished := make(chan struct{})
+		done := make(chan error, 1)
+		go func() {
+			_, err := runSetupBrowser(t.Context(), output, listener, mux, "to test", "", finished)
+			done <- err
+		}()
+		t.Cleanup(func() { close(finished); <-done })
+		link := strings.Fields(<-output)[1]
+		if res, err := browser.Get(link); err != nil || res.StatusCode != http.StatusOK {
+			t.Fatalf("open %s: %v", link, err)
+		} else {
+			res.Body.Close()
+		}
+		bases = append(bases, strings.TrimSuffix(link, "?key="+key))
+	}
+	for _, base := range bases {
+		res, err := browser.Get(base + "callback")
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("%scallback after opening both setup links: HTTP %d", base, res.StatusCode)
+		}
 	}
 }
 

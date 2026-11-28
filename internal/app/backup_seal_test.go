@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -50,11 +51,19 @@ func TestSealedBackupUsesRealKDF(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if got := binary.BigEndian.Uint32(data[10:14]); got != 600_000 {
+		t.Fatalf("sealed with %d PBKDF2 iterations", got)
+	}
+	// A file sealed by the other tests' shortened derivation is refused here.
 	backupseal.UseFastKDFForTests(true)
-	if err := backupseal.Decrypt(io.Discard, bytes.NewReader(data), []byte(testPassphrase)); !errors.Is(err, backupseal.ErrAuthentication) {
-		t.Fatalf("the shortened derivation opened a file sealed with the real one: %v", err)
+	var fast bytes.Buffer
+	if err := backupseal.Encrypt(&fast, strings.NewReader("payload"), []byte(testPassphrase)); err != nil {
+		t.Fatal(err)
 	}
 	backupseal.UseFastKDFForTests(false)
+	if err := backupseal.Decrypt(io.Discard, &fast, []byte(testPassphrase)); !errors.Is(err, backupseal.ErrHeader) {
+		t.Fatalf("opened a file sealed with the shortened derivation: %v", err)
+	}
 	target := filepath.Join(dir, "recovered.sqlite3")
 	if err := restoreQueue(ctx, io.Discard, sealed, target); err != nil {
 		t.Fatal(err)
@@ -267,14 +276,18 @@ func TestPlaintextRestoreNeedsConsentWhileSealing(t *testing.T) {
 
 	// A file named as sealed must be sealed, with or without a passphrase or consent.
 	mislabeled := filepath.Join(dir, "runquill-queue-20260102T000000Z.sqlite3.sealed")
-	if err := os.WriteFile(mislabeled, data, 0600); err != nil {
-		t.Fatal(err)
+	upper := filepath.Join(dir, "copied-backup.SEALED")
+	for _, name := range []string{mislabeled, upper} {
+		if err := os.WriteFile(name, data, 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, passphraseFile := range []string{passFile, ""} {
 		t.Setenv("RUNQUILL_BACKUP_PASSPHRASE_FILE", passphraseFile)
 		for _, args := range [][]string{
 			{"--from", mislabeled},
 			{"--from", mislabeled, "--allow-plaintext"},
+			{"--from", upper, "--allow-plaintext"},
 			{"--from-s3", "runquill-queue-20260102T000000Z.sqlite3.sealed"},
 			{"--from-s3", "runquill-queue-20260102T000000Z.sqlite3.sealed", "--allow-plaintext"},
 		} {

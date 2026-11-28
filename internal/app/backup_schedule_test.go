@@ -185,6 +185,17 @@ func TestScheduledBackupRereadsRotatedPassphrase(t *testing.T) {
 		t.Fatalf("the backup does not open with the rotated passphrase: %v", err)
 	}
 
+	// The rotated passphrase is redacted like the one read at startup.
+	deps.database = filepath.Join(root, newPassphrase+".sqlite3")
+	clock = clock.Add(time.Hour)
+	logs := captureLogs(t)
+	runScheduledBackup(ctx, deps)
+	if failed := status.Snapshot(); !strings.Contains(failed.Error, "[redacted]") || strings.Contains(failed.Error, newPassphrase) ||
+		strings.Contains(logs.String(), newPassphrase) {
+		t.Fatalf("the rotated passphrase reached the status or logs: %+v", failed)
+	}
+	deps.database = live
+
 	// An unreadable passphrase fails the run instead of sealing with the old one or none.
 	if err := os.Remove(file); err != nil {
 		t.Fatal(err)
@@ -259,6 +270,71 @@ func TestBackupScheduleTiming(t *testing.T) {
 	cancel()
 	<-done
 	runBackupSchedule(ctx, backupScheduleDeps{}) // disabled config returns at once
+}
+
+func TestBackupScheduleRetriesUnreadablePassphraseSooner(t *testing.T) {
+	t.Setenv("RUNQUILL_OWNER", "owner")
+	t.Setenv("RUNQUILL_APP_ID", "123")
+	root := t.TempDir()
+	live := filepath.Join(root, "live.sqlite3")
+	q, err := openQueue(live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.close()
+	file := filepath.Join(root, "passphrase")
+	if err := os.WriteFile(file, []byte(testPassphrase), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadBackupScheduleConfig(scheduleEnv(filepath.Join(root, "backups"), "RUNQUILL_BACKUP_INTERVAL", "1h", "RUNQUILL_BACKUP_PASSPHRASE_FILE", file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Rewriting a file in place truncates it first.
+	if err := os.WriteFile(file, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	waits := make(chan time.Duration)
+	fire := make(chan time.Time)
+	status := &backupStatus{}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runBackupSchedule(ctx, backupScheduleDeps{config: cfg, database: live, status: status, firstDelay: 10 * time.Minute,
+			after: func(d time.Duration) <-chan time.Time { waits <- d; return fire }})
+	}()
+	defer func() { cancel(); <-done }()
+	next := func() time.Duration {
+		t.Helper()
+		fire <- time.Now()
+		return <-waits
+	}
+	if wait := <-waits; wait != 10*time.Minute {
+		t.Fatalf("first wait %s", wait)
+	}
+	// The retries double until they reach the interval, then the schedule keeps it.
+	for _, want := range []time.Duration{10 * time.Minute, 20 * time.Minute, 40 * time.Minute, time.Hour, time.Hour} {
+		if wait := next(); wait != want {
+			t.Fatalf("wait after an unreadable passphrase %s, want %s", wait, want)
+		}
+		if !strings.Contains(status.Snapshot().Error, "reload the backup passphrase") {
+			t.Fatalf("status %+v", status.Snapshot())
+		}
+	}
+	if err := os.WriteFile(file, []byte(testPassphrase), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if wait := next(); wait != time.Hour || status.Snapshot().Error != "" || !status.Snapshot().Sealed {
+		t.Fatalf("after the passphrase returned: wait %s, status %+v", wait, status.Snapshot())
+	}
+	// After a run that read the passphrase, a later failure to read it starts the retries again.
+	if err := os.WriteFile(file, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if wait := next(); wait != 10*time.Minute {
+		t.Fatalf("wait after a new passphrase failure %s", wait)
+	}
 }
 
 func TestBackupScheduleWaitsForIntervalAfterRestart(t *testing.T) {

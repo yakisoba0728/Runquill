@@ -43,7 +43,7 @@
 | `RUNQUILL_BACKUP_S3_ACCESS_KEY_ID` | 필수 | 액세스 키입니다. |
 | `RUNQUILL_BACKUP_S3_SECRET_ACCESS_KEY` | | 시크릿 키입니다. 이 변수나 파일 변수 중 하나를 설정합니다. |
 | `RUNQUILL_BACKUP_S3_SECRET_ACCESS_KEY_FILE` | | 파일에서 시크릿 키를 읽습니다. |
-| `RUNQUILL_BACKUP_S3_PATH_STYLE` | `false` | `bucket.endpoint/key` 대신 `endpoint/bucket/key`를 씁니다. 직접 운영하는 스토리지에서 흔히 필요합니다. HTTPS 엔드포인트에서 버킷 이름에 점이 있으면 그런 호스트 이름은 엔드포인트의 와일드카드 인증서와 맞지 않으므로, Runquill이 이 값과 상관없이 경로 방식을 쓰고 로그에 남깁니다. |
+| `RUNQUILL_BACKUP_S3_PATH_STYLE` | `false`, HTTPS 엔드포인트에서 버킷 이름에 점이 있으면 `true` | `bucket.endpoint/key` 대신 `endpoint/bucket/key`를 씁니다. 직접 운영하는 스토리지에서 흔히 필요합니다. 점이 있는 버킷 이름이 호스트 이름에 들어가면 엔드포인트의 와일드카드 인증서와 맞지 않으므로, 이 값을 설정하지 않으면 HTTPS에서 그런 버킷에 경로 방식을 쓰고 로그에 남깁니다. 명시한 `false`는 그대로 따르되 경고를 남깁니다. |
 | `RUNQUILL_BACKUP_S3_KEEP` | `7` | 접두사 아래에 보관할 객체 수입니다. `0`부터 `1000`까지이며 `0`이면 삭제하지 않습니다. |
 | `RUNQUILL_BACKUP_S3_ALLOW_PLAINTEXT` | `false` | 암호화하지 않은 백업의 업로드를 허용합니다. |
 
@@ -105,4 +105,4 @@ docker compose -f compose.yaml -f compose.backups.yaml run --rm --no-deps -e RUN
 
 S3에서 복구할 때는 S3 변수와 암호만 있으면 됩니다. `RUNQUILL_BACKUP_INTERVAL`은 필요하지 않습니다.
 
-암호화하지 않은 파일은 인증되지 않으므로, 백업 디렉터리나 버킷에 쓸 수 있는 사람이면 누구나 바꿔 놓을 수 있습니다. `RUNQUILL_BACKUP_PASSPHRASE`, `RUNQUILL_BACKUP_PASSPHRASE_FILE`, `--passphrase-file` 중 하나로 암호가 설정되어 있으면 `runquill restore`는 이름과 상관없이 암호화하지 않은 파일을 거부합니다. 믿을 수 있는 파일일 때만 `--allow-plaintext`를 붙입니다. 이름이 `.sealed`로 끝나는데 암호화 헤더가 없는 파일은 손상되었거나 바꿔치기되었을 수 있으므로 `--allow-plaintext`를 붙여도 항상 거부합니다. 암호화하지 않은 백업을 복구하면 암호 설정 여부와 상관없이 등록된 워커 인증 정보는 되살리지 않습니다. 활성화한 뒤 패널에서 등록한 워커마다 **호스트** 화면에서 새 등록 코드를 발급하고, 그 워커를 멈춘 뒤 기존 토큰 파일이 있는 디렉터리에서 등록 명령을 실행합니다. `RUNQUILL_WORKER_ENROLLMENT_URL`이 없으면 설정된 워커 중 인증 정보가 없는 워커가 있을 때 매니저가 시작하지 않으므로, 이 변수를 유지하거나 `RUNQUILL_WORKER_AUTH_FILE`에 워커를 지정하세요. 이 파일에 지정한 워커는 영향을 받지 않습니다.
+암호화하지 않은 파일은 인증되지 않으므로, 백업 디렉터리나 버킷에 쓸 수 있는 사람이면 누구나 바꿔 놓을 수 있습니다. `RUNQUILL_BACKUP_PASSPHRASE`, `RUNQUILL_BACKUP_PASSPHRASE_FILE`, `--passphrase-file` 중 하나로 암호가 설정되어 있으면 `runquill restore`는 이름과 상관없이 암호화하지 않은 파일을 거부합니다. 믿을 수 있는 파일일 때만 `--allow-plaintext`를 붙입니다. 이름이 `.sealed`로 끝나는데 암호화 헤더가 없는 파일은 손상되었거나 바꿔치기되었을 수 있으므로 `--allow-plaintext`를 붙여도 항상 거부합니다. 암호화하지 않은 백업으로 믿을 수 있는 파일이라면 먼저 이름에서 `.sealed`를 뺀 뒤 복구합니다. 암호화하지 않은 백업을 복구하면 암호 설정 여부와 상관없이 등록된 워커 인증 정보는 되살리지 않습니다. 활성화한 뒤 패널에서 등록한 워커마다 **호스트** 화면에서 새 등록 코드를 발급하고, 그 워커를 멈춘 뒤 기존 토큰 파일이 있는 디렉터리에서 등록 명령을 실행합니다. `RUNQUILL_WORKER_ENROLLMENT_URL`이 없으면 설정된 워커 중 인증 정보가 없는 워커가 있을 때 매니저가 시작하지 않으므로, 이 변수를 유지하거나 `RUNQUILL_WORKER_AUTH_FILE`에 워커를 지정하세요. 이 파일에 지정한 워커는 영향을 받지 않습니다.

@@ -3,7 +3,9 @@ package app
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -243,19 +245,25 @@ func registerManifestApp(ctx context.Context, out io.Writer, client *http.Client
 	return res.app, res.err
 }
 
-// setupBrowserCookie carries setupBrowserKey after the browser opens the printed
-// link. Its name differs from the wizard's because cookies ignore the port.
-const setupBrowserCookie = "runquill_cli_setup"
-
 // setupBrowserKey is the secret in the printed setup link. Other local users can
 // reach the loopback port, so every route needs it. One key serves each browser
 // step of a setup run, so the cookie from the first step keeps working.
 var setupBrowserKey = sync.OnceValue(rand.Text)
 
+// setupBrowserCookie names the cookie that carries key after the browser opens
+// the printed link. Cookies ignore the port, so each setup run gets its own
+// name: two runs forwarded to one browser must not replace each other's cookie
+// before GitHub redirects to /callback.
+func setupBrowserCookie(key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return "runquill_cli_setup_" + hex.EncodeToString(sum[:4])
+}
+
 func runSetupBrowser[T any](ctx context.Context, out io.Writer, listener net.Listener, handler http.Handler, action, formOrigin string, finished <-chan T) (T, error) {
 	var zero T
 	host := listener.Addr().String()
 	key := setupBrowserKey()
+	cookieName := setupBrowserCookie(key)
 	server := &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
@@ -270,11 +278,11 @@ func runSetupBrowser[T any](ctx context.Context, out io.Writer, listener net.Lis
 			if r.Method == http.MethodGet && r.URL.Path == "/" && wizardEquals(r.URL.Query().Get("key"), key) {
 				// Lax, not Strict: GitHub's redirect to /callback is a cross-site
 				// navigation, and a Strict cookie would not come with it.
-				http.SetCookie(w, &http.Cookie{Name: setupBrowserCookie, Value: key, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 3600})
+				http.SetCookie(w, &http.Cookie{Name: cookieName, Value: key, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 3600})
 				http.Redirect(w, r, "/", http.StatusSeeOther)
 				return
 			}
-			if cookie, err := r.Cookie(setupBrowserCookie); err != nil || !wizardEquals(cookie.Value, key) {
+			if cookie, err := r.Cookie(cookieName); err != nil || !wizardEquals(cookie.Value, key) {
 				http.Error(w, "Open the private setup link printed by Runquill.", http.StatusUnauthorized)
 				return
 			}
