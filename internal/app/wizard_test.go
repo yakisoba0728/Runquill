@@ -259,6 +259,61 @@ func TestWizardStopWaitsForDeployment(t *testing.T) {
 	}
 }
 
+func TestWizardStopDoesNotHangOnAStubbornDeployment(t *testing.T) {
+	dir, bin := t.TempDir(), t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// The command ignores SIGINT and leaves a helper holding its output pipe, like a Compose plugin.
+	script := "#!/bin/sh\ntrap '' INT\nsleep 20 &\necho started >> \"$RUNQUILL_WIZARD_TEST_LOG\"\nwait\n"
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	started := filepath.Join(dir, "started")
+	t.Setenv("RUNQUILL_WIZARD_TEST_LOG", started)
+	if err := os.WriteFile(filepath.Join(dir, setupEnvFile), []byte(setupEnvironment("owner", 1, "ghcr.io/owner/runquill", "v0.3.2")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	defer func(delay time.Duration) { wizardCommandWaitDelay = delay }(wizardCommandWaitDelay)
+	wizardCommandWaitDelay = 200 * time.Millisecond
+	ctx, cancel := context.WithCancel(t.Context())
+	web := &setupWizard{dir: dir, log: io.Discard, ctx: ctx, phase: "ready"}
+	web.deploy(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/deploy", nil))
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(started); err == nil {
+			break
+		} else if time.Now().After(deadline) {
+			t.Fatal("the deployment command did not start")
+		}
+	}
+	begin := time.Now()
+	web.stop(cancel)
+	if elapsed := time.Since(begin); elapsed > 5*time.Second {
+		t.Fatalf("stop took %v", elapsed)
+	}
+	web.mu.Lock()
+	defer web.mu.Unlock()
+	if web.phase != "ready" || !web.failed {
+		t.Fatalf("stop returned before the deployment ended: phase %q", web.phase)
+	}
+}
+
+func TestWizardStopIsBounded(t *testing.T) {
+	defer func(timeout time.Duration) { wizardStopTimeout = timeout }(wizardStopTimeout)
+	wizardStopTimeout = 50 * time.Millisecond
+	ctx, cancel := context.WithCancel(t.Context())
+	var log strings.Builder
+	web := &setupWizard{ctx: ctx, log: &log}
+	release := make(chan struct{})
+	web.setupWork.Go(func() { <-release })
+	defer func() {
+		close(release)
+		web.setupWork.Wait()
+	}()
+	web.stop(cancel)
+	if !strings.Contains(log.String(), "Stopped without waiting") {
+		t.Fatalf("stop did not report the abandoned work: %q", log.String())
+	}
+}
+
 func TestWizardTailscaleRoutesKeepPanelPrivateAndRefuseConflicts(t *testing.T) {
 	const hostname = "runquill.example.ts.net"
 	private := wizardRoute{"serve", wizardServePort, "/", "http://127.0.0.1:8081"}

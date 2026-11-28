@@ -2,7 +2,6 @@ package app
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -201,25 +200,35 @@ func (m *fleetMetrics) writePrometheus(w io.Writer) {
 	}
 	fmt.Fprintf(w, "# HELP runquill_build_info Version of the running manager.\n# TYPE runquill_build_info gauge\nrunquill_build_info{version=\"%s\"} 1\n",
 		prometheusLabel(version))
+	// Timestamps are left out until known, so time() - x alerts do not fire on a value of 0.
+	timestamp := func(name, help string, at *time.Time) {
+		if at != nil && !at.IsZero() {
+			gauge(name, help, at.Unix())
+		}
+	}
 	if m.panel != nil {
 		m.panel.mu.RLock()
-		webhook, polling := m.panel.snapshot.Webhook, m.panel.snapshot.Polling
-		lastWebhook, lastPoll := unixOrZero(m.panel.snapshot.LastWebhook), unixOrZero(m.panel.snapshot.LastPoll)
+		var lastWebhook, lastPoll *time.Time
+		if m.panel.snapshot.Webhook {
+			lastWebhook = m.panel.snapshot.LastWebhook
+		}
+		if m.panel.snapshot.Polling {
+			lastPoll = m.panel.snapshot.LastPoll
+		}
 		m.panel.mu.RUnlock()
-		if webhook {
-			gauge("last_webhook_timestamp_seconds", "Unix time the manager last recorded a workflow job webhook, or 0 since it started.", lastWebhook)
-		}
-		if polling {
-			gauge("last_poll_timestamp_seconds", "Unix time of the last successful GitHub poll, or 0 since the manager started.", lastPoll)
-		}
+		timestamp("last_webhook_timestamp_seconds", "Unix time the manager last recorded a workflow job webhook.", lastWebhook)
+		timestamp("last_poll_timestamp_seconds", "Unix time of the last successful GitHub poll.", lastPoll)
 	}
 	if m.backups != nil {
 		last := m.backups.Snapshot().LastSuccess
 		if last.IsZero() {
-			// After a restart, the newest local backup stands in until the next scheduled one.
-			last, _ = latestLocalBackupTime(m.backupDir)
+			// After a restart, the newest local backup stands in until the next scheduled one. A name dated in
+			// the future, after the clock moved back, is ignored as firstBackupWait does.
+			if latest, ok := latestLocalBackupTime(m.backupDir); ok && !latest.After(time.Now()) {
+				last = latest
+			}
 		}
-		gauge("backup_last_success_timestamp_seconds", "Unix time of the newest successful scheduled backup, or 0 without one.", unixOrZero(&last))
+		timestamp("backup_last_success_timestamp_seconds", "Unix time of the newest successful scheduled backup.", &last)
 	}
 
 	s := m.sample.Load()
@@ -237,15 +246,11 @@ func (m *fleetMetrics) writePrometheus(w io.Writer) {
 	gauge("hosts_offline", "Hosts whose runner inventory could not be observed.", int64(s.offline))
 }
 
-func unixOrZero(at *time.Time) int64 {
-	if at == nil || at.IsZero() {
-		return 0
-	}
-	return at.Unix()
-}
-
 // githubConclusions bounds the conclusion label to GitHub's documented job conclusions.
 var githubConclusions = []string{"action_required", "cancelled", "failure", "neutral", "skipped", "stale", "startup_failure", "success", "timed_out"}
+
+// jobOutcomeConclusions are all values of the conclusion label.
+var jobOutcomeConclusions = append(slices.Clone(githubConclusions), "none", "other")
 
 type jobOutcome struct{ outcome, conclusion string }
 
@@ -285,19 +290,18 @@ func (c *jobOutcomes) add(counts map[jobOutcome]uint64) {
 	}
 }
 
+// writePrometheus writes every label combination from start-up, at 0 until a job has it, so rate() and
+// increase() also see the first jobs after a restart.
 func (c *jobOutcomes) writePrometheus(w io.Writer) {
 	c.mu.Lock()
-	keys := slices.SortedFunc(maps.Keys(c.counts), func(a, b jobOutcome) int {
-		return cmp.Or(strings.Compare(a.outcome, b.outcome), strings.Compare(a.conclusion, b.conclusion))
-	})
-	counts := make([]uint64, len(keys))
-	for i, key := range keys {
-		counts[i] = c.counts[key]
-	}
+	counts := maps.Clone(c.counts)
 	c.mu.Unlock()
 	fmt.Fprint(w, "# HELP runquill_jobs_finished_total Finished jobs by outcome and GitHub conclusion.\n# TYPE runquill_jobs_finished_total counter\n")
-	for i, key := range keys {
-		fmt.Fprintf(w, "runquill_jobs_finished_total{outcome=\"%s\",conclusion=\"%s\"} %d\n", key.outcome, key.conclusion, counts[i])
+	for _, outcome := range []string{"failed", "finished"} {
+		for _, conclusion := range jobOutcomeConclusions {
+			fmt.Fprintf(w, "runquill_jobs_finished_total{outcome=\"%s\",conclusion=\"%s\"} %d\n", outcome, conclusion,
+				counts[jobOutcome{outcome, conclusion}])
+		}
 	}
 }
 

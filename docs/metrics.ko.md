@@ -74,13 +74,13 @@ K3s에서는 매니저 설정에 `RUNQUILL_METRICS_ADDR=127.0.0.1:9090`을 추�
 
 | 게이지 | 나타나는 조건 | 의미 |
 | --- | --- | --- |
-| `runquill_last_webhook_timestamp_seconds` | [패널](panel.ko.md)을 켜고 App이 웹훅을 사용할 때 | 매니저가 웹훅 전달로 받은 워크플로 작업을 마지막으로 기록한 Unix 시각입니다. |
-| `runquill_last_poll_timestamp_seconds` | 패널을 켜고 폴링을 사용할 때 | 마지막으로 성공한 GitHub 폴링의 Unix 시각입니다. |
-| `runquill_backup_last_success_timestamp_seconds` | [예약 백업](backups.ko.md)을 설정했을 때 | `RUNQUILL_BACKUP_DIR`에 마지막으로 성공한 예약 백업의 Unix 시각입니다. S3 업로드는 포함하지 않습니다. |
+| `runquill_last_webhook_timestamp_seconds` | [패널](panel.ko.md)을 켜고 App이 웹훅을 사용하며 웹훅이 도착했을 때 | 매니저가 웹훅 전달로 받은 워크플로 작업을 마지막으로 기록한 Unix 시각입니다. |
+| `runquill_last_poll_timestamp_seconds` | 패널을 켜고 폴링을 사용하며 폴링이 성공했을 때 | 마지막으로 성공한 GitHub 폴링의 Unix 시각입니다. |
+| `runquill_backup_last_success_timestamp_seconds` | [예약 백업](backups.ko.md)을 설정했고 백업이 있을 때 | `RUNQUILL_BACKUP_DIR`에 마지막으로 성공한 예약 백업의 Unix 시각입니다. S3 업로드는 포함하지 않습니다. |
 
-웹훅과 폴링 게이지는 매니저가 시작된 뒤 첫 전달이나 첫 폴링 성공 전까지 0입니다. 매니저는 이 시각을 패널용으로 기록하므로 `RUNQUILL_PANEL_ADDR`이 없으면 나타나지 않습니다. 백업 게이지는 재시작 후 다음 예약 백업이 성공할 때까지 가장 최근 백업 파일 이름에 담긴 시각을 보고하며, 백업이 없으면 0입니다.
+각 게이지는 시각을 알게 될 때까지 나타나지 않으므로 `time() - …` 알림이 0과 비교되는 일이 없습니다. 웹훅과 폴링 게이지는 매니저가 시작된 뒤 첫 전달이나 첫 폴링 성공 이후에 나타납니다. 매니저는 이 시각을 패널용으로 기록하므로 `RUNQUILL_PANEL_ADDR`이 없으면 나타나지 않습니다. 백업 게이지는 재시작 후 다음 예약 백업이 성공할 때까지 가장 최근 백업 파일 이름에 담긴 시각을 보고하며, 미래 시각이 담긴 이름은 무시합니다. 첫 백업이 생기기 전에는 나타나지 않습니다.
 
-`runquill_jobs_finished_total{outcome, conclusion}`은 작업이 완료되고 러너 정리가 끝나 [사용량 통계](panel.ko.md#사용량-통계)에 집계되는 시점에 작업마다 한 번 셉니다. `outcome`은 작업 기록과 같이 Runquill이 작업을 포기했거나 패널에서 취소했으면 `failed`, 그 밖에는 `finished`입니다. `conclusion`은 GitHub의 결과로 `success`, `failure`, `cancelled`, `timed_out`, `skipped`, `neutral`, `action_required`, `stale`, `startup_failure` 중 하나이고, Runquill이 포기한 작업처럼 GitHub가 결과를 보고하지 않았으면 `none`, 그 밖의 값이면 `other`입니다. 각 시계열은 해당하는 첫 작업 이후에 나타나며, 카운터는 매니저를 재시작하면 초기화됩니다.
+`runquill_jobs_finished_total{outcome, conclusion}`은 작업이 완료되고 러너 정리가 끝나 [사용량 통계](panel.ko.md#사용량-통계)에 집계되는 시점에 작업마다 한 번 셉니다. `outcome`은 작업 기록과 같이 Runquill이 작업을 포기했거나 패널에서 취소했으면 `failed`, 그 밖에는 `finished`입니다. `conclusion`은 GitHub의 결과로 `success`, `failure`, `cancelled`, `timed_out`, `skipped`, `neutral`, `action_required`, `stale`, `startup_failure` 중 하나이고, Runquill이 포기한 작업처럼 GitHub가 결과를 보고하지 않았으면 `none`, 그 밖의 값이면 `other`입니다. 22개 시계열이 모두 시작할 때부터 0으로 나타나므로 `rate()`와 `increase()`는 재시작 직후의 첫 작업도 셉니다. 카운터는 매니저를 재시작하면 초기화됩니다.
 
 예를 들어 다음 식은 하루 늦어진 일일 백업, 10분 동안 성공하지 못한 폴링, 지난 한 시간 작업 중 20%를 넘는 GitHub 실패를 알립니다.
 
@@ -90,6 +90,8 @@ time() - runquill_last_poll_timestamp_seconds > 600
 sum(rate(runquill_jobs_finished_total{conclusion=~"failure|timed_out|startup_failure"}[1h]))
   / sum(rate(runquill_jobs_finished_total[1h])) > 0.2
 ```
+
+시각 규칙은 게이지가 없는 동안 알리지 않습니다. 시작 후 첫 백업이나 첫 폴링이 끝내 성공하지 않는 매니저도 잡으려면 `absent(runquill_backup_last_success_timestamp_seconds)`나 `absent(runquill_last_poll_timestamp_seconds)`를 백업 간격이나 폴링 간격 몇 번보다 긴 `for:` 기간과 함께 추가합니다. 이 규칙은 백업을 예약하거나 폴링하는 매니저에만 추가합니다.
 
 ## 작업 단계 히스토그램
 

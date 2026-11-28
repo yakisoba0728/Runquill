@@ -97,7 +97,7 @@ func doctor(ctx context.Context, out io.Writer, repo string, asJSON bool) error 
 	}
 	checkRunnerImageCatalogue(ctx, saved, cfg.runnerImage, report)
 	checkQueueIntegrity(ctx, report)
-	checkManagerSettings(ctx, report)
+	checkManagerSettings(ctx, report, info)
 	if err == nil {
 		api, err := cfg.github()
 		report("GitHub App private key", err)
@@ -172,10 +172,8 @@ func checkQueueIntegrity(ctx context.Context, report func(string, error)) {
 
 // checkManagerSettings loads the optional settings that stop the manager at start, using the manager's own
 // loaders. It reports a setting only when it is configured or invalid, and never contacts S3.
-func checkManagerSettings(ctx context.Context, report func(string, error)) {
-	if backups, err := loadBackupScheduleConfig(os.Getenv); err != nil || backups != nil {
-		report("scheduled backups (RUNQUILL_BACKUP_*)", err)
-	}
+func checkManagerSettings(ctx context.Context, report func(string, error), info func(string)) {
+	checkBackupSettings(report, info)
 	notify, err := notifierFromEnv(os.Getenv)
 	if err != nil {
 		report("notifications (RUNQUILL_NOTIFY_*)", err)
@@ -189,6 +187,38 @@ func checkManagerSettings(ctx context.Context, report func(string, error)) {
 	if addr := os.Getenv("RUNQUILL_METRICS_ADDR"); addr != "" {
 		_, err := checkMetricsSettings(addr, os.Getenv("RUNQUILL_METRICS_TOKEN_FILE"))
 		report("metrics listener (RUNQUILL_METRICS_*)", err)
+	}
+}
+
+// checkBackupSettings validates the scheduled backup settings with the manager's loader without creating
+// RUNQUILL_BACKUP_DIR: a directory that does not exist yet is replaced by a temporary one for the check.
+func checkBackupSettings(report func(string, error), info func(string)) {
+	const name = "scheduled backups (RUNQUILL_BACKUP_*)"
+	getenv := os.Getenv
+	missing := ""
+	if dir := strings.TrimSpace(os.Getenv("RUNQUILL_BACKUP_DIR")); dir != "" && strings.TrimSpace(os.Getenv("RUNQUILL_BACKUP_INTERVAL")) != "" {
+		if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+			stand, err := os.MkdirTemp("", "runquill-doctor-backups-")
+			if err != nil {
+				report(name, err)
+				return
+			}
+			defer os.RemoveAll(stand)
+			missing = dir
+			getenv = func(key string) string {
+				if key == "RUNQUILL_BACKUP_DIR" {
+					return stand
+				}
+				return os.Getenv(key)
+			}
+		}
+	}
+	backups, err := loadBackupScheduleConfig(getenv)
+	if err != nil || backups != nil {
+		report(name, err)
+	}
+	if err == nil && missing != "" {
+		info("RUNQUILL_BACKUP_DIR " + missing + " does not exist yet; the manager creates it")
 	}
 }
 

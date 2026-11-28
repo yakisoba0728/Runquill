@@ -31,17 +31,20 @@ func TestMetricsReportFreshnessAndBuildInfo(t *testing.T) {
 	panel := &panelState{snapshot: panelSnapshot{Webhook: true, Polling: true, LastWebhook: &webhookAt}}
 	dir := t.TempDir()
 	// A backup taken before a restart stands in until the next scheduled one succeeds.
-	if err := os.WriteFile(filepath.Join(dir, backupObjectName(time.Unix(1_799_990_000, 0), true)), nil, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, backupObjectName(time.Unix(1_700_000_000, 0), true)), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
 	status := &backupStatus{}
 	m := &fleetMetrics{panel: panel, backups: status, backupDir: dir}
 	got := scrapeMetrics(m)
-	for _, line := range []string{"runquill_last_webhook_timestamp_seconds 1800000000", "runquill_last_poll_timestamp_seconds 0",
-		"runquill_backup_last_success_timestamp_seconds 1799990000", "# TYPE runquill_backup_last_success_timestamp_seconds gauge"} {
+	for _, line := range []string{"runquill_last_webhook_timestamp_seconds 1800000000",
+		"runquill_backup_last_success_timestamp_seconds 1700000000", "# TYPE runquill_backup_last_success_timestamp_seconds gauge"} {
 		if !strings.Contains(got, "\n"+line+"\n") {
 			t.Errorf("missing %q in:\n%s", line, got)
 		}
+	}
+	if strings.Contains(got, "runquill_last_poll_") {
+		t.Errorf("poll time reported before the first poll:\n%s", got)
 	}
 	pollAt := time.Unix(1_800_000_050, 0)
 	panel.markPoll(pollAt, true)
@@ -53,11 +56,18 @@ func TestMetricsReportFreshnessAndBuildInfo(t *testing.T) {
 		}
 	}
 
-	// Scheduled backups without any backup yet, and a panel without webhooks or polling.
-	got = scrapeMetrics(&fleetMetrics{panel: &panelState{}, backups: &backupStatus{}, backupDir: t.TempDir()})
-	if !strings.Contains(got, "\nrunquill_backup_last_success_timestamp_seconds 0\n") ||
-		strings.Contains(got, "runquill_last_webhook_") || strings.Contains(got, "runquill_last_poll_") {
-		t.Errorf("unexpected freshness metrics:\n%s", got)
+	// No backup yet, a backup name dated in the future, and a panel without webhooks or polling.
+	future := t.TempDir()
+	if err := os.WriteFile(filepath.Join(future, backupObjectName(time.Now().Add(time.Hour), false)), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{t.TempDir(), future} {
+		got = scrapeMetrics(&fleetMetrics{panel: &panelState{snapshot: panelSnapshot{LastWebhook: &webhookAt, LastPoll: &pollAt}},
+			backups: &backupStatus{}, backupDir: dir})
+		if strings.Contains(got, "runquill_backup_last_success_") || strings.Contains(got, "runquill_last_webhook_") ||
+			strings.Contains(got, "runquill_last_poll_") {
+			t.Errorf("unexpected freshness metrics:\n%s", got)
+		}
 	}
 }
 
@@ -66,6 +76,11 @@ func TestMetricsCountFinishedJobsOnce(t *testing.T) {
 	t.Cleanup(q.close)
 	m := &fleetMetrics{}
 	q.outcomes = &m.outcomes
+	// Every series exists from start-up, so rate() sees the first jobs after a restart.
+	if got := scrapeMetrics(m); strings.Count(got, "\nrunquill_jobs_finished_total{") != 22 ||
+		strings.Count(got, "} 0\n") < 22 || !strings.Contains(got, "\nrunquill_jobs_finished_total{outcome=\"failed\",conclusion=\"none\"} 0\n") {
+		t.Fatalf("job outcome series before any job:\n%s", got)
+	}
 	insert := func(id int64, conclusion, failure string) {
 		j := usageFinishedJob(id, "owner/app", "h1", usageNow.Add(-time.Hour), time.Minute, time.Minute)
 		j.failure = failure
@@ -85,13 +100,19 @@ func TestMetricsCountFinishedJobsOnce(t *testing.T) {
 		}
 	}
 	got := scrapeMetrics(m)
-	want := "# TYPE runquill_jobs_finished_total counter\n" +
-		"runquill_jobs_finished_total{outcome=\"failed\",conclusion=\"none\"} 1\n" +
-		"runquill_jobs_finished_total{outcome=\"finished\",conclusion=\"failure\"} 1\n" +
-		"runquill_jobs_finished_total{outcome=\"finished\",conclusion=\"other\"} 1\n" +
-		"runquill_jobs_finished_total{outcome=\"finished\",conclusion=\"success\"} 2\n"
-	if !strings.Contains(got, want) {
-		t.Fatalf("job outcomes, want\n%s\nin:\n%s", want, got)
+	for _, line := range []string{
+		"runquill_jobs_finished_total{outcome=\"failed\",conclusion=\"none\"} 1",
+		"runquill_jobs_finished_total{outcome=\"finished\",conclusion=\"failure\"} 1",
+		"runquill_jobs_finished_total{outcome=\"finished\",conclusion=\"other\"} 1",
+		"runquill_jobs_finished_total{outcome=\"finished\",conclusion=\"success\"} 2",
+		"runquill_jobs_finished_total{outcome=\"finished\",conclusion=\"none\"} 0",
+	} {
+		if !strings.Contains(got, "\n"+line+"\n") {
+			t.Errorf("missing %q in:\n%s", line, got)
+		}
+	}
+	if n := strings.Count(got, "\nrunquill_jobs_finished_total{"); n != 22 {
+		t.Errorf("%d job outcome series, want 22", n)
 	}
 }
 
@@ -99,8 +120,12 @@ func TestMetricsCountFinishedJobsOnce(t *testing.T) {
 // a fully configured manager exposes.
 func TestMetricsDocumented(t *testing.T) {
 	n := notifyTestNew(t, notifyConfig{URL: "https://notify.invalid/hook"})
+	// The timestamp gauges are left out until their time is known, so give each one.
+	at := time.Unix(1_800_000_000, 0)
+	backups := &backupStatus{}
+	backups.update(func(s *backupSnapshot) { s.LastSuccess = at })
 	m := &fleetMetrics{notify: n, elastic: newElasticState(elasticConfig{}), backend: "docker",
-		panel: &panelState{snapshot: panelSnapshot{Webhook: true, Polling: true}}, backups: &backupStatus{}, backupDir: t.TempDir()}
+		panel: &panelState{snapshot: panelSnapshot{Webhook: true, Polling: true, LastWebhook: &at, LastPoll: &at}}, backups: backups, backupDir: t.TempDir()}
 	m.sample.Store(&fleetMetricSample{})
 	seconds := int64(1)
 	m.observeJob("default", &statusJobTiming{SchedulerMillis: &seconds, JITMillis: &seconds, RuntimeMillis: &seconds,

@@ -649,14 +649,28 @@ const (
 
 // githubProblem reports why the manager cannot use GitHub, or "" when it can. It reads what the GitHub client
 // already records: App authentication refused with HTTP 401 or 403, and a rate limit still in force.
+//
+// The manager authenticates only when it needs a token, so a failed attempt can stay the latest one for hours
+// on an idle manager. A failure counts only while it is younger than githubAlertAfter: a single stale failure
+// then never lasts long enough to alert, while a manager that keeps trying and failing does.
 func githubProblem(api *github, now time.Time) string {
-	if api.ready.report(now).GitHubAuth == "failing" {
+	if api.ready.recentAuthFailure(now, githubAlertAfter) {
 		return "GitHub App authentication is failing"
 	}
 	if until := api.backoffUntil(now); !until.IsZero() {
 		return "GitHub API rate limit in force until " + until.UTC().Format(time.RFC3339)
 	}
 	return ""
+}
+
+// recentAuthFailure reports whether the latest GitHub App authentication failed, less than within before now.
+func (r *readiness) recentAuthFailure(now time.Time, within time.Duration) bool {
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.authFailed && now.Sub(r.authAt) < within
 }
 
 // githubAlerts turns periodic githubProblem observations into notifications. Like deriveNotifyEvents, it

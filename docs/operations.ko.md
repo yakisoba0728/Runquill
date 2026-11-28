@@ -137,7 +137,7 @@ docker compose exec manager runquill status
 
 `runquill doctor --json`은 점검 결과를 `{"checks":[{"name":"configuration","ok":false,"error":"set RUNQUILL_OWNER"}],"passed":false}` 형식의 JSON 문서 하나로 출력합니다. 통과한 항목에는 `error`가 없습니다. 하나라도 실패하면 사람이 읽는 출력과 같이 종료 코드 1로 끝납니다. 사람이 읽는 출력은 실패가 있으면 마지막 줄에 이 문서의 [증상별 점검](#증상별-점검) 링크를 안내합니다.
 
-doctor는 값이 잘못되면 매니저가 시작하지 않는 설정도 읽어 확인합니다. S3 설정을 포함한 [예약 백업](backups.ko.md), [알림](#알림-보내기), [탄력적 한도](elastic-limits.ko.md), [메트릭 리스너](metrics.ko.md)가 대상이며, 설정한 항목만 보고하고 S3 버킷에는 접속하지 않습니다. 매니저와 마찬가지로 `RUNQUILL_BACKUP_DIR`이 없으면 만듭니다. 대기열 데이터베이스가 있으면 읽기 전용으로 SQLite `PRAGMA quick_check`를 실행합니다. 손상이 발견되면 매니저를 멈추고 백업에서 [대기열을 복구](#대기열-백업과-복구)합니다.
+doctor는 값이 잘못되면 매니저가 시작하지 않는 설정도 읽어 확인합니다. S3 설정을 포함한 [예약 백업](backups.ko.md), [알림](#알림-보내기), [탄력적 한도](elastic-limits.ko.md), [메트릭 리스너](metrics.ko.md)가 대상이며, 설정한 항목만 보고하고 S3 버킷에는 접속하지 않습니다. 없는 `RUNQUILL_BACKUP_DIR`은 만들지 않고, 매니저가 만든다고 안내합니다. 대기열 데이터베이스가 있으면 읽기 전용으로 SQLite `PRAGMA quick_check`를 실행합니다. 손상이 발견되면 매니저를 멈추고 백업에서 [대기열을 복구](#대기열-백업과-복구)합니다.
 
 `doctor`는 레지스트리 미러 설정, 각 Docker 풀의 캐시 사용 여부와 호스트당 웜 러너 목표 수, 그리고 캐시를 사용하는 접근 가능한 로컬 및 SSH 호스트의 캐시 볼륨 수를 표시합니다.
 
@@ -226,7 +226,7 @@ services:
 | `host_offline`, `host_recovered` | Docker 호스트, 아웃바운드 워커, Kubernetes 백엔드의 상태를 조회하지 못할 때, 그리고 다시 조회될 때 |
 | `job_failed` | 24시간 안에 시작하지 못한 작업을 Runquill이 실패로 기록할 때. 패널에서 취소한 작업은 알리지 않습니다. |
 | `backup_failed`, `backup_recovered` | [예약 백업](backups.ko.md)이나 S3 업로드가 실패할 때, 그리고 이후 실행에서 둘 다 성공할 때. `reason`에는 비밀값을 지운 오류가 담깁니다. |
-| `github_unreachable`, `github_recovered` | GitHub가 App 인증을 HTTP 401이나 403으로 거부하거나 GitHub 사용량 제한으로 매니저가 기다리는 상태가 10분 동안 계속될 때, 그리고 그 상태가 풀릴 때. 네트워크 오류만으로는 보내지 않습니다. |
+| `github_unreachable`, `github_recovered` | GitHub가 App 인증을 HTTP 401이나 403으로 거부하거나 GitHub 사용량 제한으로 매니저가 기다리는 상태가 10분 동안 계속될 때, 그리고 그 상태가 풀릴 때. 인증 실패는 시도 후 10분 동안만 반영하므로, 유휴 매니저의 한 번 실패로는 보내지 않습니다. 네트워크 오류만으로도 보내지 않습니다. |
 
 저장소별 한도를 설정한 경우 이미 실행 중인 러너가 있는 저장소의 작업은 대기 시간 계산에서 빠지므로, 한도 때문에 기다리는 작업만으로는 `queue_stalled`가 발생하지 않습니다. 문제가 계속되면 `RUNQUILL_NOTIFY_COOLDOWN`(기본 `30m`)마다 다시 알립니다. 복구 알림은 해당 문제를 알린 경우에만 한 번 보냅니다.
 

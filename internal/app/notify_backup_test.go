@@ -60,6 +60,33 @@ func TestNotifyBackupUploadFailure(t *testing.T) {
 	}
 }
 
+func TestNotifyGitHubIgnoresAStaleAuthFailure(t *testing.T) {
+	start := time.Unix(1_800_000_000, 0)
+	observeFor := func(api *github, retry time.Duration) []notifyKind {
+		var alerts githubAlerts
+		var kinds []notifyKind
+		for at := time.Duration(0); at < 3*time.Hour; at += githubAlertEvery {
+			if retry > 0 && at%retry == 0 {
+				api.ready.markAuth(start.Add(at), &githubError{status: http.StatusUnauthorized})
+			}
+			for _, ev := range alerts.observe(start.Add(at), githubProblem(api, start.Add(at))) {
+				kinds = append(kinds, ev.Kind)
+			}
+		}
+		return kinds
+	}
+	// One refused token at the day's last cleanup, then an idle manager that never authenticates again.
+	idle := &github{ready: &readiness{}}
+	idle.ready.markAuth(start, &githubError{status: http.StatusUnauthorized})
+	if kinds := observeFor(idle, 0); len(kinds) != 0 {
+		t.Fatalf("a single stale auth failure notified: %v", kinds)
+	}
+	// A manager that keeps failing, for example while polling every 5 minutes, is reported.
+	if kinds := observeFor(&github{ready: &readiness{}}, 5*time.Minute); len(kinds) == 0 || kinds[0] != notifyGitHubUnreachable {
+		t.Fatalf("repeated auth failures were not reported: %v", kinds)
+	}
+}
+
 func TestNotifyGitHubUnreachable(t *testing.T) {
 	api := &github{ready: &readiness{}}
 	now := time.Unix(1_800_000_000, 0)

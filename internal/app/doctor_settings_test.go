@@ -20,7 +20,7 @@ func TestDoctorChecksSettingsThatStopTheManager(t *testing.T) {
 		t.Setenv(name, "")
 	}
 	reports := doctorReports{}
-	checkManagerSettings(t.Context(), reports.report)
+	checkManagerSettings(t.Context(), reports.report, func(string) {})
 	if len(reports) != 0 {
 		t.Fatalf("unset settings reported: %v", reports)
 	}
@@ -52,7 +52,7 @@ func TestDoctorChecksSettingsThatStopTheManager(t *testing.T) {
 				t.Setenv(name, value)
 			}
 			reports := doctorReports{}
-			checkManagerSettings(t.Context(), reports.report)
+			checkManagerSettings(t.Context(), reports.report, func(string) {})
 			if err, ok := reports[test.check]; !ok || err == nil || !strings.Contains(err.Error(), test.failing) {
 				t.Fatalf("got %v, want %q to fail with %q", reports, test.check, test.failing)
 			}
@@ -63,11 +63,48 @@ func TestDoctorChecksSettingsThatStopTheManager(t *testing.T) {
 				t.Setenv(name, value)
 			}
 			reports = doctorReports{}
-			checkManagerSettings(t.Context(), reports.report)
+			checkManagerSettings(t.Context(), reports.report, func(string) {})
 			if err, ok := reports[test.check]; !ok || err != nil || len(reports) != 1 {
 				t.Fatalf("got %v, want only %q to pass", reports, test.check)
 			}
 		})
+	}
+}
+
+func TestDoctorDoesNotCreateTheBackupDirectory(t *testing.T) {
+	for _, name := range []string{"RUNQUILL_BACKUP_KEEP", "RUNQUILL_BACKUP_PASSPHRASE", "RUNQUILL_BACKUP_PASSPHRASE_FILE",
+		"RUNQUILL_BACKUP_S3_ENDPOINT", "RUNQUILL_BACKUP_S3_BUCKET"} {
+		t.Setenv(name, "")
+	}
+	dir := filepath.Join(t.TempDir(), "backups")
+	t.Setenv("RUNQUILL_BACKUP_DIR", dir)
+	for _, test := range []struct {
+		interval string
+		pass     bool
+	}{{"24h", true}, {"30s", false}} {
+		t.Setenv("RUNQUILL_BACKUP_INTERVAL", test.interval)
+		reports := doctorReports{}
+		var infos []string
+		checkBackupSettings(reports.report, func(line string) { infos = append(infos, line) })
+		if err, ok := reports["scheduled backups (RUNQUILL_BACKUP_*)"]; !ok || (err == nil) != test.pass {
+			t.Fatalf("interval %s: %v", test.interval, reports)
+		}
+		if want := test.pass; want != (len(infos) == 1 && strings.Contains(infos[0], dir+" does not exist yet")) {
+			t.Fatalf("interval %s: notes %v", test.interval, infos)
+		}
+		if _, err := os.Stat(dir); err == nil {
+			t.Fatal("doctor created RUNQUILL_BACKUP_DIR")
+		}
+	}
+	// An existing directory is checked in place and needs no note.
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RUNQUILL_BACKUP_INTERVAL", "24h")
+	reports := doctorReports{}
+	checkBackupSettings(reports.report, func(line string) { t.Errorf("unexpected note %q", line) })
+	if err, ok := reports["scheduled backups (RUNQUILL_BACKUP_*)"]; !ok || err != nil {
+		t.Fatalf("existing directory: %v", reports)
 	}
 }
 

@@ -74,13 +74,13 @@ The [elastic limits](elastic-limits.md) loop adds `runquill_elastic_changes_tota
 
 | Gauge | Present when | Meaning |
 | --- | --- | --- |
-| `runquill_last_webhook_timestamp_seconds` | The [panel](panel.md) is enabled and the App uses webhooks | Unix time the manager last recorded a workflow job from a webhook delivery. |
-| `runquill_last_poll_timestamp_seconds` | The panel is enabled and polling is on | Unix time of the last successful GitHub poll. |
-| `runquill_backup_last_success_timestamp_seconds` | [Scheduled backups](backups.md) are configured | Unix time of the newest successful scheduled backup in `RUNQUILL_BACKUP_DIR`. S3 uploads are not included. |
+| `runquill_last_webhook_timestamp_seconds` | The [panel](panel.md) is enabled, the App uses webhooks and a webhook has arrived | Unix time the manager last recorded a workflow job from a webhook delivery. |
+| `runquill_last_poll_timestamp_seconds` | The panel is enabled, polling is on and a poll has succeeded | Unix time of the last successful GitHub poll. |
+| `runquill_backup_last_success_timestamp_seconds` | [Scheduled backups](backups.md) are configured and a backup exists | Unix time of the newest successful scheduled backup in `RUNQUILL_BACKUP_DIR`. S3 uploads are not included. |
 
-The webhook and poll gauges read 0 until the first delivery or successful poll after the manager starts. The manager records these times for the panel, so they are absent without `RUNQUILL_PANEL_ADDR`. After a restart, the backup gauge reads the time in the newest backup file's name until the next scheduled backup succeeds, and 0 when there is none.
+Each gauge is left out until its time is known, so a `time() - …` alert never compares against 0. The webhook and poll gauges appear after the first delivery or successful poll since the manager started. The manager records these times for the panel, so they are absent without `RUNQUILL_PANEL_ADDR`. After a restart, the backup gauge reads the time in the newest backup file's name until the next scheduled backup succeeds, ignoring a name dated in the future. It is absent until the first backup exists.
 
-`runquill_jobs_finished_total{outcome, conclusion}` counts each job once, when it is completed and its runner has been cleaned up, at the same moment the [usage statistics](panel.md#usage-statistics) count it. `outcome` is `failed` when Runquill gave up on the job or it was cancelled in the panel, and `finished` otherwise, as in the job history. `conclusion` is GitHub's result: `success`, `failure`, `cancelled`, `timed_out`, `skipped`, `neutral`, `action_required`, `stale` or `startup_failure`, `none` when GitHub reported none, such as for a job Runquill gave up on, and `other` for any other value. A series appears after its first job, and the counter resets on manager restart.
+`runquill_jobs_finished_total{outcome, conclusion}` counts each job once, when it is completed and its runner has been cleaned up, at the same moment the [usage statistics](panel.md#usage-statistics) count it. `outcome` is `failed` when Runquill gave up on the job or it was cancelled in the panel, and `finished` otherwise, as in the job history. `conclusion` is GitHub's result: `success`, `failure`, `cancelled`, `timed_out`, `skipped`, `neutral`, `action_required`, `stale` or `startup_failure`, `none` when GitHub reported none, such as for a job Runquill gave up on, and `other` for any other value. All 22 series are present at 0 from start-up, so `rate()` and `increase()` also count the first jobs after a restart. The counter resets on manager restart.
 
 For example, these expressions alert on a daily backup that is a day late, a poller that has not succeeded for 10 minutes, and more than 20% of the last hour's jobs failing on GitHub:
 
@@ -90,6 +90,8 @@ time() - runquill_last_poll_timestamp_seconds > 600
 sum(rate(runquill_jobs_finished_total{conclusion=~"failure|timed_out|startup_failure"}[1h]))
   / sum(rate(runquill_jobs_finished_total[1h])) > 0.2
 ```
+
+The timestamp rules stay silent while their gauge is absent. To also catch a manager whose first backup or first poll since start never succeeds, add `absent(runquill_backup_last_success_timestamp_seconds)` or `absent(runquill_last_poll_timestamp_seconds)` with a `for:` duration longer than the backup interval or a few poll intervals. Add these only for managers that schedule backups or poll.
 
 ## Job stage histograms
 

@@ -595,7 +595,12 @@ func runWizard(ctx context.Context, out io.Writer, dir string, client *http.Clie
 	}
 }
 
-// stop cancels the wizard's context and waits for its setup work, including a running deployment.
+// wizardStopTimeout bounds how long stop waits for setup work. Deployment commands are killed after
+// wizardCommandWaitDelay, and a Tailscale rollback takes at most 15 seconds.
+var wizardStopTimeout = 30 * time.Second
+
+// stop cancels the wizard's context and waits for its setup work, including a running deployment, for up to
+// wizardStopTimeout.
 func (web *setupWizard) stop(cancel context.CancelFunc) {
 	cancel()
 	// The empty critical section is a barrier, not a mistake. start and deploy check web.ctx and call
@@ -603,7 +608,18 @@ func (web *setupWizard) stop(cancel context.CancelFunc) {
 	// work and Wait cannot race a WaitGroup Add from zero.
 	web.mu.Lock()
 	web.mu.Unlock()
-	web.setupWork.Wait()
+	done := make(chan struct{})
+	go func() {
+		web.setupWork.Wait()
+		close(done)
+	}()
+	timer := time.NewTimer(wizardStopTimeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+		fmt.Fprintln(web.log, "Stopped without waiting longer for setup work to finish.")
+	}
 }
 
 func listenWizard(port uint, ssh bool) (net.Listener, error) {

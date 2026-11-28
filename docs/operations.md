@@ -137,7 +137,7 @@ Use `docker compose exec -T manager runquill status --json` for scripts and moni
 
 `runquill doctor --json` prints the checks as one JSON document, such as `{"checks":[{"name":"configuration","ok":false,"error":"set RUNQUILL_OWNER"}],"passed":false}`. Passing checks omit `error`. As with the plain output, the command exits with status 1 when any check fails. When a check fails, the plain output ends with a link to [Troubleshooting](#troubleshooting).
 
-Doctor also loads the settings that stop the manager at start when they are invalid: [scheduled backups](backups.md) including the S3 settings, [notifications](#send-notifications), [elastic limits](elastic-limits.md) and the [metrics listener](metrics.md). It reports each one only when it is set, and it does not contact the S3 bucket. Like the manager, it creates `RUNQUILL_BACKUP_DIR` if it is missing. When the queue database exists, doctor runs SQLite's `PRAGMA quick_check` on it read-only. If that finds damage, stop the manager and [recover the queue](#back-up-and-recover-the-queue) from a backup.
+Doctor also loads the settings that stop the manager at start when they are invalid: [scheduled backups](backups.md) including the S3 settings, [notifications](#send-notifications), [elastic limits](elastic-limits.md) and the [metrics listener](metrics.md). It reports each one only when it is set, and it does not contact the S3 bucket. It does not create a missing `RUNQUILL_BACKUP_DIR` and notes that the manager will. When the queue database exists, doctor runs SQLite's `PRAGMA quick_check` on it read-only. If that finds damage, stop the manager and [recover the queue](#back-up-and-recover-the-queue) from a backup.
 
 Doctor reports the registry mirror setting, each Docker pool’s cache setting and configured warm runner target per host, and cache volume counts on reachable local and SSH hosts with caching enabled.
 
@@ -226,7 +226,7 @@ Set `RUNQUILL_NOTIFY_URL` to an incoming webhook, such as a Slack webhook, to re
 | `host_offline`, `host_recovered` | A Docker host, outbound worker or the Kubernetes backend cannot be inventoried, and again once it is back. |
 | `job_failed` | Runquill marks a job failed after 24 hours without a start. Panel cancellations do not notify. |
 | `backup_failed`, `backup_recovered` | A [scheduled backup](backups.md) or its S3 upload fails, and again once a later run succeeds at both. `reason` carries the error, with secrets removed. |
-| `github_unreachable`, `github_recovered` | For 10 minutes, GitHub has refused the App's authentication with HTTP 401 or 403, or a GitHub rate limit has kept the manager waiting, and again once that has cleared. Network errors alone do not raise it. |
+| `github_unreachable`, `github_recovered` | For 10 minutes, GitHub has kept refusing the App's authentication with HTTP 401 or 403, or a GitHub rate limit has kept the manager waiting, and again once that has cleared. An authentication failure counts for 10 minutes after the attempt, so a single failure on an idle manager does not raise it. Network errors alone do not raise it either. |
 
 When a per-repository cap is configured, jobs of a repository that already has an active runner are left out of the stalled-queue age, so a cap alone does not raise `queue_stalled`. A condition that persists is repeated after `RUNQUILL_NOTIFY_COOLDOWN` (default `30m`). Recovery is sent once and only after its problem was notified.
 
