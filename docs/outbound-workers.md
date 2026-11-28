@@ -18,6 +18,12 @@ For Compose, apply `compose.yaml` and `compose.panel.yaml`, plus any overlays us
 
 As a panel administrator, open **Hosts**, choose **Enroll worker** on the slot, and run the displayed command on the worker. The command registers its Docker engine, creates a private token file in the current directory, and starts the worker using the image configured for that host. Preload that image before starting. The code expires after ten minutes, works once, and is replaced if you issue a new one. Share it only with the operator of the selected machine.
 
+The displayed command passes the code with `--code`, which older worker binaries also accept, so the code briefly appears in `ps` and stays in shell history. With a current worker binary, prefer `--code-file`: replace `--code 'CODE'` with `--code-file -` and paste the code when the command waits for input, or save it to a private file and pass that path.
+
+```sh
+runquill worker enroll --name worker-a --manager https://workers.example.com --token-file runquill-worker-a.token --code-file -
+```
+
 Keep the token file and use the displayed restart command from the same directory in your service manager. If the enrollment request loses its reply, the restart command can still connect with the saved token if the manager accepted the code. A configured slot awaiting its first credentials stays unavailable without reserving unused capacity.
 
 Worker credentials are checked against their Docker engine. The manager stores token hashes with the queue, and queue backups include those bindings. Only a sealed backup restores them. After an unsealed restore, [enroll the workers again](backups.md#restore). Pending enrollment codes are excluded from backups. Keep worker token files separately. Removing `RUNQUILL_WORKER_ENROLLMENT_URL` disables code issuance while registered workers keep using their existing credentials.

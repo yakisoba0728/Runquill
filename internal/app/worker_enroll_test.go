@@ -173,7 +173,11 @@ func TestWorkerEnrollmentSavesCredentialBeforeReplyAndRecoversOnRestart(t *testi
 	}))
 	defer lostReply.Close()
 	filename := filepath.Join(t.TempDir(), "worker.token")
-	err := workerCommand(t.Context(), []string{"enroll", "--name", testWorkerName, "--manager", lostReply.URL, "--token-file", filename, "--code", code})
+	codeFile := filepath.Join(t.TempDir(), "enrollment-code")
+	if err := os.WriteFile(codeFile, []byte(code+"\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := workerCommand(t.Context(), []string{"enroll", "--name", testWorkerName, "--manager", lostReply.URL, "--token-file", filename, "--code-file", codeFile})
 	if err == nil || !strings.Contains(err.Error(), "saved token file") || strings.Contains(err.Error(), code) {
 		t.Fatalf("lost reply did not explain how to recover safely: %v", err)
 	}
@@ -423,4 +427,20 @@ echo outbound-worker-job-ok
 		t.Fatalf("worker runner or GitHub registration remained after completion: %+v", completedJob)
 	}
 	t.Log("the worker removed the runner container and the fixture registration was deleted")
+}
+
+func TestWorkerEnrollmentCodeStaysOffTheCommandLine(t *testing.T) {
+	code := workerSecret()
+	got, err := readEnrollmentCode("-", strings.NewReader(code+"\nignored"))
+	if err != nil || got != code {
+		t.Fatalf("stdin code = %q, %v", got, err)
+	}
+	if _, err := readEnrollmentCode(filepath.Join(t.TempDir(), "missing"), nil); err == nil {
+		t.Fatal("a missing code file was accepted")
+	}
+	err = workerCommand(t.Context(), []string{"enroll", "--name", testWorkerName, "--manager", "https://workers.example.test",
+		"--token-file", filepath.Join(t.TempDir(), "worker.token"), "--code", code, "--code-file", "-"})
+	if err == nil || !strings.Contains(err.Error(), "not both") || strings.Contains(err.Error(), code) {
+		t.Fatalf("both code forms were accepted: %v", err)
+	}
 }

@@ -1,12 +1,14 @@
 package app
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -18,12 +20,23 @@ func workerEnrollCommand(ctx context.Context, args []string) error {
 	name := flags.String("name", os.Getenv("RUNQUILL_WORKER_NAME"), "configured agent host name")
 	manager := flags.String("manager", os.Getenv("RUNQUILL_WORKER_URL"), "manager HTTPS origin")
 	tokenFile := flags.String("token-file", os.Getenv("RUNQUILL_WORKER_TOKEN_FILE"), "private file for the new worker token")
-	code := flags.String("code", "", "one-time enrollment code from the Runquill panel")
+	code := flags.String("code", "", "one-time enrollment code from the Runquill panel; prefer --code-file, which keeps it out of ps and shell history")
+	codeFile := flags.String("code-file", "", "read the enrollment code from FILE, or from standard input with -")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
+	if *codeFile != "" {
+		if *code != "" {
+			return errors.New("use --code or --code-file, not both")
+		}
+		value, err := readEnrollmentCode(*codeFile, os.Stdin)
+		if err != nil {
+			return fmt.Errorf("read enrollment code: %w", err)
+		}
+		*code = value
+	}
 	if flags.NArg() != 0 || !validHex32(*code) || *tokenFile == "" {
-		return errors.New("use runquill worker enroll --name NAME --manager ORIGIN --token-file FILE --code CODE")
+		return errors.New("use runquill worker enroll --name NAME --manager ORIGIN --token-file FILE --code-file FILE|-")
 	}
 	endpoint, err := workerEndpoint(*manager, *name)
 	if err != nil {
@@ -70,6 +83,24 @@ func workerEnrollCommand(ctx context.Context, args []string) error {
 	default:
 		return fmt.Errorf("worker enrollment returned HTTP %d", res.StatusCode)
 	}
+}
+
+// readEnrollmentCode reads the first line of name, or of stdin for "-", so a pasted code needs no Ctrl-D.
+func readEnrollmentCode(name string, stdin io.Reader) (string, error) {
+	r := stdin
+	if name != "-" {
+		f, err := os.Open(name)
+		if err != nil {
+			return "", err
+		}
+		defer f.Close()
+		r = f
+	}
+	line, err := bufio.NewReader(io.LimitReader(r, 256)).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	return strings.TrimSpace(line), nil
 }
 
 func prepareWorkerToken(filename string) error {
