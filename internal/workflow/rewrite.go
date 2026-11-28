@@ -32,6 +32,7 @@ const (
 	outcomeNoRunsOn      = "no-runs-on"
 	outcomeUnparseable   = "unparseable"
 	outcomeInvalidJobID  = "job-id"
+	outcomeSuffixClash   = "suffix-collision"
 	reasonExpression     = "runs-on is an expression"
 	reasonMapping        = "runs-on selects runners with group or labels"
 	reasonAnchor         = "the job uses YAML anchors, aliases or merge keys"
@@ -960,7 +961,7 @@ func rewriteWith(src []byte, pools map[string]string, resolveOS func([]string) s
 			continue
 		}
 		outcome := &res.Jobs[s.index]
-		outcome.Code, outcome.Changed, outcome.RunsOn = outcomeInvalidJobID, false, ""
+		outcome.Code, outcome.Changed, outcome.RunsOn = outcomeSuffixClash, false, ""
 		outcome.Reason = fmt.Sprintf("its Runquill label suffix %q could build the same label as job %s, so the jobs could take each other's runner", s.suffix, suffixes[clash].job)
 		jobEdits[s.index] = nil
 	}

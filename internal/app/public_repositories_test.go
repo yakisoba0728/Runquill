@@ -329,6 +329,30 @@ func TestSchedulerWaitsWhileForkRunsWantRunquillRunners(t *testing.T) {
 	}
 }
 
+// A push run can hold a concurrency group while its Runquill job is queued, with an approved fork run
+// of the same workflow pending behind it: the job still waits, but the reason names the deadlock.
+func TestSchedulerNamesForkConcurrencyDeadlock(t *testing.T) {
+	const deadlock = "this looks like a concurrency group deadlock, so cancel the fork run, or this job fails at its 24-hour deadline"
+	for _, test := range []struct {
+		name, own, fork string
+		deadlock        bool
+	}{
+		{"same workflow", `"workflow_id":5,"status":"in_progress"`, `"workflow_id":5`, true},
+		{"other workflow", `"workflow_id":5,"status":"in_progress"`, `"workflow_id":6`, false},
+		{"unknown workflow", `"status":"in_progress"`, `"workflow_id":0`, false},
+		{"own run finished", `"workflow_id":5,"status":"completed"`, `"workflow_id":5`, false},
+	} {
+		own := `{"id":17,` + test.own + `,"repository":{"id":2},"head_repository":{"id":2,"full_name":"owner/repo"}}`
+		fork := `{"id":31,` + test.fork + `,"status":"pending","head_repository":{"id":99,"full_name":"outsider/repo"}}`
+		f := &publicFixture{allow: true, repo: publicRepo, run: own, forkRuns: map[string]string{"pending": fork}}
+		got, runtime := publicLaunch(t, f)
+		if f.registered.Load() != 0 || len(runtime.started) != 0 || got.phase != queued ||
+			!strings.Contains(got.retryReason, "#31 from outsider/repo") || strings.Contains(got.retryReason, deadlock) != test.deadlock {
+			t.Errorf("%s: the job must wait, deadlock reason %v: %+v", test.name, test.deadlock, got)
+		}
+	}
+}
+
 func TestSchedulerKeepsOtherRepositoryChecksForPublicRepositories(t *testing.T) {
 	for _, test := range []struct {
 		allow, organization bool

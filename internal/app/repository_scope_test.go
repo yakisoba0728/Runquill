@@ -170,12 +170,13 @@ func TestSelectedRepositoryLifecycle(t *testing.T) {
 
 	allowed.Store(true)
 	broadened.Store(true)
-	// GitHub does not redeliver the webhook, so it records the job and the scheduler checks the scope again before launch.
-	send("queued", http.StatusAccepted)
+	// With polling on, a scope mismatch keeps the job out of the queue; the poller finds it once the scope matches.
+	api.polling = func() bool { return true }
+	send("queued", http.StatusServiceUnavailable)
 	if err := poll.sweep(ctx); err == nil || !strings.Contains(err.Error(), "Only select repositories") {
 		t.Fatalf("poll must reject broadened GitHub scope, got %v", err)
 	}
-	if got := jobs(""); len(got) != 1 || got[0].id != 41 || pollTokens.Load() != 1 || runnerTokens.Load() != 0 || registered.Load() != 0 {
+	if got := jobs(""); len(got) != 0 || pollTokens.Load() != 1 || runnerTokens.Load() != 0 || registered.Load() != 0 {
 		t.Fatalf("broadened installation fetched jobs or registered a runner: %+v", got)
 	}
 
@@ -240,6 +241,8 @@ func TestWebhookRecordsJobWhenAccessCheckFails(t *testing.T) {
 		first, access int
 		hook, repo    string
 		allowPublic   bool
+		// polling turns the poller on; rejected means the webhook answers 503 and records nothing.
+		polling, rejected bool
 		// kept reports whether the job is still in the queue after the tick; failure or retry is its reason.
 		kept           bool
 		failure, retry string
@@ -251,7 +254,11 @@ func TestWebhookRecordsJobWhenAccessCheckFails(t *testing.T) {
 		// A refused App JWT, for example after clock drift, or a refused lookup must not lose the job either.
 		{name: "refused JWT", first: http.StatusUnauthorized, access: http.StatusUnauthorized, repo: private, kept: true, retry: "HTTP 401"},
 		{name: "forbidden then outside installation", first: http.StatusForbidden, access: http.StatusNotFound, repo: private},
+		{name: "refused JWT with polling", first: http.StatusUnauthorized, access: http.StatusUnauthorized, repo: private, polling: true, kept: true, retry: "HTTP 401"},
+		{name: "forbidden with polling", first: http.StatusForbidden, access: http.StatusForbidden, repo: private, polling: true, kept: true, retry: "HTTP 403"},
+		// Without polling nothing else would find the job, so a scope mismatch records it; with polling the poller finds it later.
 		{name: "scope mismatch", first: mismatch, access: mismatch, repo: private, kept: true, retry: "Only select repositories"},
+		{name: "scope mismatch with polling", first: mismatch, repo: private, polling: true, rejected: true},
 		// Recording the job does not bypass the public repository checks the scheduler applies at launch.
 		{name: "public fork run", first: http.StatusUnauthorized, access: http.StatusOK, hook: public, repo: public, allowPublic: true, kept: true,
 			failure: "the workflow run comes from the fork outsider/approved; Runquill does not run workflow runs from forks of public repositories"},
@@ -294,6 +301,7 @@ func TestWebhookRecordsJobWhenAccessCheckFails(t *testing.T) {
 			}
 			t.Cleanup(q.close)
 			api := &github{client: mock.Client(), base: mock.URL, appID: "7", key: key, owner: "owner", repositoryScope: scopeSelected, allowPublic: test.allowPublic}
+			api.polling = func() bool { return test.polling }
 			secret := []byte("test-secret")
 			body := `{"action":"queued","installation":{"id":7},"repository":` + cmp.Or(test.hook, private) +
 				`,"workflow_job":{"id":41,"run_id":17,"labels":["runquill-17-1-ci"]}}`
@@ -304,6 +312,12 @@ func TestWebhookRecordsJobWhenAccessCheckFails(t *testing.T) {
 			req.Header.Set("X-GitHub-Event", "workflow_job")
 			res := httptest.NewRecorder()
 			webhook(q, api, secret, nil).ServeHTTP(res, req)
+			if test.rejected {
+				if got, err := q.jobs(t.Context(), ""); res.Code != http.StatusServiceUnavailable || err != nil || len(got) != 0 {
+					t.Fatalf("webhook status %d and queue %+v, %v; want 503 and no job", res.Code, got, err)
+				}
+				return
+			}
 			// GitHub does not redeliver a failed webhook, so a failed access check must not lose the job.
 			if res.Code != http.StatusAccepted {
 				t.Fatalf("webhook status: %d, want %d", res.Code, http.StatusAccepted)

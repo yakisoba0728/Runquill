@@ -53,6 +53,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	api.polling = func() bool { return ops.current.Load().interval > 0 }
 	assets, err := startAssetCleanup(ctx, q.DB, ops)
 	if err != nil {
 		return err

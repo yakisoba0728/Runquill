@@ -1148,7 +1148,7 @@ components:
           description: The generated runs-on expression for a changed job.
         code:
           type: string
-          enum: [changed, unmapped, expression, mapping, anchor, self-hosted, runquill, reusable-call, workflow-call, no-runs-on, unparseable, job-id]
+          enum: [changed, unmapped, expression, mapping, anchor, self-hosted, runquill, reusable-call, workflow-call, no-runs-on, unparseable, job-id, suffix-collision]
         reason:
           type: string
     MigrationFile:

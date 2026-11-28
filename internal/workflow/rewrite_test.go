@@ -193,7 +193,7 @@ func TestRewriteSuffixCollision(t *testing.T) {
 						t.Errorf("existing Runquill job: %+v", job)
 					}
 				case slices.Contains(test.refused, job.Job):
-					if job.Changed || job.Code != outcomeInvalidJobID || !strings.Contains(job.Reason, "could build the same label") {
+					if job.Changed || job.Code != outcomeSuffixClash || !strings.Contains(job.Reason, "could build the same label") {
 						t.Errorf("job %s must be left alone: %+v", job.Job, job)
 					}
 				case !job.Changed:

@@ -37,7 +37,7 @@ A job is left unchanged, with the reason in the preview, when:
 - the job calls a reusable workflow, or the file itself is a reusable workflow (`workflow_call`);
 - the job uses YAML anchors or a form the scanner does not read reliably;
 - its job ID cannot form a Runquill label, starts with `pool__` or `os__`, or differs from another job ID only in letter case;
-- its new label could equal the label of another job in the file, such as matrix job `test` and job `test-1`, or a job that already uses that suffix. When two new labels clash, both jobs are left alone.
+- its new label could equal the label of another job in the file, such as matrix job `test` and job `test-1`, or a job that already uses that suffix (code `suffix-collision`). When two new labels clash, both jobs are left alone.
 
 A whole file is left unchanged when it is too large, has several YAML documents, is indented with tabs, contains a stray carriage return, or is not valid UTF-8.
 
