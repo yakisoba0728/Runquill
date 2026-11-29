@@ -39,32 +39,58 @@ jobs:
   publish:
     needs: [verify, build]
     permissions:
+      attestations: write
       contents: read
+      id-token: write
       packages: write
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      digests: ${{ steps.tags.outputs.digests }}
     steps:
       - name: Publish multi-architecture tags
+        id: tags
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          tags=("$image:$GITHUB_REF_NAME" "$image-runner:$GITHUB_REF_NAME"
+            "$image-runner:$GITHUB_REF_NAME-ubuntu22.04" "$image-runner:$GITHUB_REF_NAME-ubuntu26.04"
+            "$image-runner:$GITHUB_REF_NAME-debian12" "$image-runner:$GITHUB_REF_NAME-debian13")
           pushes=()
-          for tag in "$image:$GITHUB_REF_NAME" "$image-runner:$GITHUB_REF_NAME" \
-            "$image-runner:$GITHUB_REF_NAME-ubuntu22.04" "$image-runner:$GITHUB_REF_NAME-ubuntu26.04" \
-            "$image-runner:$GITHUB_REF_NAME-debian12" "$image-runner:$GITHUB_REF_NAME-debian13"; do
+          for tag in "${tags[@]}"; do
             docker buildx imagetools create -t "$tag" "$tag-amd64" "$tag-arm64" &
             pushes+=("$!")
           done
           for push in "${pushes[@]}"; do
             wait "$push"
           done
+          # The digest of each multi-architecture index, as "TAG DIGEST" lines.
+          digests=
+          for tag in "${tags[@]}"; do
+            digest=$(docker buildx imagetools inspect "$tag" --format '{{json .Manifest}}' | jq -r .digest)
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            digests+="$tag $digest"$'\n'
+          done
+          printf '%s' "$digests" | awk '{sub(/^sha256:/, "", $2); sub(/:[^:\/]*$/, "", $1); print $2 "  " $1}' > image-subjects.txt
+          {
+            echo 'digests<<EOF'
+            printf '%s' "$digests"
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
+      - name: Attest the published images
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: image-subjects.txt
+          create-storage-record: false
 
   release:
     needs: publish
     permissions:
+      attestations: write
       contents: write
+      id-token: write
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -77,19 +103,35 @@ jobs:
           path: release-assets
           merge-multiple: true
       - name: Assemble release files and checksums
+        env:
+          DIGESTS: ${{ needs.publish.outputs.digests }}
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           chmod +x release-assets/runquill-linux-amd64 release-assets/runquill-linux-arm64
           test "$(release-assets/runquill-linux-amd64 --version)" = "$GITHUB_REF_NAME"
           cp compose.yaml compose.ssh.yaml compose.panel.yaml compose.worker.yaml compose.mirror.yaml install.sh LICENSE release-assets/
+          # IMAGES lists every published image as TAG@DIGEST for pinning.
+          awk 'NF == 2 {print $1 "@" $2}' <<< "$DIGESTS" > release-assets/IMAGES
+          test "$(wc -l < release-assets/IMAGES)" -eq 6
+          manager=$(awk -v ref="$image:$GITHUB_REF_NAME" '$1 == ref {print $2}' <<< "$DIGESTS")
+          [[ "$manager" =~ ^sha256:[0-9a-f]{64}$ ]]
+          # The manifest pins the manager image by digest. The runner image stays a tag because the
+          # manager derives the OS variant tags from it.
           sed -e "s#ghcr.io/yakisoba0728/runquill:#$image:#" \
               -e "s#ghcr.io/yakisoba0728/runquill-runner:#$image-runner:#" \
               -e "s#:\(v[0-9][0-9.]*\)\$#:$GITHUB_REF_NAME#" \
+              -e "s#^\( *image: $image:$GITHUB_REF_NAME\)\$#\1@$manager#" \
             deploy/k3s/runquill.yaml > release-assets/runquill-k3s.yaml
+          grep -Fq "image: $image:$GITHUB_REF_NAME@$manager" release-assets/runquill-k3s.yaml
           source_date=$(git show -s --format=%ct HEAD)
           tar --sort=name --mtime="@$source_date" --owner=0 --group=0 --numeric-owner \
             -czf release-assets/runquill-panel-demo.tar.gz LICENSE -C internal/webui panelv2
           (cd release-assets && sha256sum -- * > SHA256SUMS)
+      - name: Attest the release files
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release-assets/*
+          create-storage-record: false
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
