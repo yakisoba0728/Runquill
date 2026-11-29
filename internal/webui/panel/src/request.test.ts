@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { onUnauthorized } from "./api";
-import { useRequest } from "./request";
+import { useOlder, useRequest } from "./request";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -46,5 +46,48 @@ describe("useRequest", () => {
     const { result } = renderHook(() => useRequest(null));
     expect(result.current.loading).toBe(false);
     expect(network).not.toHaveBeenCalled();
+  });
+
+  it("keeps the last data while a new path loads when asked to", async () => {
+    let answer: (response: Response) => void = () => {};
+    server(() => [200, JSON.stringify({ disk: false })]);
+    const { result, rerender } = renderHook(({ path }) => useRequest<{ disk: boolean }>(path, { keep: true }),
+      { initialProps: { path: "./api/hosts/resources" } });
+    await waitFor(() => expect(result.current.data).toEqual({ disk: false }));
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))));
+    rerender({ path: "./api/hosts/resources?disk=1" });
+    expect(result.current.data).toEqual({ disk: false });
+    await act(async () => answer(new Response(JSON.stringify({ disk: true }))));
+    await waitFor(() => expect(result.current.data).toEqual({ disk: true }));
+  });
+});
+
+describe("useOlder", () => {
+  const page = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ id: from - i }));
+
+  it("loads the next page before the last id and stops at a short page", async () => {
+    server((path) => [200, JSON.stringify(path.endsWith("before=9") ? page(8, 2) : [])]);
+    const first = page(10, 2);
+    const { result } = renderHook(() => useOlder(first, 2, (before) => "./api/audit?before=" + before));
+    await waitFor(() => expect(result.current.more).toBe(true));
+    act(() => result.current.load());
+    await waitFor(() => expect(result.current.rows).toEqual(page(8, 2)));
+    expect(result.current.more).toBe(true);
+    act(() => result.current.load());
+    await waitFor(() => expect(result.current.more).toBe(false));
+    expect(vi.mocked(fetch).mock.calls.map(([path]) => path)).toEqual(["./api/audit?before=9", "./api/audit?before=7"]);
+  });
+
+  it("drops a load still running when the first page changes (another filter or a refresh)", async () => {
+    let answer: (response: Response) => void = () => {};
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))));
+    const { result, rerender } = renderHook(({ first }) => useOlder(first, 2, (before) => "./api/audit?before=" + before),
+      { initialProps: { first: page(10, 2) as { id: number }[] | undefined } });
+    act(() => result.current.load());
+    expect(result.current.loading).toBe(true);
+    rerender({ first: undefined }); // the filter changed: its first page is loading
+    rerender({ first: page(20, 2) });
+    await act(async () => answer(new Response(JSON.stringify(page(8, 2)))));
+    expect(result.current).toMatchObject({ rows: [], loading: false, more: true });
   });
 });

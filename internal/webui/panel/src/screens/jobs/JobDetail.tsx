@@ -11,7 +11,7 @@ import { ResourceMeters } from "../../components/ResourceMeters";
 import { StageBar } from "../../components/StageBar";
 import { confirm } from "../../dialogs";
 import { isGitHubJobURL, jobReason, jobStatus, pendingJob, poolName } from "../../fleet";
-import { timeOfDay, date } from "../../format";
+import { timeOfDay, date, useNow } from "../../format";
 import { serverText, t } from "../../i18n";
 import { useRequest } from "../../request";
 import { can } from "../../session";
@@ -54,11 +54,13 @@ export const actionText: Record<Action, { label: string; command: string; questi
 
 /**
  * Retry and cancel for operators (v1 jobActionButtons): only for a job waiting without a runner, retry only while it
- * has a retry delay. The pane footer, the palette and the waiting tab's row menu offer the same.
+ * has a retry delay still to run (the server refuses a retry once retry_at has passed). The pane footer, the palette
+ * and the waiting tab's row menu offer the same.
  */
-export function jobActions(live?: Job, history?: HistoryJob): Action[] {
+export function jobActions(live?: Job, history?: HistoryJob, now = Date.now()): Action[] {
   const waiting = live ? pendingJob(live) && !live.runner : history?.outcome === "waiting";
-  return !can("operator") || !waiting ? [] : (live ?? history)?.retry_at ? ["retry", "cancel"] : ["cancel"];
+  const retryAt = Date.parse((live ?? history)?.retry_at ?? "");
+  return !can("operator") || !waiting ? [] : retryAt > now ? ["retry", "cancel"] : ["cancel"];
 }
 
 /** Asks first (cancel as a danger); returnFocus takes focus after the dialog when its opener is gone. */
@@ -78,7 +80,7 @@ export async function applyJobAction(kind: Action, id: number) {
 function JobActions({ id, live, history, open, onDone }: {
   id: number; live?: Job; history?: HistoryJob; open: boolean; onDone: () => void;
 }) {
-  const kinds = jobActions(live, history);
+  const kinds = jobActions(live, history, useNow());
   const [busy, run] = useBusy<Action>();
   const buttons = useRef<Partial<Record<Action, HTMLButtonElement | null>>>({});
   const act = async (kind: Action) => {
