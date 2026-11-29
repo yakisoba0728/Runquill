@@ -2,7 +2,7 @@
 
 [Runquill README](../README.ko.md) · [English](backups.md)
 
-대기열 백업은 작업, 러너 리스, 호스트 정비 상태, 저장소 조회 기록, 운영 설정을 일관된 시점으로 복사한 SQLite 파일입니다. 등록된 아웃바운드 워커의 호스트 ID, 엔진 ID, 토큰 해시도 들어 있으며, 이 정보는 [암호화 백업](#암호화-백업)을 복구할 때만 되살아납니다. 워커 등록 코드와 관측 정보, 패널 사용자, 세션, 토큰, 감사 기록, [사용량 통계](panel.ko.md#사용량-통계)는 제외됩니다. 기본적인 `runquill backup`과 `runquill restore` 절차는 [대기열 백업과 복구](operations.ko.md#대기열-백업과-복구)에 있습니다. 이 가이드는 여기에 암호화, 예약 실행, 외부 저장소 복사를 더합니다.
+대기열 백업은 작업과 그 실행 재시도 상태, 러너 리스, 호스트 정비 상태, 저장소 조회 기록, 운영 설정을 일관된 시점으로 복사한 SQLite 파일입니다. 등록된 아웃바운드 워커의 호스트 ID, 엔진 ID, 토큰 해시도 들어 있으며, 이 정보는 [암호화 백업](#암호화-백업)을 복구할 때만 되살아납니다. 워커 등록 코드와 관측 정보, 패널 사용자, 세션, 토큰, 감사 기록, 러너 이미지와 캐시 정리 기록, [사용량 통계](panel.ko.md#사용량-통계)는 제외됩니다. 기본적인 `runquill backup`과 `runquill restore` 절차는 [대기열 백업과 복구](operations.ko.md#대기열-백업과-복구)에 있습니다. 이 가이드는 여기에 암호화, 예약 실행, 외부 저장소 복사를 더합니다.
 
 ## 암호화 백업
 
@@ -26,6 +26,8 @@
 
 파일 이름은 `runquill-queue-YYYYMMDDTHHMMSSZ.sqlite3`이고, 암호화한 파일에는 `.sealed`가 붙습니다. 각 파일은 게시하기 전에 매니저의 `RUNQUILL_OWNER`와 `RUNQUILL_APP_ID`로 확인하며, 이 이름 형식의 파일만 정리 대상입니다. 설정이 잘못되면 매니저가 시작 단계에서 멈춥니다. 실패한 실행은 로그에 남고 패널의 **백업** 화면에 표시되며, 다음 주기에 다시 시도합니다.
 
+매니저는 예약 백업을 실행할 때마다 `RUNQUILL_BACKUP_PASSPHRASE_FILE`을 다시 읽습니다. 그 파일의 암호를 교체하면(예: 제자리에서 갱신되는 Kubernetes Secret 볼륨) 다음 백업부터 새 암호로 암호화하며, **최신 백업 검증**과 복구도 새 암호를 씁니다. 교체 전에 암호화한 백업을 열 수 있도록 이전 암호도 보관하세요. 그 시점에 파일을 읽을 수 없거나 암호가 12자보다 짧으면 해당 실행은 실패하고 보관 중인 백업은 그대로 둡니다. `RUNQUILL_BACKUP_PASSPHRASE`에 넣은 값은 매니저를 다시 시작해야 바뀝니다.
+
 관리자는 **백업** 화면의 **최신 백업 검증**으로 보관 중인 가장 최근 로컬 사본을 확인할 수 있습니다. 매니저는 설정된 암호로 암호화 사본을 인증하고 SQLite 형식, 무결성, GitHub App 정보를 확인합니다. 해독한 평문은 `RUNQUILL_BACKUP_DIR` 안의 비공개 임시 디렉터리에 쓰므로, 이 디렉터리는 쓰기 가능해야 하고 평문 사본 하나를 담을 여유 공간이 있어야 합니다. 검증해도 원본 파일과 사용 중인 대기열은 바뀌지 않습니다. 패널에는 매니저 시작 이후 마지막 검증의 파일, 시각, 결과가 표시됩니다. 완료되거나 실패한 검증은 감사 기록에 `queue.backup.verify` 시도로 남습니다.
 
 ## S3 호환 스토리지에 업로드
@@ -41,7 +43,7 @@
 | `RUNQUILL_BACKUP_S3_ACCESS_KEY_ID` | 필수 | 액세스 키입니다. |
 | `RUNQUILL_BACKUP_S3_SECRET_ACCESS_KEY` | | 시크릿 키입니다. 이 변수나 파일 변수 중 하나를 설정합니다. |
 | `RUNQUILL_BACKUP_S3_SECRET_ACCESS_KEY_FILE` | | 파일에서 시크릿 키를 읽습니다. |
-| `RUNQUILL_BACKUP_S3_PATH_STYLE` | `false` | `bucket.endpoint/key` 대신 `endpoint/bucket/key`를 씁니다. 직접 운영하는 스토리지에서 흔히 필요합니다. |
+| `RUNQUILL_BACKUP_S3_PATH_STYLE` | `false`, HTTPS 엔드포인트에서 버킷 이름에 점이 있으면 `true` | `bucket.endpoint/key` 대신 `endpoint/bucket/key`를 씁니다. 직접 운영하는 스토리지에서 흔히 필요합니다. 점이 있는 버킷 이름이 호스트 이름에 들어가면 엔드포인트의 와일드카드 인증서와 맞지 않으므로, 이 값을 설정하지 않으면 HTTPS에서 그런 버킷에 경로 방식을 쓰고 로그에 남깁니다. 명시한 `false`는 그대로 따르되 경고를 남깁니다. |
 | `RUNQUILL_BACKUP_S3_KEEP` | `7` | 접두사 아래에 보관할 객체 수입니다. `0`부터 `1000`까지이며 `0`이면 삭제하지 않습니다. |
 | `RUNQUILL_BACKUP_S3_ALLOW_PLAINTEXT` | `false` | 암호화하지 않은 백업의 업로드를 허용합니다. |
 
@@ -103,4 +105,4 @@ docker compose -f compose.yaml -f compose.backups.yaml run --rm --no-deps -e RUN
 
 S3에서 복구할 때는 S3 변수와 암호만 있으면 됩니다. `RUNQUILL_BACKUP_INTERVAL`은 필요하지 않습니다.
 
-암호화하지 않은 파일은 인증되지 않으므로, 백업 디렉터리나 버킷에 쓸 수 있는 사람이면 누구나 바꿔 놓을 수 있습니다. `RUNQUILL_BACKUP_PASSPHRASE`, `RUNQUILL_BACKUP_PASSPHRASE_FILE`, `--passphrase-file` 중 하나로 암호가 설정되어 있으면 `runquill restore`는 이름과 상관없이 암호화하지 않은 파일을 거부합니다. 믿을 수 있는 파일일 때만 `--allow-plaintext`를 붙입니다. 암호화하지 않은 백업을 복구하면 암호 설정 여부와 상관없이 등록된 워커 인증 정보는 되살리지 않습니다. 활성화한 뒤 패널에서 등록한 워커마다 **호스트** 화면에서 새 등록 코드를 발급하고, 그 워커를 멈춘 뒤 기존 토큰 파일이 있는 디렉터리에서 등록 명령을 실행합니다. `RUNQUILL_WORKER_ENROLLMENT_URL`이 없으면 설정된 워커 중 인증 정보가 없는 워커가 있을 때 매니저가 시작하지 않으므로, 이 변수를 유지하거나 `RUNQUILL_WORKER_AUTH_FILE`에 워커를 지정하세요. 이 파일에 지정한 워커는 영향을 받지 않습니다.
+암호화하지 않은 파일은 인증되지 않으므로, 백업 디렉터리나 버킷에 쓸 수 있는 사람이면 누구나 바꿔 놓을 수 있습니다. `RUNQUILL_BACKUP_PASSPHRASE`, `RUNQUILL_BACKUP_PASSPHRASE_FILE`, `--passphrase-file` 중 하나로 암호가 설정되어 있으면 `runquill restore`는 이름과 상관없이 암호화하지 않은 파일을 거부합니다. 믿을 수 있는 파일일 때만 `--allow-plaintext`를 붙입니다. 이름이 `.sealed`로 끝나는데 암호화 헤더가 없는 파일은 손상되었거나 바꿔치기되었을 수 있으므로 `--allow-plaintext`를 붙여도 항상 거부합니다. 암호화하지 않은 백업으로 믿을 수 있는 파일이라면 먼저 이름에서 `.sealed`를 뺀 뒤 복구합니다. 암호화하지 않은 백업을 복구하면 암호 설정 여부와 상관없이 등록된 워커 인증 정보는 되살리지 않습니다. 활성화한 뒤 패널에서 등록한 워커마다 **호스트** 화면에서 새 등록 코드를 발급하고, 그 워커를 멈춘 뒤 기존 토큰 파일이 있는 디렉터리에서 등록 명령을 실행합니다. `RUNQUILL_WORKER_ENROLLMENT_URL`이 없으면 설정된 워커 중 인증 정보가 없는 워커가 있을 때 매니저가 시작하지 않으므로, 이 변수를 유지하거나 `RUNQUILL_WORKER_AUTH_FILE`에 워커를 지정하세요. 이 파일에 지정한 워커는 영향을 받지 않습니다.

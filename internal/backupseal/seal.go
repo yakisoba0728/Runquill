@@ -12,6 +12,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync/atomic"
+	"testing"
 )
 
 // Sealed backup format, version 1. Integers are big-endian.
@@ -60,6 +62,19 @@ var sealKey = func(passphrase []byte, salt []byte, iterations int) ([]byte, erro
 	return pbkdf2.Key(sha256.New, string(passphrase), salt, iterations, 32)
 }
 
+var fastKDF atomic.Bool
+
+// UseFastKDFForTests makes Encrypt write and use one PBKDF2 iteration, so tests
+// in other packages can seal and unseal quickly. Decrypt accepts that count
+// only while it is on; otherwise such a file fails with ErrHeader. It panics
+// outside a test binary, so a production build always uses the full derivation.
+func UseFastKDFForTests(fast bool) {
+	if !testing.Testing() {
+		panic("backupseal: UseFastKDFForTests called outside a test binary")
+	}
+	fastKDF.Store(fast)
+}
+
 func sealHeader(salt []byte, iterations, chunk int) []byte {
 	header := make([]byte, 0, len(Magic)+11+len(salt))
 	header = append(header, Magic...)
@@ -97,8 +112,12 @@ func Encrypt(dst io.Writer, src io.Reader, passphrase []byte) error {
 	}
 	salt := make([]byte, sealSaltSize)
 	rand.Read(salt)
-	header := sealHeader(salt, sealIterations, sealChunkSize)
-	aead, err := sealAEAD(passphrase, salt, sealIterations)
+	iterations := sealIterations
+	if fastKDF.Load() {
+		iterations = 1
+	}
+	header := sealHeader(salt, iterations, sealChunkSize)
+	aead, err := sealAEAD(passphrase, salt, iterations)
 	if err != nil {
 		return err
 	}
@@ -204,7 +223,11 @@ func readSealHeader(in io.Reader) (header, salt []byte, iterations, chunk int, e
 	}
 	iterations = int(binary.BigEndian.Uint32(rest[2:6]))
 	saltSize := int(rest[6])
-	if iterations < sealMinIterations || iterations > sealMaxIterations || saltSize < sealMinSalt || saltSize > sealMaxSalt {
+	minIterations := sealMinIterations
+	if fastKDF.Load() {
+		minIterations = 1
+	}
+	if iterations < minIterations || iterations > sealMaxIterations || saltSize < sealMinSalt || saltSize > sealMaxSalt {
 		return nil, nil, 0, 0, ErrHeader
 	}
 	tail := make([]byte, saltSize+4)
