@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/rsa"
@@ -260,5 +261,121 @@ func TestPollerStopsOnRateLimitAndRecordsFailedScan(t *testing.T) {
 	results, err := readRepositoryPolls(t.Context(), q.DB, 1)
 	if err != nil || len(results) != 1 || !strings.Contains(results[1].lastError, "HTTP 429") {
 		t.Fatalf("unexpected recorded poll results: %+v, %v", results, err)
+	}
+}
+
+func TestPollerRunFollowsIntervalAndRateLimits(t *testing.T) {
+	var sweeps, limited atomic.Int32
+	var rateLimit atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/installation/repositories" {
+			t.Errorf("unexpected GitHub API call: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		sweeps.Add(1)
+		if rateLimit.Load() {
+			limited.Add(1)
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		fmt.Fprint(w, `{"repositories":[]}`)
+	}))
+	t.Cleanup(server.Close)
+	p := &poller{github: &github{client: server.Client(), base: server.URL, owner: "owner"},
+		queue: testQueue(t), installationID: 1, cache: make(map[string]pollPage),
+		token: installationToken{Token: "fixture", ExpiresAt: time.Now().Add(time.Hour)},
+		panel: &panelState{},
+	}
+	p.panel.snapshot.Polling = true
+	pollFailed := func() (bool, bool) {
+		p.panel.mu.Lock()
+		defer p.panel.mu.Unlock()
+		return p.panel.snapshot.PollFailed, p.panel.snapshot.LastPoll != nil
+	}
+	ops := &operations{}
+	edit := func(interval time.Duration) {
+		previous := ops.current.Load()
+		ops.current.Store(&operationState{interval: interval, pollEdited: make(chan struct{})})
+		if previous != nil {
+			close(previous.pollEdited)
+		}
+	}
+	waitFor := func(what string, done func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); !done(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting for %s", what)
+			}
+		}
+	}
+	edit(0)
+	ctx, cancel := context.WithCancel(t.Context())
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		p.run(ctx, ops)
+	}()
+	defer func() {
+		cancel()
+		<-stopped
+	}()
+
+	time.Sleep(100 * time.Millisecond)
+	if n := sweeps.Load(); n != 0 {
+		t.Fatalf("polling is off, but the poller swept %d times", n)
+	}
+	// Turning polling on in the panel wakes the poller without a restart.
+	edit(20 * time.Millisecond)
+	waitFor("repeated sweeps", func() bool { return sweeps.Load() >= 3 })
+	waitFor("the panel to record a successful poll", func() bool {
+		failed, polled := pollFailed()
+		return !failed && polled
+	})
+
+	rateLimit.Store(true)
+	// The panel shows the failure once the loop has handled the rate-limited sweep.
+	waitFor("the panel to record the rate-limited poll", func() bool {
+		failed, _ := pollFailed()
+		return failed
+	})
+	// The interval would allow many sweeps here; the rate limit backs off for at least a minute,
+	// and editing the poll settings does not cut it short. A slow machine only makes fewer calls.
+	edit(10 * time.Millisecond)
+	time.Sleep(200 * time.Millisecond)
+	if n := limited.Load(); n != 1 {
+		t.Fatalf("the poller called GitHub %d times during a rate limit", n)
+	}
+	cancel()
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the poller did not stop while waiting out a rate limit")
+	}
+}
+
+func TestPollRateBlockBacksOff(t *testing.T) {
+	last := time.Unix(1_800_000_000, 0)
+	limited := &githubError{status: http.StatusTooManyRequests, retryAt: last.Add(5 * time.Second)}
+	var backoff time.Duration
+	for i, want := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 10 * time.Minute, 10 * time.Minute} {
+		var until time.Time
+		until, backoff = pollRateBlock(fmt.Errorf("scan: %w", limited), backoff, last)
+		if backoff != want || !until.Equal(last.Add(want)) {
+			t.Fatalf("rate limit %d: blocked until %v with backoff %v, want %v", i+1, until.Sub(last), backoff, want)
+		}
+	}
+	// GitHub's own reset time wins when it is later, including for a request held back locally.
+	late := &githubError{status: http.StatusTooManyRequests, retryAt: last.Add(30 * time.Minute), deferred: true}
+	if until, next := pollRateBlock(late, backoff, last); next != 10*time.Minute || !until.Equal(late.retryAt) {
+		t.Fatalf("late reset: blocked until %v with backoff %v", until.Sub(last), next)
+	}
+	// Any other result ends the backoff.
+	for _, err := range []error{nil, errors.New("network down"), &githubError{status: http.StatusBadGateway},
+		&githubError{status: http.StatusForbidden}} {
+		if until, next := pollRateBlock(err, backoff, last); !until.IsZero() || next != 0 {
+			t.Fatalf("%v: blocked until %v with backoff %v", err, until, next)
+		}
 	}
 }
