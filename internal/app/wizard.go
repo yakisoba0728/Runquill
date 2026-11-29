@@ -557,12 +557,7 @@ func runWizard(ctx context.Context, out io.Writer, dir string, client *http.Clie
 		host: detectWizardHost(), command: execWizardCommand,
 		skipTailscale: os.Getenv("RUNQUILL_SKIP_TAILSCALE") == "1", sshConnection: sshConnection,
 	}
-	defer func() {
-		cancel()
-		web.mu.Lock()
-		web.mu.Unlock()
-		web.setupWork.Wait()
-	}()
+	defer web.stop(cancel)
 	if checkCompose {
 		data, err := os.ReadFile(filepath.Join(dir, setupEnvFile))
 		if err != nil {
@@ -597,6 +592,33 @@ func runWizard(ctx context.Context, out io.Writer, dir string, client *http.Clie
 		shutdown, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		return server.Shutdown(shutdown)
+	}
+}
+
+// wizardStopTimeout bounds how long stop waits for setup work. Deployment commands are killed after
+// wizardCommandWaitDelay, and a Tailscale rollback takes at most 15 seconds.
+var wizardStopTimeout = 30 * time.Second
+
+// stop cancels the wizard's context and waits for its setup work, including a running deployment, for up to
+// wizardStopTimeout.
+func (web *setupWizard) stop(cancel context.CancelFunc) {
+	cancel()
+	// The empty critical section is a barrier, not a mistake. start and deploy check web.ctx and call
+	// setupWork.Go while holding web.mu, so once the mutex has been taken after cancel, no handler can add
+	// work and Wait cannot race a WaitGroup Add from zero.
+	web.mu.Lock()
+	web.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		web.setupWork.Wait()
+		close(done)
+	}()
+	timer := time.NewTimer(wizardStopTimeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+		fmt.Fprintln(web.log, "Stopped without waiting longer for setup work to finish.")
 	}
 }
 
@@ -924,19 +946,21 @@ func (web *setupWizard) configure(form url.Values) {
 
 func (web *setupWizard) deploy(w http.ResponseWriter, r *http.Request) {
 	web.mu.Lock()
-	if web.phase != "ready" {
+	if web.phase != "ready" || web.ctx.Err() != nil {
 		web.mu.Unlock()
 		http.Error(w, "Deployment is unavailable in this step.", http.StatusConflict)
 		return
 	}
 	web.phase, web.failed = "deploying", false
-	web.mu.Unlock()
 	web.launchDeployment()
+	web.mu.Unlock()
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
+// launchDeployment runs the deployment as setup work, so stop waits for it. Call it with web.mu held after
+// checking web.ctx, or before the wizard serves requests.
 func (web *setupWizard) launchDeployment() {
-	go func() {
+	web.setupWork.Go(func() {
 		ctx, cancel := context.WithTimeout(web.ctx, 8*time.Minute)
 		defer cancel()
 		if err := web.apply(ctx, web.checkCompose); err != nil {
@@ -945,5 +969,5 @@ func (web *setupWizard) launchDeployment() {
 		} else {
 			web.setResult("done", nil)
 		}
-	}()
+	})
 }

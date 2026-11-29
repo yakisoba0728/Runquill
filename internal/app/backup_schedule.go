@@ -161,6 +161,7 @@ type backupScheduleDeps struct {
 	now        func() time.Time
 	after      func(time.Duration) <-chan time.Time
 	firstDelay time.Duration
+	notify     *notifier // backup_failed and backup_recovered; nil sends none
 }
 
 func (d *backupScheduleDeps) defaults() {
@@ -235,6 +236,7 @@ func latestLocalBackupTime(dir string) (time.Time, bool) {
 // runScheduledBackup returns the error of the local backup, if any.
 func runScheduledBackup(ctx context.Context, deps backupScheduleDeps) (backupErr error) {
 	deps.defaults()
+	defer deps.notifyOutcome(ctx)
 	// The passphrase this run read joins the redaction list.
 	var passphrase []byte
 	defer func() {

@@ -129,6 +129,11 @@ func run(ctx context.Context) error {
 		s.metrics.notify = notify
 		s.metrics.elastic = elastic
 		s.metrics.backend = runners.kind
+		s.metrics.panel = panel
+		if backups != nil {
+			s.metrics.backups, s.metrics.backupDir = &scheduledBackups, backups.dir
+		}
+		q.outcomes = &s.metrics.outcomes
 	}
 	server := &http.Server{
 		Addr:              net.JoinHostPort(env("RUNQUILL_BIND", "127.0.0.1"), env("RUNQUILL_PORT", "8080")),
@@ -160,7 +165,12 @@ func run(ctx context.Context) error {
 	backupExit := make(chan struct{})
 	go func() {
 		defer close(backupExit)
-		runBackupSchedule(workerCtx, backupScheduleDeps{config: backups, database: env("RUNQUILL_DB", "runquill.sqlite3")})
+		runBackupSchedule(workerCtx, backupScheduleDeps{config: backups, database: env("RUNQUILL_DB", "runquill.sqlite3"), notify: notify})
+	}()
+	githubExit := make(chan struct{})
+	go func() {
+		defer close(githubExit)
+		watchGitHub(workerCtx, api, notify)
 	}()
 	pruneExit := make(chan struct{})
 	go func() {
@@ -221,6 +231,7 @@ func run(ctx context.Context) error {
 	<-workerExit
 	<-pollExit
 	<-backupExit
+	<-githubExit
 	<-pruneExit
 	return serveErr
 }

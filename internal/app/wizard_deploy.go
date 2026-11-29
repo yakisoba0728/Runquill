@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	core "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -253,8 +254,16 @@ func readK3sWizardNamespaces(path string) (map[string]*core.Namespace, error) {
 	}
 }
 
+// wizardCommandWaitDelay bounds how long a cancelled deployment command may take to exit after SIGINT, and how
+// long its output is read after it exits, before it is killed and its pipes are closed. Compose and buildx
+// start helpers that can keep the output pipe open after the command itself has gone.
+var wizardCommandWaitDelay = 10 * time.Second
+
 func (web *setupWizard) deployCommand(ctx context.Context, input io.Reader, binary string, args ...string) error {
 	cmd := exec.CommandContext(ctx, binary, args...)
+	// Interrupt first so Compose can stop cleanly, as on Ctrl+C in a terminal.
+	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	cmd.WaitDelay = wizardCommandWaitDelay
 	cmd.Dir, cmd.Stdin = web.dir, input
 	fmt.Fprintf(&web.progress, "$ %s %s\n", binary, strings.Join(args, " "))
 	output := web.log

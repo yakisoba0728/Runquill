@@ -52,7 +52,7 @@ scrape_configs:
 
 For K3s, add `RUNQUILL_METRICS_ADDR=127.0.0.1:9090` to the manager configuration and restart it. Use a collector in the same Pod or `kubectl -n runquill-system port-forward deployment/runquill 9090:9090` for local inspection. To scrape a non-loopback address, mount the token as a Kubernetes Secret and restrict network access to the collector. The bundled `runquill-manager` NetworkPolicy admits only ports 8080 and 8081, so add the metrics port to it with the collector as the allowed source.
 
-Metric values describe the fleet as a whole. Samples carry no repository, job or runner identifiers. Only the elastic gauges below carry a host label, and only the job stage histograms carry pool and backend labels.
+Metric values describe the fleet as a whole. Samples carry no repository, job or runner identifiers. Only the elastic gauges below carry a host label, and only the job stage histograms carry pool and backend labels. `runquill_build_info` carries the manager version, and `runquill_jobs_finished_total` a fixed set of [job outcomes](#freshness-and-job-outcomes).
 
 | Gauge | Meaning |
 | --- | --- |
@@ -67,6 +67,31 @@ Counters `runquill_runner_starts_total`, `runquill_runner_launch_errors_total`, 
 With [notifications](operations.md#send-notifications) configured, `runquill_notifications_sent_total`, `runquill_notifications_failed_total` and `runquill_notifications_dropped_total` count events delivered to the webhook, events not delivered after all attempts, and events discarded because the in-memory queue was full or the manager was stopping. These counters are absent without `RUNQUILL_NOTIFY_URL` and also reset on manager restart.
 
 The [elastic limits](elastic-limits.md) loop adds `runquill_elastic_changes_total{applied="true"|"false"}` for applied and observed-only decisions and `runquill_elastic_update_errors_total` for changes Docker rejected. With `RUNQUILL_ELASTIC` set to `observe` or `apply`, the gauges `runquill_elastic_surplus_cpus`, `runquill_elastic_lent_cpus`, `runquill_elastic_surplus_memory_bytes`, `runquill_elastic_extra_memory_bytes` and `runquill_elastic_held_slots` report each managed local host, labelled `host`, when its pool sets `cpus` or `memory_mib`. The counters reset on manager restart.
+
+## Freshness and job outcomes
+
+`runquill_build_info{version="v0.5.0"} 1` reports the version of the running manager, or `dev` for a source build. Use it to see which managers an upgrade has reached.
+
+| Gauge | Present when | Meaning |
+| --- | --- | --- |
+| `runquill_last_webhook_timestamp_seconds` | The [panel](panel.md) is enabled, the App uses webhooks and a webhook has arrived | Unix time the manager last recorded a workflow job from a webhook delivery. |
+| `runquill_last_poll_timestamp_seconds` | The panel is enabled, polling is on and a poll has succeeded | Unix time of the last successful GitHub poll. |
+| `runquill_backup_last_success_timestamp_seconds` | [Scheduled backups](backups.md) are configured and a backup exists | Unix time of the newest successful scheduled backup in `RUNQUILL_BACKUP_DIR`. S3 uploads are not included. |
+
+Each gauge is left out until its time is known, so a `time() - …` alert never compares against 0. The webhook and poll gauges appear after the first delivery or successful poll since the manager started. The manager records these times for the panel, so they are absent without `RUNQUILL_PANEL_ADDR`. After a restart, the backup gauge reads the time in the newest backup file's name until the next scheduled backup succeeds, ignoring a name dated in the future. It is absent until the first backup exists.
+
+`runquill_jobs_finished_total{outcome, conclusion}` counts each job once, when it is completed and its runner has been cleaned up, at the same moment the [usage statistics](panel.md#usage-statistics) count it. `outcome` is `failed` when Runquill gave up on the job or it was cancelled in the panel, and `finished` otherwise, as in the job history. `conclusion` is GitHub's result: `success`, `failure`, `cancelled`, `timed_out`, `skipped`, `neutral`, `action_required`, `stale` or `startup_failure`, `none` when GitHub reported none, such as for a job Runquill gave up on, and `other` for any other value. All 22 series are present at 0 from start-up, so `rate()` and `increase()` also count the first jobs after a restart. The counter resets on manager restart.
+
+For example, these expressions alert on a daily backup that is a day late, a poller that has not succeeded for 10 minutes, and more than 20% of the last hour's jobs failing on GitHub:
+
+```promql
+time() - runquill_backup_last_success_timestamp_seconds > 2 * 86400
+time() - runquill_last_poll_timestamp_seconds > 600
+sum(rate(runquill_jobs_finished_total{conclusion=~"failure|timed_out|startup_failure"}[1h]))
+  / sum(rate(runquill_jobs_finished_total[1h])) > 0.2
+```
+
+The timestamp rules stay silent while their gauge is absent. To also catch a manager whose first backup or first poll since start never succeeds, add `absent(runquill_backup_last_success_timestamp_seconds)` or `absent(runquill_last_poll_timestamp_seconds)` with a `for:` duration longer than the backup interval or a few poll intervals. Add these only for managers that schedule backups or poll.
 
 ## Job stage histograms
 

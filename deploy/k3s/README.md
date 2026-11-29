@@ -1,5 +1,7 @@
 # Runquill on K3s
 
+English · [한국어](README.ko.md)
+
 Run one manager Deployment and let Kubernetes schedule a fresh Pod for each GitHub Actions job. SQLite lives on a persistent volume. The manager uses the same GitHub App, webhooks, polling, and `runs-on` labels as a Docker deployment. Kubernetes mode presents a single runner pool called `kubernetes` in status and in the panel.
 
 ## Install
