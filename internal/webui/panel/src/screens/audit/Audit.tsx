@@ -26,7 +26,7 @@ const pageSize = 50;
 export const auditActions: [string, string][] = [
   ["", "All actions"], ["session.", "Sign-ins"], ["user.", "Team changes"], ["token.", "API tokens"], ["host.", "Host maintenance"],
   ["job.", "Job actions"], ["settings.update", "Settings changes"], ["queue.", "Queue backups"], ["migrate.", "Migrations"],
-  ["runner.logs", "Runner log views"], ["worker.enrollment.", "Worker enrollments"],
+  ["runner.logs", "Runner log views"], ["worker.enrollment.", "Worker enrollments"], ["worker.credentials.", "Worker revocations"],
 ];
 
 export default function Audit({ route }: { route: Route }) {

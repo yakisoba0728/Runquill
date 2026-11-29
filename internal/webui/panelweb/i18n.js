@@ -94,6 +94,8 @@ const words = {
   "Restore the credentials for this worker before resolving its reserved runners.": "예약된 러너를 정리하려면 먼저 워커의 자격 증명을 복원하세요.",
   "Could not create a worker enrollment code.": "워커 등록 코드를 만들지 못했습니다.",
   "worker.enrollment.create": "워커 등록 코드 발급",
+  "worker.enrollment.rotate": "워커 토큰 교체 코드 발급",
+  "worker.credentials.revoke": "워커 자격 증명 폐기",
   "Runner inventory": "러너 목록",
   "Actions": "관리",
   "Pool": "풀",

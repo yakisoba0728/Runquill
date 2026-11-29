@@ -144,6 +144,45 @@ test("host rows: pause from the menu keeps focus on its trigger; admins enroll a
   await expect(edge).toBeFocused();
 });
 
+test("host rows: admins rotate an enrolled worker's token and revoke it after a confirmation", async ({ page }) => {
+  const snapshot = sample("first").snapshot;
+  const worker = () => live.snapshot.fleet!.hosts!.find((host) => host.name === "agent://edge-1")!;
+  const live = await startLive(page, "admin", snapshot);
+  worker().worker_credential = "enrolled";
+  await page.route("**/api/hosts/edge-1/credentials/rotate", (route) => route.fulfill({
+    status: 201,
+    json: { command: "runquill worker enroll --code abc && mv -f new old", start_command: "runquill worker start", expires_at: new Date(Date.now() + 600_000).toISOString() },
+  }));
+  await page.route("**/api/hosts/edge-1/credentials", (route) => {
+    delete worker().worker_credential;
+    worker().enrollment_available = true;
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto("./#/hosts");
+  const edge = page.getByRole("button", { name: "Actions on agent://edge-1" });
+  await edge.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText(["Pause assignments", "Rotate worker token", "Revoke worker credentials"]);
+  await page.getByRole("menuitem", { name: "Rotate worker token" }).click();
+  const rotate = page.getByRole("dialog", { name: "Rotate worker token" });
+  await expect(rotate.getByRole("textbox", { name: "Enrollment command" })).toHaveValue("runquill worker enroll --code abc && mv -f new old");
+  await expect(rotate).toContainText("The current token keeps working until it finishes.");
+  await rotate.getByRole("button", { name: "Hide commands" }).click();
+  await expect(rotate).toHaveCount(0);
+  await expect(edge).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  await page.getByRole("menuitem", { name: "Revoke worker credentials" }).click();
+  const confirm = page.getByRole("alertdialog");
+  await expect(confirm).toContainText("Revoke the credentials of agent://edge-1?");
+  await confirm.getByRole("button", { name: "Revoke" }).click();
+  await expect(toast(page, "Worker credentials revoked.")).toBeVisible();
+  await edge.click();
+  await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText(["Pause assignments", "Enroll worker"]);
+  expect(live.requests.filter((request) => request.method() !== "GET").map((request) => request.method() + " " + new URL(request.url()).pathname))
+    .toEqual(["POST /api/hosts/edge-1/credentials/rotate", "DELETE /api/hosts/edge-1/credentials"]);
+});
+
 test("phone width: the log tools fold into one menu inside the sheet", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await startLive(page);

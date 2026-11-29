@@ -41,6 +41,8 @@ type dockerHostSnapshot struct {
 	WorkerEngineID      string
 	UnregisteredWorker  bool
 	EnrollmentAvailable bool
+	// WorkerCredential is "enrolled" for a panel-enrolled outbound worker and "file" for RUNQUILL_WORKER_AUTH_FILE.
+	WorkerCredential string
 	// The image fields are set while Runquill pulls images; ImageWait says why the host cannot start runners yet.
 	Image, ImageStatus, ImageWait string
 	// Warm counts idle warm runners, which are left out of Containers so their slots stay free for jobs.

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -136,16 +137,23 @@ func (f *workerFleet) workerAuthority(ctx context.Context, name string) (*worker
 	return &authority, nil
 }
 
-func (a *panelAccess) createWorkerEnrollment(w http.ResponseWriter, r *http.Request, user panelIdentity, ops *operations) {
+var (
+	errWorkerFileCredential = errors.New("This worker uses a credential from RUNQUILL_WORKER_AUTH_FILE. Change it in that file.")
+	errWorkerNotEnrolled    = errors.New("This worker has no enrolled credentials.")
+	errWorkerRevokeInUse    = errors.New("Pause assignments and let the worker finish its jobs before revoking its credentials.")
+)
+
+// enrollmentWorker returns the outbound worker named in the request, or answers the request and returns nil.
+func enrollmentWorker(w http.ResponseWriter, r *http.Request, ops *operations) (*workerFleet, *remoteWorker, docker) {
 	state := ops.current.Load()
 	if state == nil {
 		http.Error(w, "Worker enrollment is unavailable.", http.StatusConflict)
-		return
+		return nil, nil, docker{}
 	}
 	fleet, ok := state.runners.runtime.(*dockerFleet)
 	if !ok || fleet.workers == nil || fleet.workers.enrollmentURL == "" {
 		http.Error(w, "Worker enrollment is unavailable.", http.StatusConflict)
-		return
+		return nil, nil, docker{}
 	}
 	f := fleet.workers
 	name := r.PathValue("name")
@@ -153,31 +161,75 @@ func (a *panelAccess) createWorkerEnrollment(w http.ResponseWriter, r *http.Requ
 	host, err := fleet.host(workerHostPrefix + name)
 	if worker == nil || err != nil {
 		http.Error(w, "Choose a configured outbound worker.", http.StatusBadRequest)
+		return nil, nil, docker{}
+	}
+	return f, worker, host
+}
+
+// registerWorkerCredentialRoutes adds the administrator routes that rotate and revoke panel-enrolled worker tokens.
+func registerWorkerCredentialRoutes(mux *http.ServeMux, a *panelAccess, ops *operations) {
+	mux.HandleFunc("POST /api/hosts/{name}/credentials/rotate", a.require("admin", func(w http.ResponseWriter, r *http.Request, user panelIdentity) {
+		a.rotateWorkerCredentials(w, r, user, ops)
+	}))
+	mux.HandleFunc("DELETE /api/hosts/{name}/credentials", a.require("admin", func(w http.ResponseWriter, r *http.Request, user panelIdentity) {
+		a.revokeWorkerCredentials(w, r, user, ops)
+	}))
+}
+
+func (a *panelAccess) createWorkerEnrollment(w http.ResponseWriter, r *http.Request, user panelIdentity, ops *operations) {
+	a.issueWorkerEnrollment(w, r, user, ops, false)
+}
+
+// rotateWorkerCredentials issues an enrollment code for a worker that already enrolled. The worker keeps its current
+// token until it enrolls again with this code from the same Docker engine; that enrollment replaces the token.
+func (a *panelAccess) rotateWorkerCredentials(w http.ResponseWriter, r *http.Request, user panelIdentity, ops *operations) {
+	a.issueWorkerEnrollment(w, r, user, ops, true)
+}
+
+func (a *panelAccess) issueWorkerEnrollment(w http.ResponseWriter, r *http.Request, user panelIdentity, ops *operations, rotate bool) {
+	f, worker, host := enrollmentWorker(w, r, ops)
+	if f == nil {
 		return
 	}
+	name := host.agentName()
 	f.enrollmentMu.Lock()
 	defer f.enrollmentMu.Unlock()
-	if worker.authority.Load() != nil {
+	authority := worker.authority.Load()
+	action := "worker.enrollment.create"
+	switch {
+	case rotate && worker.fileCredential:
+		http.Error(w, errWorkerFileCredential.Error(), http.StatusConflict)
+		return
+	case rotate && authority == nil:
+		http.Error(w, errWorkerNotEnrolled.Error(), http.StatusConflict)
+		return
+	case rotate:
+		action = "worker.enrollment.rotate"
+	case authority != nil:
 		http.Error(w, "This worker already has credentials.", http.StatusConflict)
 		return
 	}
 	code := workerSecret()
 	expiresAt := time.Now().UTC().Add(workerEnrollmentTTL).Truncate(time.Second)
 	ctx := r.Context()
-	err = a.change(ctx, user, "worker.enrollment.create", host.label(), func(tx *sql.Tx) error {
-		var active bool
-		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM jobs WHERE runner_host = ? AND runner_name IS NOT NULL)
+	err := a.change(ctx, user, action, host.label(), func(tx *sql.Tx) error {
+		// A rotation must come from the enrolled engine, so the runners it holds stay visible. A first enrollment can
+		// bind any engine, so it waits until no runner is reserved on this host.
+		if !rotate {
+			var active bool
+			err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM jobs WHERE runner_host = ? AND runner_name IS NOT NULL)
             OR EXISTS(SELECT 1 FROM docker_hosts WHERE host = ? AND untracked_slots > 0)`, host.label(), host.label()).Scan(&active)
-		if err != nil {
-			return err
-		}
-		if active {
-			return errWorkerInUse
+			if err != nil {
+				return err
+			}
+			if active {
+				return errWorkerInUse
+			}
 		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM worker_enrollment_codes WHERE expires_at <= ?", time.Now().Unix()); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO worker_enrollment_codes(host, code_digest, expires_at) VALUES (?, ?, ?)
+		_, err := tx.ExecContext(ctx, `INSERT INTO worker_enrollment_codes(host, code_digest, expires_at) VALUES (?, ?, ?)
             ON CONFLICT(host) DO UPDATE SET code_digest = excluded.code_digest, expires_at = excluded.expires_at`,
 			name, workerDigest(code), expiresAt.Unix())
 		return err
@@ -190,14 +242,112 @@ func (a *panelAccess) createWorkerEnrollment(w http.ResponseWriter, r *http.Requ
 	case err != nil:
 		http.Error(w, "Could not create a worker enrollment code.", http.StatusServiceUnavailable)
 	default:
-		args := " --name " + quoteWorkerArg(name) + " --manager " + quoteWorkerArg(f.enrollmentURL) +
-			" --token-file " + quoteWorkerArg("runquill-"+name+".token")
-		start := "RUNQUILL_RUNNER_IMAGE=" + quoteWorkerArg(host.image) + " runquill worker" + args
-		panelJSON(w, http.StatusCreated, workerEnrollmentCommand{
-			Command:      "runquill worker enroll" + args + " --code " + quoteWorkerArg(code) + " && " + start,
+		panelJSON(w, http.StatusCreated, workerEnrollmentCommands(f.enrollmentURL, host, code, expiresAt, rotate))
+	}
+}
+
+func workerEnrollmentCommands(manager string, host docker, code string, expiresAt time.Time, rotate bool) workerEnrollmentCommand {
+	name := host.agentName()
+	tokenFile := "runquill-" + name + ".token"
+	args := func(tokenFile string) string {
+		return " --name " + quoteWorkerArg(name) + " --manager " + quoteWorkerArg(manager) + " --token-file " + quoteWorkerArg(tokenFile)
+	}
+	start := "RUNQUILL_RUNNER_IMAGE=" + quoteWorkerArg(host.image) + " runquill worker" + args(tokenFile)
+	if !rotate {
+		return workerEnrollmentCommand{
+			Command:      "runquill worker enroll" + args(tokenFile) + " --code " + quoteWorkerArg(code) + " && " + start,
 			StartCommand: start,
 			ExpiresAt:    expiresAt,
-		})
+		}
+	}
+	// The running worker keeps its token file locked and its token in memory. Enroll a new token beside it and move
+	// it into place; the restart command then starts the worker with the new token.
+	next := tokenFile + ".new"
+	return workerEnrollmentCommand{
+		Command: "runquill worker enroll" + args(next) + " --code " + quoteWorkerArg(code) +
+			" && mv -f " + quoteWorkerArg(next) + " " + quoteWorkerArg(tokenFile),
+		StartCommand: start,
+		ExpiresAt:    expiresAt,
+	}
+}
+
+// revokeWorkerCredentials deletes a panel-enrolled worker's credential binding. Its token stops working at once and
+// the slot waits for a new enrollment. Like removing a worker, it is refused while the worker holds runners, so no
+// lease is left on an engine the manager can no longer reach.
+func (a *panelAccess) revokeWorkerCredentials(w http.ResponseWriter, r *http.Request, user panelIdentity, ops *operations) {
+	if state := ops.current.Load(); state != nil {
+		// Without an enrollment URL the manager refuses to start with a worker that has no credentials.
+		if fleet, ok := state.runners.runtime.(*dockerFleet); ok && fleet.workers != nil && fleet.workers.enrollmentURL == "" {
+			http.Error(w, "Set RUNQUILL_WORKER_ENROLLMENT_URL to revoke enrolled worker credentials.", http.StatusConflict)
+			return
+		}
+	}
+	f, worker, host := enrollmentWorker(w, r, ops)
+	if f == nil {
+		return
+	}
+	f.enrollmentMu.Lock()
+	defer f.enrollmentMu.Unlock()
+	switch {
+	case worker.fileCredential:
+		http.Error(w, errWorkerFileCredential.Error(), http.StatusConflict)
+		return
+	case worker.authority.Load() == nil:
+		http.Error(w, errWorkerNotEnrolled.Error(), http.StatusConflict)
+		return
+	}
+	// The scheduler holds the worker list for a whole tick, so no runner can be placed here while the token goes.
+	if !ops.topology.TryLock() {
+		http.Error(w, "The scheduler is using the current worker list. Try again shortly.", http.StatusConflict)
+		return
+	}
+	defer ops.topology.Unlock()
+	worker.mu.Lock()
+	busy := worker.pending != nil || (time.Since(worker.seen) < workerPresence && len(worker.snapshot.Containers) > 0)
+	worker.mu.Unlock()
+	if busy {
+		http.Error(w, errWorkerRevokeInUse.Error(), http.StatusConflict)
+		return
+	}
+	name := host.agentName()
+	ctx := r.Context()
+	err := a.change(ctx, user, "worker.credentials.revoke", host.label(), func(tx *sql.Tx) error {
+		var active bool
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM jobs WHERE runner_host = ? AND runner_name IS NOT NULL)
+            OR EXISTS(SELECT 1 FROM docker_hosts WHERE host = ? AND untracked_slots > 0)`, host.label(), host.label()).Scan(&active)
+		if err != nil {
+			return err
+		}
+		if active {
+			return errWorkerRevokeInUse
+		}
+		deleted, err := tx.ExecContext(ctx, "DELETE FROM worker_authorities WHERE host = ?", name)
+		if err != nil {
+			return err
+		}
+		if count, err := deleted.RowsAffected(); err != nil || count != 1 {
+			return cmp.Or(err, errWorkerNotEnrolled)
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM worker_enrollment_codes WHERE host = ?", name); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "DELETE FROM worker_observations WHERE host = ?", name)
+		return err
+	})
+	switch {
+	case errors.Is(err, errPanelUnauthorized):
+		http.Error(w, "You do not have access to this operation.", http.StatusForbidden)
+	case errors.Is(err, errWorkerRevokeInUse), errors.Is(err, errWorkerNotEnrolled):
+		http.Error(w, err.Error(), http.StatusConflict)
+	case err != nil:
+		http.Error(w, "Could not revoke the worker credentials.", http.StatusServiceUnavailable)
+	default:
+		worker.mu.Lock()
+		worker.authority.Store(nil)
+		worker.session, worker.seen, worker.snapshot = "", time.Time{}, workerObservation{}
+		worker.mu.Unlock()
+		worker.wakePoll()
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 
@@ -232,7 +382,9 @@ func (f *workerFleet) enroll(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
-	if !valid || worker.authority.Load() != nil {
+	// A code issued for an enrolled worker rotates its token; a file credential is never replaced from here.
+	current := worker.authority.Load()
+	if !valid || worker.fileCredential {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
@@ -242,8 +394,14 @@ func (f *workerFleet) enroll(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+	// A rotation keeps the engine, so the manager can still reconcile the runners this worker holds.
+	if current != nil && request.Engine != current.Engine {
+		w.WriteHeader(http.StatusPreconditionFailed)
+		return
+	}
 	for _, other := range f.hosts {
-		if authority := other.authority.Load(); authority != nil && (authority.Engine == request.Engine || authority.Digest == request.Digest) {
+		authority := other.authority.Load()
+		if authority != nil && (authority.Digest == request.Digest || other != worker && authority.Engine == request.Engine) {
 			w.WriteHeader(http.StatusConflict)
 			return
 		}
@@ -257,7 +415,8 @@ func (f *workerFleet) enroll(w http.ResponseWriter, r *http.Request) {
 	probe, cancel := context.WithTimeout(ctx, dockerHostProbeTimeout)
 	defer cancel()
 	for _, host := range hosts {
-		if host.agentName() != "" {
+		// The first enrollment already checked the engine of a rotating worker.
+		if host.agentName() != "" || current != nil {
 			continue
 		}
 		engine, err := host.engineID(probe)
@@ -286,8 +445,14 @@ func (f *workerFleet) enroll(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	added, err := tx.ExecContext(ctx, "INSERT INTO worker_authorities(host, engine, token_digest) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
-		name, request.Engine, request.Digest)
+	var added sql.Result
+	if current == nil {
+		added, err = tx.ExecContext(ctx, "INSERT INTO worker_authorities(host, engine, token_digest) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+			name, request.Engine, request.Digest)
+	} else {
+		added, err = tx.ExecContext(ctx, "UPDATE OR IGNORE worker_authorities SET token_digest = ? WHERE host = ? AND engine = ? AND token_digest = ?",
+			request.Digest, name, current.Engine, current.Digest)
+	}
 	if err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
@@ -300,6 +465,13 @@ func (f *workerFleet) enroll(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
+	worker.mu.Lock()
 	worker.authority.Store(&request)
+	if current != nil {
+		// The old token no longer polls, so the restarted worker need not wait for its session to expire.
+		worker.session = ""
+	}
+	worker.mu.Unlock()
+	worker.wakePoll()
 	w.WriteHeader(http.StatusNoContent)
 }

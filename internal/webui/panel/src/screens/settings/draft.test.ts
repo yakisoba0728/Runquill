@@ -14,7 +14,7 @@ const settings = (): Settings => ({
     worker_pools: {
       build: { hosts: ["local"], repositories: null, cpus: 2, memory_mib: 4096, image: "", cache: true, cache_writes: "default_branch",
         max_per_repository: 3, warm: 2, warm_max_idle_minutes: 30, images: ["ubuntu22.04"] },
-      lint: { hosts: [], repositories: ["o/r"], cpus: 1, memory_mib: 512, image: "img", privileged: false },
+      lint: { hosts: [], repositories: ["o/r"], cpus: 1, memory_mib: 512, pids_limit: -1, image: "img", privileged: false },
     },
   },
 });
@@ -41,7 +41,7 @@ describe("settings draft", () => {
     expect(JSON.parse(JSON.stringify(body.worker_pools))).toEqual({
       build: { hosts: ["local"], repositories: null, cpus: 2, memory_mib: 4096, image: "", cache: true, cache_writes: "default_branch",
         max_per_repository: 3, warm: 2, warm_max_idle_minutes: 30, images: ["ubuntu22.04"] }, // privileged stays absent
-      lint: { hosts: [], repositories: ["o/r"], cpus: 1, memory_mib: 512, image: "img", privileged: false, cache: false },
+      lint: { hosts: [], repositories: ["o/r"], cpus: 1, memory_mib: 512, pids_limit: -1, image: "img", privileged: false, cache: false },
     });
   });
 
@@ -82,5 +82,25 @@ describe("settings draft", () => {
     expect(() => settingsBody(draft)).toThrow("Pool lint: Ubuntu is not a runner OS name.");
     draft.pools[1].images = Array.from({ length: 65 }, (_, i) => "os" + i).join(",");
     expect(() => settingsBody(draft)).toThrow("Pool lint may allow at most 64 runner OS names.");
+  });
+
+  it("edits the process limit and keeps an untouched one as saved", () => {
+    const loaded = settings();
+    loaded.policy.worker_pools!.build.pids_limit = 0;
+    const draft = draftOf(loaded);
+    expect(draft.pools.map((pool) => pool.pids)).toEqual(["", "-1"]);
+    let pools = JSON.parse(JSON.stringify(settingsBody(draft).worker_pools));
+    expect([pools.build.pids_limit, pools.lint.pids_limit]).toEqual([0, -1]);
+    Object.assign(draft.pools[0], { pids: " 4096 " });
+    Object.assign(draft.pools[1], { pids: "" });
+    pools = JSON.parse(JSON.stringify(settingsBody(draft).worker_pools));
+    expect(pools.build.pids_limit).toBe(4096);
+    expect(pools.lint).not.toHaveProperty("pids_limit");
+    for (const pids of ["-2", "1.5", "4194305"]) {
+      draft.pools[0].pids = pids;
+      expect(() => settingsBody(draft)).toThrow("Pool build: the process limit must be -1, 0 or a whole number up to 4194304.");
+    }
+    draft.pools[0].pids = "4194304";
+    expect(settingsBody(draft).worker_pools.build.pids_limit).toBe(4194304);
   });
 });

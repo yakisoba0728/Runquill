@@ -2,17 +2,19 @@
 // elastic limits, with a host detail pane. Ported from panelweb/views/hosts.js. Resources and elastic limits poll only
 // while their tab is shown.
 // Operators pause and resume assignments (pane footer, row menu and palette, no confirmation as in v1); admins enroll
-// an outbound agent:// worker (pane footer and row menu).
+// an outbound agent:// worker, and rotate or revoke (after a confirmation) the token of one enrolled from the panel
+// (pane footer and row menu).
 import {
   Badge, Button, DataTable, Dialog, EmptyState, Menu, Skeleton, SplitView, Tabs, toast, useSplitViewNavigation, type Column,
 } from "@yakihyuk0728/stratum-ui";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { post, useBusy } from "../../actions";
+import { post, send, useBusy } from "../../actions";
 import type { ApiError } from "../../api";
 import { useScreenCommands, type ScreenCommand } from "../../commands";
 import { Ago, Clip, KeyValue, Meter, Notice, Page, StatusBadge } from "../../components";
 import { CopyField } from "../../components/CopyField";
 import { RowMenu, rowMenuTabs } from "../../components/RowMenu";
+import { confirm } from "../../dialogs";
 import { availableSlots, poolName, pools, runnerRows, workerState, type PoolRow } from "../../fleet";
 import { bytes, cpus, date, duration, mib, number, timeOfDay } from "../../format";
 import { fill, serverText, t } from "../../i18n";
@@ -260,31 +262,51 @@ interface Enrollment {
 }
 
 const canEnroll = (host: Host) => can("admin") && !!host.enrollment_available && host.name.startsWith("agent://");
+/** A token enrolled from the panel; one from RUNQUILL_WORKER_AUTH_FILE is changed in that file. */
+const canManageToken = (host: Host) => can("admin") && host.worker_credential === "enrolled" && host.name.startsWith("agent://");
+const workerPath = (host: Host) => "./api/hosts/" + enc(host.name.slice("agent://".length));
 
 /**
  * Admins: a one-time enrollment command for an outbound agent:// worker (v1 workerEnrollment), from the pane or a row
- * menu. One dialog for the screen; the commands are shown once and dropped when it closes.
+ * menu, or one that rotates the token of an enrolled worker. One dialog for the screen; the commands are shown once and
+ * dropped when it closes. Revoking asks first, then the snapshot is read again.
  */
 function useEnrollment() {
   const [busy, run] = useBusy<string>();
-  const [shown, setShown] = useState<{ host: string; result: Enrollment } | null>(null);
+  const [shown, setShown] = useState<{ host: string; rotate: boolean; result: Enrollment } | null>(null);
   const [copied, setCopied] = useState("");
-  const issue = (host: Host) => run(host.name, async () => {
-    const answer = await post<Enrollment>("./api/hosts/" + enc(host.name.slice("agent://".length)) + "/enrollment");
+  const show = (host: Host, rotate: boolean) => run(host.name, async () => {
+    const answer = await post<Enrollment>(workerPath(host) + (rotate ? "/credentials/rotate" : "/enrollment"));
     if (answer) {
       setCopied("");
-      setShown({ host: host.name, result: answer });
+      setShown({ host: host.name, rotate, result: answer });
     }
   });
+  const revoke = async (host: Host, returnFocus?: HTMLElement | null) => {
+    if (!await confirm({
+      title: t("Revoke the credentials of {host}?", { host: host.name }),
+      description: t("Its token stops working at once, and the worker stays unavailable until it enrolls again. Pause assignments and let its jobs finish first."),
+      confirmLabel: t("Revoke"), danger: true, returnFocus,
+    })) return;
+    await run("revoke:" + host.name, async () => {
+      if (await send("DELETE", workerPath(host) + "/credentials") === undefined) return;
+      toast(t("Worker credentials revoked."), { tone: "success" });
+      await live.refresh();
+    });
+  };
+  const title = shown?.rotate ? "Rotate worker token" : "Enroll worker";
   const dialog = (
     <Dialog open={!!shown} onOpenChange={(open) => !open && setShown(null)} size="lg">
       <Dialog.Body>
-        <Dialog.Title>{t("Enroll worker")}</Dialog.Title>
+        <Dialog.Title>{t(title)}</Dialog.Title>
         {shown && (
           <>
-            <Dialog.Description>{fill("Run this command on {host} before {time}.", { host: <code>{shown.host}</code>, time: timeOfDay(shown.result.expires_at) })}</Dialog.Description>
+            <Dialog.Description>{fill(shown.rotate
+              ? "Run this command on {host} before {time}. The current token keeps working until it finishes."
+              : "Run this command on {host} before {time}.", { host: <code>{shown.host}</code>, time: timeOfDay(shown.result.expires_at) })}</Dialog.Description>
             <CopyField label={t("Enrollment command")} value={shown.result.command} copyLabel={t("Copy enrollment command")} report={setCopied} autoFocus />
-            <p className="text-sm">{t("After enrollment, use this command to restart the worker.")}</p>
+            <p className="text-sm">{t(shown.rotate ? "Then restart the worker with this command so it uses the new token."
+              : "After enrollment, use this command to restart the worker.")}</p>
             <CopyField label={t("Worker start command")} value={shown.result.start_command} copyLabel={t("Copy start command")} report={setCopied} />
             <p className="text-sm text-text-hint" role="status">{copied}</p>
           </>
@@ -295,7 +317,7 @@ function useEnrollment() {
       </Dialog.Actions>
     </Dialog>
   );
-  return { busy, issue, dialog };
+  return { busy, issue: (host: Host) => show(host, false), rotate: (host: Host) => show(host, true), revoke, dialog };
 }
 
 function HostPane({ name, host, cordon, enrollment }: {
@@ -355,6 +377,15 @@ function HostPane({ name, host, cordon, enrollment }: {
             <Button variant="secondary" size="sm" loading={enrollment.busy === host.name} onClick={() => void enrollment.issue(host)}
               aria-label={t("{action} on {host}", { action: t("Enroll worker"), host: host.name })}>{t("Enroll worker")}</Button>
           )}
+          {canManageToken(host) && (
+            <>
+              <Button variant="secondary" size="sm" loading={enrollment.busy === host.name} onClick={() => void enrollment.rotate(host)}
+                aria-label={t("{action} on {host}", { action: t("Rotate worker token"), host: host.name })}>{t("Rotate worker token")}</Button>
+              <Button variant="secondary" size="sm" loading={enrollment.busy === "revoke:" + host.name}
+                onClick={(event) => void enrollment.revoke(host, event.currentTarget)}
+                aria-label={t("{action} on {host}", { action: t("Revoke worker credentials"), host: host.name })}>{t("Revoke worker credentials")}</Button>
+            </>
+          )}
         </SplitView.PaneFooter>
       )}
     </>
@@ -382,6 +413,8 @@ export default function Hosts({ route }: { route: Route }) {
     <RowMenu label={t("{action} on {host}", { action: t("Actions"), host: host.name })}>
       <Menu.Item onSelect={() => void cordon.cordon(host)}>{t(host.cordoned ? "Resume assignments" : "Pause assignments")}</Menu.Item>
       {canEnroll(host) && <Menu.Item onSelect={() => void enrollment.issue(host)}>{t("Enroll worker")}</Menu.Item>}
+      {canManageToken(host) && <Menu.Item onSelect={() => void enrollment.rotate(host)}>{t("Rotate worker token")}</Menu.Item>}
+      {canManageToken(host) && <Menu.Item tone="danger" onSelect={() => void enrollment.revoke(host)}>{t("Revoke worker credentials")}</Menu.Item>}
     </RowMenu>
   );
   const latest = useRef(cordon);

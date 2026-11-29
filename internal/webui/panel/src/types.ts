@@ -22,6 +22,8 @@ export interface Host {
   warm?: number;
   warm_target?: number;
   enrollment_available?: boolean;
+  /** How a registered outbound worker authenticates: enrolled from the panel, or RUNQUILL_WORKER_AUTH_FILE. */
+  worker_credential?: "enrolled" | "file";
 }
 
 /** status.go statusJobTiming: seconds, milliseconds and the moments behind them. */

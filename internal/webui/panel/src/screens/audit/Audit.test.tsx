@@ -15,7 +15,7 @@ const serverActions = [
   "session.login", "session.logout", "session.logout_others", "user.bootstrap", "user.set.viewer", "user.set.operator",
   "user.set.admin", "user.disable", "token.create", "token.revoke", "host.cordon", "host.uncordon", "job.cancel", "job.retry",
   "settings.update", "queue.backup", "queue.backup.verify", "migrate.request", "migrate.open", "migrate.failed", "runner.logs",
-  "worker.enrollment.create",
+  "worker.enrollment.create", "worker.enrollment.rotate", "worker.credentials.revoke",
 ];
 
 // The server's rule (panel_controls.go audit): exact, or a prefix when the filter ends with a dot.
@@ -30,7 +30,7 @@ describe("audit log", () => {
     const backups = auditActions.find(([, label]) => label === "Queue backups")![0];
     expect(["queue.backup", "queue.backup.verify"].every((action) => matches(backups, action))).toBe(true);
     const enrollments = auditActions.find(([, label]) => label === "Worker enrollments")![0];
-    expect(matches(enrollments, "worker.enrollment.create")).toBe(true);
+    expect(["worker.enrollment.create", "worker.enrollment.rotate"].every((action) => matches(enrollments, action))).toBe(true);
   });
 
   it("does not add older rows of the previous filter once the filter changes", async () => {
