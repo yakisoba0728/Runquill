@@ -27,7 +27,7 @@ kubectl -n runquill-system rollout status deployment/runquill
 kubectl -n runquill-system exec deployment/runquill -- runquill doctor --repo OWNER/REPO
 ```
 
-Git 체크아웃에서는 `kubectl apply -f deploy/k3s/runquill.yaml`을 사용하고 두 이미지 참조를 사용할 버전에 맞춥니다. 설정을 바꿀 때는 Secret을 갱신하고 Deployment를 재시작해 새 값을 읽게 합니다.
+v0.7.0 이후 릴리스의 `runquill-k3s.yaml`은 매니저 이미지를 digest로 고정합니다. 러너 이미지는 매니저가 그 태그에서 OS 변형 태그를 만들기 때문에 버전 태그로 남고, 모든 이미지의 digest는 릴리스 파일 `IMAGES`에 있습니다. Git 체크아웃에서는 `kubectl apply -f deploy/k3s/runquill.yaml`을 사용하고 두 이미지 참조를 사용할 버전에 맞춥니다. 설정을 바꿀 때는 Secret을 갱신하고 Deployment를 재시작해 새 값을 읽게 합니다.
 
 [첫 작업](../../docs/workflows.ko.md#첫-작업-확인)을 실행하고 아래 명령으로 지켜봅니다.
 

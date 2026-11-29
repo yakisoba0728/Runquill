@@ -27,7 +27,7 @@ kubectl -n runquill-system rollout status deployment/runquill
 kubectl -n runquill-system exec deployment/runquill -- runquill doctor --repo OWNER/REPO
 ```
 
-From a Git checkout, use `kubectl apply -f deploy/k3s/runquill.yaml` and match both image references to your version. For configuration updates, update the Secrets and restart the Deployment to read the new values.
+In releases after v0.7.0, `runquill-k3s.yaml` pins the manager image by digest. The runner image stays a version tag because the manager derives the OS variant tags from it; the `IMAGES` release file lists every image digest. From a Git checkout, use `kubectl apply -f deploy/k3s/runquill.yaml` and match both image references to your version. For configuration updates, update the Secrets and restart the Deployment to read the new values.
 
 Run the [first job](../../docs/workflows.md#verify-your-first-job). Watch it with these commands.
 

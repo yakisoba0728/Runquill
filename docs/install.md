@@ -96,6 +96,13 @@ chmod +x ./runquill-linux-amd64
 ./runquill-linux-amd64 setup
 ```
 
+Releases after v0.7.0 also carry signed [build provenance attestations](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-to-establish-provenance-for-builds) for every release file and published image, and an `IMAGES` file that lists each image as `TAG@DIGEST`. With the GitHub CLI, check that a file or an image came from this repository's release workflow:
+
+```sh
+gh attestation verify runquill-linux-amd64 --repo yakisoba0728/Runquill
+gh attestation verify oci://ghcr.io/yakisoba0728/runquill:VERSION --repo yakisoba0728/Runquill
+```
+
 1. Open the browser link printed by `setup`, `http://127.0.0.1:PORT/?key=…`. The `key` is a secret for this setup session, and the setup pages refuse requests without it, so keep the link private. `setup --panel` and the installer's `--panel` and `--organization` options print the same kind of link. If your browser is on another machine, use the SSH port-forwarding instructions printed by the command.
 2. In GitHub, approve creation of the private App. `setup` saves `.env` and `github-app.pem` with permissions `0600` and prints an installation link.
 3. Follow the link and install the App on your personal account with **All repositories** access so Runquill can discover new private repositories.

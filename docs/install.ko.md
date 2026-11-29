@@ -96,6 +96,13 @@ chmod +x ./runquill-linux-amd64
 ./runquill-linux-amd64 setup
 ```
 
+v0.7.0 이후 릴리스에는 모든 릴리스 파일과 게시된 이미지에 대한 서명된 [빌드 출처 증명(attestation)](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-to-establish-provenance-for-builds)과, 각 이미지를 `TAG@DIGEST` 형식으로 나열한 `IMAGES` 파일이 함께 들어 있습니다. GitHub CLI로 파일이나 이미지가 이 저장소의 릴리스 워크플로에서 만들어졌는지 확인할 수 있습니다.
+
+```sh
+gh attestation verify runquill-linux-amd64 --repo yakisoba0728/Runquill
+gh attestation verify oci://ghcr.io/yakisoba0728/runquill:VERSION --repo yakisoba0728/Runquill
+```
+
 1. `setup`이 출력한 `http://127.0.0.1:PORT/?key=…` 링크를 브라우저에서 엽니다. 주소의 `key`는 이번 설정 세션의 비밀값이며, 설정 페이지는 이 값이 없는 요청을 거부하므로 링크를 다른 사람과 공유하지 마세요. `setup --panel`과 설치 프로그램의 `--panel`, `--organization` 옵션도 같은 형식의 링크를 출력합니다. 다른 컴퓨터에서 브라우저를 열려면 터미널에 표시된 SSH 포트 포워딩 안내를 따릅니다.
 2. GitHub에서 비공개 App 생성을 승인합니다. `setup`이 `.env`와 `github-app.pem`을 권한 `0600`으로 저장하고 설치 링크를 출력합니다.
 3. 링크를 열고 개인 계정에 **All repositories**로 설치합니다. 이후 만드는 비공개 저장소도 자동으로 감지합니다.
