@@ -47,6 +47,8 @@ type job struct {
 type queue struct {
 	*sql.DB
 	lock *os.File
+	// outcomes counts the jobs rollupUsage folds in; nil without metrics.
+	outcomes *jobOutcomes
 }
 
 const jobLaunchTimingColumns = "coalesce(jit_requested_ms, 0), coalesce(jit_registered_ms, 0), coalesce(runner_launch_ms, 0)"

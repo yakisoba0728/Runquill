@@ -60,6 +60,8 @@ ssh -L 18080:127.0.0.1:18080 alice@203.0.113.10
 
 Keep that session open and open the printed `http://127.0.0.1:18080/?key=…` URL in your local browser. Use the same port number on both sides. The `key` is a secret for this setup session. If you reach the server under another name or through NAT, use that address in the `ssh` command.
 
+Over SSH, the wizard takes the first free port from 18080 to 18089, and any free port otherwise. To choose the port, for example to match a forward you have already opened, pass `--listen-port PORT` to `sh install.sh --wizard` or to `./runquill wizard`.
+
 When the wizard reports **Deployment complete** and the live panel opens, press `Ctrl+C` in the terminal running the wizard. The manager container keeps running in the background. If you use SSH forwarding for the panel, keep the panel forwarding session open while using it.
 
 ### Set up from the terminal
@@ -97,6 +99,8 @@ chmod +x ./runquill-linux-amd64
 1. Open the browser link printed by `setup`, `http://127.0.0.1:PORT/?key=…`. The `key` is a secret for this setup session, and the setup pages refuse requests without it, so keep the link private. `setup --panel` and the installer's `--panel` and `--organization` options print the same kind of link. If your browser is on another machine, use the SSH port-forwarding instructions printed by the command.
 2. In GitHub, approve creation of the private App. `setup` saves `.env` and `github-app.pem` with permissions `0600` and prints an installation link.
 3. Follow the link and install the App on your personal account with **All repositories** access so Runquill can discover new private repositories.
+
+`setup` listens for GitHub's browser callback on a free `127.0.0.1` port. Add `--listen-port PORT` to `setup`, or to `sh install.sh`, to use a fixed port, for example one you forward over SSH in advance.
 
 Rerun `setup` to resume App installation once the files have been saved. The generated configuration uses GitHub API polling and works without a public HTTPS address.
 

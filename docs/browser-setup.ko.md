@@ -13,7 +13,7 @@ cd ~ && curl -fsSLO https://github.com/yakisoba0728/Runquill/releases/latest/dow
 
 기본 설정은 로컬 Docker Compose, 개인 GitHub 계정, 호스트에 맞게 추천된 러너 한도를 사용합니다. GitHub 조직, K3s 컨텍스트, 사용자 지정 주소, 다른 한도를 쓰려면 **고급 설정**을 엽니다. K3s에서는 같은 릴리스의 `runquill-k3s.yaml`과, 그 안의 리소스를 만들 권한이 있는 컨텍스트를 사용합니다. 로컬 패널은 포트 포워딩으로 열거나, 기존 HTTPS 인그레스를 지정합니다.
 
-K3s 마법사는 `kube-system` 네임스페이스의 UID를 읽어 클러스터를 식별합니다. 중단된 배포를 이어 가려면 같은 설치 디렉터리에서 마법사를 다시 열고, 같은 클러스터와 GitHub App에 해당하는 컨텍스트를 선택합니다. 마법사는 네임스페이스에 기록한 설정 ID를 확인한 뒤 진행합니다. 이전 버전 마법사가 설정 ID 없이 네임스페이스를 만들었다면 K3s 수동 설치 절차로 배포를 마칩니다. [K3s 설치](../deploy/k3s/README.md#install)
+K3s 마법사는 `kube-system` 네임스페이스의 UID를 읽어 클러스터를 식별합니다. 중단된 배포를 이어 가려면 같은 설치 디렉터리에서 마법사를 다시 열고, 같은 클러스터와 GitHub App에 해당하는 컨텍스트를 선택합니다. 마법사는 네임스페이스에 기록한 설정 ID를 확인한 뒤 진행합니다. 이전 버전 마법사가 설정 ID 없이 네임스페이스를 만들었다면 K3s 수동 설치 절차로 배포를 마칩니다. [K3s 설치](../deploy/k3s/README.ko.md#설치)
 
 릴리스 파일이 이미 있다면 설치 디렉터리에서 `./runquill wizard`를 실행합니다. 기존 Compose 설치에서는 `./runquill wizard --check-compose`가 읽기 전용 사전 점검을 실행합니다. SSH로 접속했다면 출력된 포워딩 명령을 사용하고 설치 링크는 비공개로 보관하세요.
 

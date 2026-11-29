@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -28,6 +29,12 @@ type fleetMetrics struct {
 	notify       *notifier
 	elastic      *elasticState
 	backend      string
+	// panel supplies the last webhook and poll times; nil without the panel.
+	panel *panelState
+	// backups is the scheduled backup status, with backupDir read after a restart; nil without scheduled backups.
+	backups   *backupStatus
+	backupDir string
+	outcomes  jobOutcomes
 
 	stagesMu sync.Mutex
 	stages   map[jobStageSeries]*jobStageHistogram
@@ -184,15 +191,49 @@ func (m *fleetMetrics) writePrometheus(w io.Writer) {
 		counter("notifications_failed_total", "Notifications not delivered after all attempts.", m.notify.Failed())
 		counter("notifications_dropped_total", "Notifications discarded because the queue was full or closed.", m.notify.Dropped())
 	}
+	m.outcomes.writePrometheus(w)
 	m.elastic.writePrometheus(w)
 	m.writeJobStages(w)
+
+	gauge := func(name, help string, value int64) {
+		fmt.Fprintf(w, "# HELP runquill_%s %s\n# TYPE runquill_%s gauge\nrunquill_%s %d\n", name, help, name, name, value)
+	}
+	fmt.Fprintf(w, "# HELP runquill_build_info Version of the running manager.\n# TYPE runquill_build_info gauge\nrunquill_build_info{version=\"%s\"} 1\n",
+		prometheusLabel(version))
+	// Timestamps are left out until known, so time() - x alerts do not fire on a value of 0.
+	timestamp := func(name, help string, at *time.Time) {
+		if at != nil && !at.IsZero() {
+			gauge(name, help, at.Unix())
+		}
+	}
+	if m.panel != nil {
+		m.panel.mu.RLock()
+		var lastWebhook, lastPoll *time.Time
+		if m.panel.snapshot.Webhook {
+			lastWebhook = m.panel.snapshot.LastWebhook
+		}
+		if m.panel.snapshot.Polling {
+			lastPoll = m.panel.snapshot.LastPoll
+		}
+		m.panel.mu.RUnlock()
+		timestamp("last_webhook_timestamp_seconds", "Unix time the manager last recorded a workflow job webhook.", lastWebhook)
+		timestamp("last_poll_timestamp_seconds", "Unix time of the last successful GitHub poll.", lastPoll)
+	}
+	if m.backups != nil {
+		last := m.backups.Snapshot().LastSuccess
+		if last.IsZero() {
+			// After a restart, the newest local backup stands in until the next scheduled one. A name dated in
+			// the future, after the clock moved back, is ignored as firstBackupWait does.
+			if latest, ok := latestLocalBackupTime(m.backupDir); ok && !latest.After(time.Now()) {
+				last = latest
+			}
+		}
+		timestamp("backup_last_success_timestamp_seconds", "Unix time of the newest successful scheduled backup.", &last)
+	}
 
 	s := m.sample.Load()
 	if s == nil {
 		return
-	}
-	gauge := func(name, help string, value int64) {
-		fmt.Fprintf(w, "# HELP runquill_%s %s\n# TYPE runquill_%s gauge\nrunquill_%s %d\n", name, help, name, name, value)
 	}
 	gauge("fleet_snapshot_timestamp_seconds", "Unix time of the last successful fleet sample.", s.at)
 	gauge("queue_ready_jobs", "Queued jobs without a runner that are outside their retry window.", s.ready)
@@ -205,35 +246,103 @@ func (m *fleetMetrics) writePrometheus(w io.Writer) {
 	gauge("hosts_offline", "Hosts whose runner inventory could not be observed.", int64(s.offline))
 }
 
+// githubConclusions bounds the conclusion label to GitHub's documented job conclusions.
+var githubConclusions = []string{"action_required", "cancelled", "failure", "neutral", "skipped", "stale", "startup_failure", "success", "timed_out"}
+
+// jobOutcomeConclusions are all values of the conclusion label.
+var jobOutcomeConclusions = append(slices.Clone(githubConclusions), "none", "other")
+
+type jobOutcome struct{ outcome, conclusion string }
+
+// newJobOutcome labels a finished job as the job history does: failed when Runquill gave up on it or it was
+// cancelled in the panel, otherwise finished. A job without a GitHub conclusion reads "none", an unknown one "other".
+func newJobOutcome(failed bool, conclusion string) jobOutcome {
+	o := jobOutcome{outcome: "finished", conclusion: "none"}
+	if failed {
+		o.outcome = "failed"
+	}
+	if conclusion != "" {
+		o.conclusion = "other"
+		if slices.Contains(githubConclusions, conclusion) {
+			o.conclusion = conclusion
+		}
+	}
+	return o
+}
+
+// jobOutcomes counts the jobs the usage rollup folds in, which counts each finished job once.
+type jobOutcomes struct {
+	mu     sync.Mutex
+	counts map[jobOutcome]uint64
+}
+
+func (c *jobOutcomes) add(counts map[jobOutcome]uint64) {
+	if c == nil || len(counts) == 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.counts == nil {
+		c.counts = make(map[jobOutcome]uint64)
+	}
+	for key, n := range counts {
+		c.counts[key] += n
+	}
+}
+
+// writePrometheus writes every label combination from start-up, at 0 until a job has it, so rate() and
+// increase() also see the first jobs after a restart.
+func (c *jobOutcomes) writePrometheus(w io.Writer) {
+	c.mu.Lock()
+	counts := maps.Clone(c.counts)
+	c.mu.Unlock()
+	fmt.Fprint(w, "# HELP runquill_jobs_finished_total Finished jobs by outcome and GitHub conclusion.\n# TYPE runquill_jobs_finished_total counter\n")
+	for _, outcome := range []string{"failed", "finished"} {
+		for _, conclusion := range jobOutcomeConclusions {
+			fmt.Fprintf(w, "runquill_jobs_finished_total{outcome=\"%s\",conclusion=\"%s\"} %d\n", outcome, conclusion,
+				counts[jobOutcome{outcome, conclusion}])
+		}
+	}
+}
+
 type metricsEndpoint struct {
 	fleetMetrics
 	server   *http.Server
 	listener net.Listener
 }
 
-func openMetrics(addr, tokenPath string) (*metricsEndpoint, error) {
-	if addr == "" {
-		return nil, nil
-	}
+// checkMetricsSettings validates the metrics listener settings without listening, and returns the token's hash.
+func checkMetricsSettings(addr, tokenPath string) ([sha256.Size]byte, error) {
+	var tokenHash [sha256.Size]byte
 	host, port, splitErr := net.SplitHostPort(addr)
 	ip := net.ParseIP(host)
 	_, portErr := strconv.ParseUint(port, 10, 16)
 	if splitErr != nil || ip == nil || portErr != nil {
-		return nil, errors.New("RUNQUILL_METRICS_ADDR must use a literal IP and numeric port")
+		return tokenHash, errors.New("RUNQUILL_METRICS_ADDR must use a literal IP and numeric port")
 	}
-	var tokenHash [sha256.Size]byte
 	if tokenPath != "" {
 		data, err := os.ReadFile(tokenPath)
 		if err != nil {
-			return nil, fmt.Errorf("read RUNQUILL_METRICS_TOKEN_FILE: %w", err)
+			return tokenHash, fmt.Errorf("read RUNQUILL_METRICS_TOKEN_FILE: %w", err)
 		}
 		token := strings.TrimSpace(string(data))
 		if len(token) < 32 || len(token) > 256 || strings.IndexFunc(token, func(r rune) bool { return r < '!' || r > '~' }) >= 0 {
-			return nil, errors.New("RUNQUILL_METRICS_TOKEN_FILE must contain a token of 32 to 256 printable ASCII characters without spaces")
+			return tokenHash, errors.New("RUNQUILL_METRICS_TOKEN_FILE must contain a token of 32 to 256 printable ASCII characters without spaces")
 		}
 		tokenHash = sha256.Sum256([]byte(token))
 	} else if !ip.IsLoopback() {
-		return nil, errors.New("RUNQUILL_METRICS_TOKEN_FILE is required for non-loopback metrics listeners")
+		return tokenHash, errors.New("RUNQUILL_METRICS_TOKEN_FILE is required for non-loopback metrics listeners")
+	}
+	return tokenHash, nil
+}
+
+func openMetrics(addr, tokenPath string) (*metricsEndpoint, error) {
+	if addr == "" {
+		return nil, nil
+	}
+	tokenHash, err := checkMetricsSettings(addr, tokenPath)
+	if err != nil {
+		return nil, err
 	}
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {

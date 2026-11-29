@@ -96,6 +96,8 @@ func doctor(ctx context.Context, out io.Writer, repo string, asJSON bool) error 
 		report("runner image and cache volume cleanup: "+policy.String(), nil)
 	}
 	checkRunnerImageCatalogue(ctx, saved, cfg.runnerImage, report)
+	checkQueueIntegrity(ctx, report)
+	checkManagerSettings(ctx, report, info)
 	if err == nil {
 		api, err := cfg.github()
 		report("GitHub App private key", err)
@@ -127,6 +129,97 @@ func doctor(ctx context.Context, out io.Writer, repo string, asJSON bool) error 
 		fmt.Fprintf(out, "Next: fix the failed checks above. See %s\n", doctorTroubleshooting)
 	}
 	return errors.Join(failures...)
+}
+
+// checkQueueIntegrity runs SQLite's quick_check on an existing queue database without changing it.
+func checkQueueIntegrity(ctx context.Context, report func(string, error)) {
+	path := env("RUNQUILL_DB", "runquill.sqlite3")
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	db, err := openQueueDB(path, "ro")
+	if err != nil {
+		report("queue database integrity", err)
+		return
+	}
+	defer db.Close()
+	rows, err := db.QueryContext(ctx, "PRAGMA quick_check(5)")
+	if err != nil {
+		report("queue database integrity", err)
+		return
+	}
+	defer rows.Close()
+	var problems []string
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			report("queue database integrity", err)
+			return
+		}
+		if line != "ok" {
+			problems = append(problems, line)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		report("queue database integrity", err)
+		return
+	}
+	if len(problems) > 0 {
+		err = fmt.Errorf("SQLite quick_check found damage: %s. Restore a backup", strings.Join(problems, "; "))
+	}
+	report("queue database integrity", err)
+}
+
+// checkManagerSettings loads the optional settings that stop the manager at start, using the manager's own
+// loaders. It reports a setting only when it is configured or invalid, and never contacts S3.
+func checkManagerSettings(ctx context.Context, report func(string, error), info func(string)) {
+	checkBackupSettings(report, info)
+	notify, err := notifierFromEnv(os.Getenv)
+	if err != nil {
+		report("notifications (RUNQUILL_NOTIFY_*)", err)
+	} else if notify != nil {
+		notify.Close(ctx)
+		report("notifications (RUNQUILL_NOTIFY_*)", nil)
+	}
+	if elastic, err := loadElasticConfig(os.Getenv); err != nil || elastic.Mode != elasticOff {
+		report("elastic limits (RUNQUILL_ELASTIC*)", err)
+	}
+	if addr := os.Getenv("RUNQUILL_METRICS_ADDR"); addr != "" {
+		_, err := checkMetricsSettings(addr, os.Getenv("RUNQUILL_METRICS_TOKEN_FILE"))
+		report("metrics listener (RUNQUILL_METRICS_*)", err)
+	}
+}
+
+// checkBackupSettings validates the scheduled backup settings with the manager's loader without creating
+// RUNQUILL_BACKUP_DIR: a directory that does not exist yet is replaced by a temporary one for the check.
+func checkBackupSettings(report func(string, error), info func(string)) {
+	const name = "scheduled backups (RUNQUILL_BACKUP_*)"
+	getenv := os.Getenv
+	missing := ""
+	if dir := strings.TrimSpace(os.Getenv("RUNQUILL_BACKUP_DIR")); dir != "" && strings.TrimSpace(os.Getenv("RUNQUILL_BACKUP_INTERVAL")) != "" {
+		if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+			stand, err := os.MkdirTemp("", "runquill-doctor-backups-")
+			if err != nil {
+				report(name, err)
+				return
+			}
+			defer os.RemoveAll(stand)
+			missing = dir
+			getenv = func(key string) string {
+				if key == "RUNQUILL_BACKUP_DIR" {
+					return stand
+				}
+				return os.Getenv(key)
+			}
+		}
+	}
+	backups, err := loadBackupScheduleConfig(getenv)
+	if err != nil || backups != nil {
+		report(name, err)
+	}
+	if err == nil && missing != "" {
+		info("RUNQUILL_BACKUP_DIR " + missing + " does not exist yet; the manager creates it")
+	}
 }
 
 func doctorOperationSettings(ctx context.Context, cfg config) (*operationState, error) {
