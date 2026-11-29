@@ -32,6 +32,7 @@ const (
 	outcomeNoRunsOn      = "no-runs-on"
 	outcomeUnparseable   = "unparseable"
 	outcomeInvalidJobID  = "job-id"
+	outcomeSuffixClash   = "suffix-collision"
 	reasonExpression     = "runs-on is an expression"
 	reasonMapping        = "runs-on selects runners with group or labels"
 	reasonAnchor         = "the job uses YAML anchors, aliases or merge keys"
@@ -888,9 +889,18 @@ func rewriteWith(src []byte, pools map[string]string, resolveOS func([]string) s
 	for _, j := range d.jobs {
 		lowered[strings.ToLower(j.id)]++
 	}
-	for _, j := range d.jobs {
+	// suffixes holds the label suffixes of jobs that already target Runquill and of jobs this rewrite
+	// would change, so a new label that can equal another job's label is refused (check.go reports
+	// such pairs as duplicate-suffix).
+	type suffixed struct {
+		index       int
+		job, suffix string
+		changed     bool
+	}
+	var suffixes []suffixed
+	jobEdits := make([][]byteEdit, len(d.jobs))
+	for index, j := range d.jobs {
 		outcome := JobOutcome{Job: j.id, Line: j.line + 1}
-		var edits []byteEdit
 		// hasMatrix assumes a matrix when an anchor or tag hides the strategy, which only adds a harmless job index.
 		matrix := d.hasMatrix(j)
 		runsOn, hasRunsOn := j.prop("runs-on")
@@ -912,6 +922,9 @@ func rewriteWith(src []byte, pools map[string]string, resolveOS func([]string) s
 			outcome.Code, outcome.Reason = parsed.code, parsed.refusal
 		case code != "":
 			outcome.Code, outcome.Reason = code, reason
+			if suffix := checkRoute(parsed.labels, matrix).suffix; code == outcomeRunquill && suffix != "" {
+				suffixes = append(suffixes, suffixed{index, j.id, suffix, false})
+			}
 		default:
 			pool, mapped := pools[labelSetKey(parsed.labels)]
 			var osLabel string
@@ -930,10 +943,29 @@ func rewriteWith(src []byte, pools map[string]string, resolveOS func([]string) s
 				outcome.Code, outcome.Reason = outcomeInvalidJobID, "another job ID differs only in letter case, so their Runquill labels would collide"
 			default:
 				outcome.Code, outcome.Changed, outcome.RunsOn = outcomeChanged, true, value
-				edits = parsed.edit(value)
+				jobEdits[index] = parsed.edit(value)
+				suffixes = append(suffixes, suffixed{index, j.id, checkRoute([]string{value}, matrix).suffix, true})
 			}
 		}
 		res.Jobs = append(res.Jobs, outcome)
+	}
+	for _, s := range suffixes {
+		if !s.changed {
+			continue
+		}
+		// Both jobs of a clashing new pair are left alone, so a second pass over the output agrees.
+		clash := slices.IndexFunc(suffixes, func(other suffixed) bool {
+			return other.index != s.index && suffixesOverlap(s.suffix, other.suffix)
+		})
+		if clash < 0 {
+			continue
+		}
+		outcome := &res.Jobs[s.index]
+		outcome.Code, outcome.Changed, outcome.RunsOn = outcomeSuffixClash, false, ""
+		outcome.Reason = fmt.Sprintf("its Runquill label suffix %q could build the same label as job %s, so the jobs could take each other's runner", s.suffix, suffixes[clash].job)
+		jobEdits[s.index] = nil
+	}
+	for _, edits := range jobEdits {
 		res.edits = append(res.edits, edits...)
 	}
 	if len(res.edits) > 0 {
