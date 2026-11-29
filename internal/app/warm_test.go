@@ -165,6 +165,7 @@ func TestWarmPlanKeyFollowsSettings(t *testing.T) {
 		func(d *docker) { d.pool = "other" },
 		func(d *docker) { d.cpus = 2 },
 		func(d *docker) { d.memoryMiB = 1024 },
+		func(d *docker) { d.pidsLimit = 256 },
 		func(d *docker) { d.unprivileged = false; d.security = &engineSecurity{info: &engineInfo{}} },
 		func(d *docker) { d.warmMaxIdle = time.Hour },
 	} {
@@ -458,7 +459,7 @@ func TestEntrypointWaitsForWarmHandoff(t *testing.T) {
 	}
 	run := func(t *testing.T, wait string, before func(dir string)) (string, string, error) {
 		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, "run.sh"), []byte("#!/bin/sh\nprintf '%s ' \"$@\" > args\n"), 0700); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "run.sh"), []byte("#!/bin/sh\nprintf '%s|%s' \"$*\" \"${ACTIONS_RUNNER_INPUT_JITCONFIG-}\" > args\n"), 0700); err != nil {
 			t.Fatal(err)
 		}
 		if before != nil {
@@ -480,7 +481,7 @@ func TestEntrypointWaitsForWarmHandoff(t *testing.T) {
 		}
 	}
 
-	if _, args, err := run(t, "", writeJIT); err != nil || args != "--jitconfig cold-config " {
+	if _, args, err := run(t, "", writeJIT); err != nil || args != "|cold-config" {
 		t.Fatalf("cold start: args %q, error %v", args, err)
 	}
 	start := time.Now()
@@ -496,7 +497,7 @@ func TestEntrypointWaitsForWarmHandoff(t *testing.T) {
 				os.Rename(tmp, filepath.Join(dir, "jit"))
 			}
 		}()
-	}); err != nil || args != "--jitconfig warm-config " {
+	}); err != nil || args != "|warm-config" {
 		t.Fatalf("handoff: args %q, error %v", args, err)
 	}
 }
@@ -519,8 +520,8 @@ func TestDockerWarmRunner(t *testing.T) {
 		"run.sh": `#!/bin/bash
 set -euo pipefail
 test "$(id -un)" = runner
-test "$1" = --jitconfig
-test "$2" = warm-test-config
+test "$#" -eq 0
+test "$ACTIONS_RUNNER_INPUT_JITCONFIG" = warm-test-config
 test ! -e "${RUNQUILL_JIT_FILE:-/run/runquill-jit}"
 if [ "${RUNQUILL_RUNNER_MODE:-}" != plain ]; then docker info >/dev/null; fi
 `,
