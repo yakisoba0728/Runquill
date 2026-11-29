@@ -91,6 +91,7 @@ func run(ctx context.Context) error {
 	}
 
 	var panel *panelState
+	var access *panelAccess
 	var panelServer *http.Server
 	var panelListener net.Listener
 	if addr := os.Getenv("RUNQUILL_PANEL_ADDR"); addr != "" {
@@ -98,7 +99,7 @@ func run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		access, err := newPanelAccess(ctx, q.DB, settings)
+		access, err = newPanelAccess(ctx, q.DB, settings)
 		if err != nil {
 			return fmt.Errorf("initialize panel access: %w", err)
 		}
@@ -161,6 +162,13 @@ func run(ctx context.Context) error {
 		defer close(backupExit)
 		runBackupSchedule(workerCtx, backupScheduleDeps{config: backups, database: env("RUNQUILL_DB", "runquill.sqlite3")})
 	}()
+	pruneExit := make(chan struct{})
+	go func() {
+		defer close(pruneExit)
+		if access != nil {
+			access.runPrune(workerCtx, panelPruneInterval)
+		}
+	}()
 	pollExit := make(chan struct{})
 	p := &poller{github: api, queue: q, cache: make(map[string]pollPage), panel: panel}
 	go func() {
@@ -213,5 +221,6 @@ func run(ctx context.Context) error {
 	<-workerExit
 	<-pollExit
 	<-backupExit
+	<-pruneExit
 	return serveErr
 }

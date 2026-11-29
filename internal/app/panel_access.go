@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -441,8 +442,11 @@ func (a *panelAccess) startSession(ctx context.Context, user panelIdentity) (str
 func (a *panelAccess) identify(r *http.Request) (panelIdentity, error) {
 	var identity panelIdentity
 	now := time.Now().Unix()
-	if header := r.Header.Get("Authorization"); header != "" {
-		key, ok := strings.CutPrefix(header, "Bearer rqk_")
+	// Only a Bearer header is a token. Another scheme, such as Basic auth
+	// added by a proxy in front of the panel, leaves the session cookie in charge.
+	scheme, credentials, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+	if strings.EqualFold(scheme, "Bearer") {
+		key, ok := strings.CutPrefix(credentials, "rqk_")
 		if !ok || len(key) != 43 {
 			return identity, errPanelUnauthorized
 		}
@@ -471,6 +475,36 @@ func (a *panelAccess) identify(r *http.Request) (panelIdentity, error) {
 		return identity, errPanelUnauthorized
 	}
 	return identity, err
+}
+
+// panelPruneInterval spaces the deletion of expired sessions and API tokens,
+// which otherwise stay in the queue database and its backups.
+const panelPruneInterval = time.Hour
+
+// pruneExpired deletes sessions and API tokens that expired before now. Signing
+// in also deletes expired sessions, but a quiet panel may not see one for weeks.
+func (a *panelAccess) pruneExpired(ctx context.Context, now time.Time) error {
+	if _, err := a.db.ExecContext(ctx, "DELETE FROM panel_sessions WHERE expires_at <= ?", now.Unix()); err != nil {
+		return err
+	}
+	_, err := a.db.ExecContext(ctx, "DELETE FROM panel_tokens WHERE expires_at <= ?", now.Unix())
+	return err
+}
+
+// runPrune prunes expired credentials now and then every interval until ctx ends.
+func (a *panelAccess) runPrune(ctx context.Context, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		if err := a.pruneExpired(ctx, time.Now()); err != nil && ctx.Err() == nil {
+			slog.Warn("prune expired panel sessions and tokens", "error", err)
+		}
+		select {
+		case <-ticker.C:
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 func auditPanel(ctx context.Context, tx *sql.Tx, actor int64, action, target string) error {

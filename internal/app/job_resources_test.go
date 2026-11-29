@@ -358,6 +358,7 @@ func TestJobResourcesThroughPanelCLIAndMCP(t *testing.T) {
 		message string
 	}{
 		{[]string{"usage", "--rightsizing", "--group", "host"}, "--group pool or job"},
+		{[]string{"usage", "--rightsizing", "--group", "day"}, "--group pool or job"},
 		{[]string{"usage", "--rightsizing", "--days", "8"}, "--days from 1 to 7"},
 		{[]string{"usage", "--rightsizing", "--repo", "owner/lib"}, "not --from, --to or --repo"},
 	} {
