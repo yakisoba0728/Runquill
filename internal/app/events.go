@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -14,8 +15,9 @@ import (
 const (
 	panelEventInterval  = 2 * time.Second
 	panelEventHeartbeat = 15 * time.Second
-	// Streams end periodically so EventSource reconnects and re-authenticates;
-	// a revoked session or demoted user stops receiving fleet data.
+	// Revoking a credential or changing its member ends a stream at once
+	// (panelStreams); the lifetime is a backstop that makes EventSource
+	// reconnect and re-authenticate in any case.
 	panelEventLifetime = 10 * time.Minute
 	// Each write extends the server's write deadline past the next heartbeat.
 	panelEventWriteWindow    = panelEventHeartbeat + 15*time.Second
@@ -96,13 +98,94 @@ func panelSnapshotSource(panel *panelState, classified bool) func() ([]byte, err
 func registerEventRoutes(mux *http.ServeMux, a *panelAccess, panel *panelState) {
 	sessions := newPanelEventHub(panelSnapshotSource(panel, false), panelEventInterval)
 	tokens := newPanelEventHub(panelSnapshotSource(panel, true), panelEventInterval)
-	mux.HandleFunc("GET /api/events", a.require("fleet:read", func(w http.ResponseWriter, r *http.Request, user panelIdentity) {
+	mux.HandleFunc("GET /api/events", a.require("fleet:read", a.stream(func(w http.ResponseWriter, r *http.Request, user panelIdentity) {
 		if user.Scope != "" {
 			tokens.serve(w, r, user)
 			return
 		}
 		sessions.serve(w, r, user)
-	}))
+	})))
+}
+
+// panelStreams tracks open long-lived responses by the credential and member
+// that opened them, so a revocation or role change ends them at once.
+type panelStreams struct {
+	mu   sync.Mutex
+	open map[*panelStream]struct{}
+}
+
+type panelStream struct {
+	user       int64
+	token      bool
+	credential [32]byte
+	end        context.CancelFunc
+}
+
+func (s *panelStreams) add(stream *panelStream) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.open == nil {
+		s.open = make(map[*panelStream]struct{})
+	}
+	s.open[stream] = struct{}{}
+}
+
+func (s *panelStreams) remove(stream *panelStream) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.open, stream)
+}
+
+// end cancels every stream that matches, after releasing the lock.
+func (s *panelStreams) end(match func(*panelStream) bool) {
+	s.mu.Lock()
+	var ended []*panelStream
+	for stream := range s.open {
+		if match(stream) {
+			delete(s.open, stream)
+			ended = append(ended, stream)
+		}
+	}
+	s.mu.Unlock()
+	for _, stream := range ended {
+		stream.end()
+	}
+}
+
+// endCredential ends the streams opened with one session or API token.
+func (s *panelStreams) endCredential(digest [32]byte) {
+	s.end(func(stream *panelStream) bool { return stream.credential == digest })
+}
+
+// endMember ends every stream of a member whose role or access changed; the
+// client reconnects and is authorized with the new role.
+func (s *panelStreams) endMember(id int64) {
+	s.end(func(stream *panelStream) bool { return stream.user == id })
+}
+
+// stream serves a long-lived response under a context that ends when its
+// session or token is revoked or expires, or when its member changes.
+func (a *panelAccess) stream(action panelAction) panelAction {
+	return func(w http.ResponseWriter, r *http.Request, user panelIdentity) {
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		stream := &panelStream{user: user.GitHubID, token: user.Scope != "", credential: user.credential, end: cancel}
+		a.streams.add(stream)
+		defer a.streams.remove(stream)
+		// A change committed before the stream was tracked ended nothing; see it here.
+		current, err := a.identify(r)
+		if err != nil && !errors.Is(err, errPanelUnauthorized) {
+			http.Error(w, "Could not check panel access.", http.StatusServiceUnavailable)
+			return
+		}
+		if err != nil || current.GitHubID != user.GitHubID || current.Role != user.Role {
+			http.Error(w, "Your panel permissions changed. Reload and try again.", http.StatusForbidden)
+			return
+		}
+		ctx, stop := context.WithDeadline(ctx, time.Unix(current.expires, 0))
+		defer stop()
+		action(w, r.WithContext(ctx), user)
+	}
 }
 
 func (h *panelEventHub) subscribe(user int64) (*panelSubscriber, error) {
