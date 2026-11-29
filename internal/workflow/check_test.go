@@ -90,3 +90,22 @@ func TestCheckDuplicateSuffix(t *testing.T) {
 		t.Fatalf("finding: %+v", findings)
 	}
 }
+
+func TestCheckReusableRoute(t *testing.T) {
+	jobs := "jobs:\n  build:\n    runs-on: " + routeBuild + "\n    timeout-minutes: 1\n  hosted:\n    runs-on: ubuntu-latest\n    timeout-minutes: 1\n"
+	for _, test := range []struct {
+		name, on string
+		want     []string
+	}{
+		{"workflow_call", "on: workflow_call\n", []string{"build:reusable-route"}},
+		{"workflow_call with inputs", "on:\n  push:\n  workflow_call:\n    inputs:\n      x: {type: string}\n", []string{"build:reusable-route"}},
+		{"push", "on: push\n", nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got := checkCodes(t, "permissions: {}\n"+test.on+jobs)
+			if !slices.Equal(got, test.want) {
+				t.Fatalf("got %v, want %v", got, test.want)
+			}
+		})
+	}
+}

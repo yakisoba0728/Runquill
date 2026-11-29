@@ -360,6 +360,37 @@ func TestS3ConfigValidation(t *testing.T) {
 	}
 }
 
+func TestS3DottedBucketUsesPathStyleOverHTTPS(t *testing.T) {
+	for _, test := range []struct {
+		endpoint, bucket, setting string
+		pathStyle                 bool
+		host, path, log           string
+	}{
+		{"https://s3.example.com", "backups.example.com", "", true, "s3.example.com", "/backups.example.com/fleet/a/x", "level=INFO"},
+		{"https://s3.example.com", "backups.example.com", "true", true, "s3.example.com", "/backups.example.com/fleet/a/x", ""},
+		// An explicit false is kept, with a warning.
+		{"https://s3.example.com", "backups.example.com", "false", false, "backups.example.com.s3.example.com", "/fleet/a/x", "level=WARN"},
+		{"https://s3.example.com", "backups", "", false, "backups.s3.example.com", "/fleet/a/x", ""},
+		{"http://localhost:9000", "backups.example.com", "", false, "backups.example.com.localhost:9000", "/fleet/a/x", ""},
+	} {
+		env := testS3Env(test.endpoint, false)
+		env["RUNQUILL_BACKUP_S3_BUCKET"] = test.bucket
+		env["RUNQUILL_BACKUP_S3_PATH_STYLE"] = test.setting
+		logs := captureLogs(t)
+		cfg, err := loadS3Config(func(name string) string { return env[name] })
+		if err != nil {
+			t.Fatal(err)
+		}
+		host, path := newS3Client(cfg).target(cfg.prefix + "x")
+		if cfg.pathStyle != test.pathStyle || host != test.host || path != test.path {
+			t.Fatalf("%s at %s with %q: path style %t, request to %s%s", test.bucket, test.endpoint, test.setting, cfg.pathStyle, host, path)
+		}
+		if logged := logs.String(); (test.log == "") != (logged == "") || !strings.Contains(logged, test.log) {
+			t.Fatalf("%s at %s with %q: logs %q", test.bucket, test.endpoint, test.setting, logged)
+		}
+	}
+}
+
 func TestS3ErrorsAndLogsNeverContainSecrets(t *testing.T) {
 	t.Setenv("RUNQUILL_OWNER", "owner")
 	t.Setenv("RUNQUILL_APP_ID", "123")

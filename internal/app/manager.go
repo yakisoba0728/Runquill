@@ -53,6 +53,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	api.polling = func() bool { return ops.current.Load().interval > 0 }
 	assets, err := startAssetCleanup(ctx, q.DB, ops)
 	if err != nil {
 		return err
@@ -90,6 +91,7 @@ func run(ctx context.Context) error {
 	}
 
 	var panel *panelState
+	var access *panelAccess
 	var panelServer *http.Server
 	var panelListener net.Listener
 	if addr := os.Getenv("RUNQUILL_PANEL_ADDR"); addr != "" {
@@ -97,7 +99,7 @@ func run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		access, err := newPanelAccess(ctx, q.DB, settings)
+		access, err = newPanelAccess(ctx, q.DB, settings)
 		if err != nil {
 			return fmt.Errorf("initialize panel access: %w", err)
 		}
@@ -170,6 +172,13 @@ func run(ctx context.Context) error {
 		defer close(githubExit)
 		watchGitHub(workerCtx, api, notify)
 	}()
+	pruneExit := make(chan struct{})
+	go func() {
+		defer close(pruneExit)
+		if access != nil {
+			access.runPrune(workerCtx, panelPruneInterval)
+		}
+	}()
 	pollExit := make(chan struct{})
 	p := &poller{github: api, queue: q, cache: make(map[string]pollPage), panel: panel}
 	go func() {
@@ -223,5 +232,6 @@ func run(ctx context.Context) error {
 	<-pollExit
 	<-backupExit
 	<-githubExit
+	<-pruneExit
 	return serveErr
 }

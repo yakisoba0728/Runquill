@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -160,6 +161,51 @@ func TestRewriteCaseCollision(t *testing.T) {
 	}
 	if res.Jobs[2].Line != 7 || res.Jobs[0].Line != 3 {
 		t.Fatalf("line numbers: %+v", res.Jobs)
+	}
+}
+
+func TestRewriteSuffixCollision(t *testing.T) {
+	const matrix = "    strategy:\n      matrix:\n        go: [1, 2]\n"
+	for _, test := range []struct {
+		name, in string
+		// refused lists the jobs left alone because their new label could equal another job's.
+		refused []string
+	}{
+		{"matrix and literal job", "jobs:\n  test:\n" + matrix + "    runs-on: ubuntu-latest\n  test-1:\n    runs-on: ubuntu-latest\n  lint:\n    runs-on: ubuntu-latest\n",
+			[]string{"test", "test-1"}},
+		{"existing Runquill suffix", "jobs:\n  ci:\n    runs-on: " + routeBuild + "\n  build:\n    runs-on: ubuntu-latest\n  lint:\n    runs-on: ubuntu-latest\n",
+			[]string{"build"}},
+		{"existing indexed suffix", "jobs:\n  ci:\n" + matrix + "    runs-on: ${{ format('runquill-{0}-{1}-test-{2}', github.run_id, github.run_attempt, strategy.job-index) }}\n  test-0:\n    runs-on: ubuntu-latest\n  lint:\n    runs-on: ubuntu-latest\n",
+			[]string{"test-0"}},
+		{"existing pool suffix", "jobs:\n  ci:\n    runs-on: ${{ format('runquill-{0}-{1}-pool__big__build', github.run_id, github.run_attempt) }}\n  build:\n    runs-on: [ubuntu-22.04, large]\n  lint:\n    runs-on: ubuntu-latest\n",
+			[]string{"build"}},
+		{"different pools", "jobs:\n  ci:\n    runs-on: " + routeBuild + "\n  build:\n    runs-on: [ubuntu-22.04, large]\n  lint:\n    runs-on: ubuntu-latest\n", nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			res := rewriteForTest(t, test.in)
+			if res.Refused != "" {
+				t.Fatalf("file refused: %s", res.Refused)
+			}
+			for _, job := range res.Jobs {
+				switch {
+				case job.Job == "ci":
+					if job.Code != outcomeRunquill {
+						t.Errorf("existing Runquill job: %+v", job)
+					}
+				case slices.Contains(test.refused, job.Job):
+					if job.Changed || job.Code != outcomeSuffixClash || !strings.Contains(job.Reason, "could build the same label") {
+						t.Errorf("job %s must be left alone: %+v", job.Job, job)
+					}
+				case !job.Changed:
+					t.Errorf("job %s must be rewritten: %+v", job.Job, job)
+				}
+			}
+			for _, finding := range Check("ci.yml", res.Output, CheckOptions{}) {
+				if finding.Code == "duplicate-suffix" {
+					t.Errorf("rewritten file has %s: %+v\n%s", finding.Code, finding, res.Output)
+				}
+			}
+		})
 	}
 }
 

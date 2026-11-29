@@ -76,6 +76,8 @@ type workerTask struct {
 	CPUs      float64 `json:"cpus,omitempty"`
 	MemoryMiB int64   `json:"memory_mib,omitempty"`
 	// Older agents reject these unknown fields, so a pool option is never silently dropped.
+	// An absent pids_limit makes the agent apply defaultRunnerPidsLimit itself.
+	PidsLimit       int64     `json:"pids_limit,omitempty"`
 	Unprivileged    bool      `json:"unprivileged,omitempty"`
 	CacheRepository int64     `json:"cache_repository_id,omitempty"`
 	ScratchCache    bool      `json:"scratch_cache,omitempty"`
@@ -470,9 +472,10 @@ func validWorkerTask(task workerTask) bool {
 		return validWorkerImage(task.Image) && len(task.JIT) > 0 && len(task.JIT) <= workerJITLimit &&
 			task.CPUs >= 0 && task.CPUs <= 1_000_000 && (task.CPUs == 0 || task.CPUs >= 0.01) &&
 			task.MemoryMiB >= 0 && task.MemoryMiB <= (1<<63-1)>>20 && (task.MemoryMiB == 0 || task.MemoryMiB >= 6) &&
+			validPidsLimit(task.PidsLimit) &&
 			task.CacheRepository >= 0 && (!task.ScratchCache || task.CacheRepository > 0)
 	case "remove":
-		return task.Image == "" && task.JIT == "" && task.CPUs == 0 && task.MemoryMiB == 0 &&
+		return task.Image == "" && task.JIT == "" && task.CPUs == 0 && task.MemoryMiB == 0 && task.PidsLimit == 0 &&
 			!task.Unprivileged && task.CacheRepository == 0 && !task.ScratchCache
 	default:
 		return false

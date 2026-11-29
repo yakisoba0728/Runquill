@@ -124,14 +124,21 @@ func webhook(q *queue, api *github, secret []byte, panel *panelState) http.Handl
 						w.WriteHeader(http.StatusAccepted)
 						return
 					}
-					if transientGitHubError(err) {
-						// GitHub does not redeliver a failed webhook. The scheduler repeats this check before it
-						// requests a token or registers a runner, so record the job instead of losing it.
-						slog.Warn("verify webhook repository access; checking again before launch", "job", job.id, "error", err)
-					} else if err != nil {
+					var scopeErr scopeMismatchError
+					if errors.As(err, &scopeErr) && api.polling != nil && api.polling() {
+						// The installation covers repositories outside the configured scope. The poller finds the
+						// job once the scope matches, so leave the job out of the queue until then.
 						slog.Warn("verify webhook repository access", "job", job.id, "error", err)
 						w.WriteHeader(http.StatusServiceUnavailable)
 						return
+					}
+					if err != nil {
+						// GitHub does not redeliver a failed webhook, so a refused App JWT, a refused lookup or, with
+						// polling off, a scope mismatch would lose the job. The scheduler repeats this check before
+						// it requests a token or registers a runner, retrying with the reason in the panel or
+						// discarding a job outside the installation, and applies the public repository and fork
+						// checks after it.
+						slog.Warn("verify webhook repository access; checking again before launch", "job", job.id, "error", err)
 					}
 				}
 				job.discoverySource = "webhook"

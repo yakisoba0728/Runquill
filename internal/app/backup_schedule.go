@@ -26,12 +26,38 @@ type backupScheduleConfig struct {
 	interval   time.Duration
 	dir        string
 	keep       int
-	passphrase []byte // nil writes unsealed backups
+	passphrase []byte // the passphrase at startup; nil writes unsealed backups
+	getenv     func(string) string
 	s3         *s3Config
 }
 
-func (c *backupScheduleConfig) secrets() []string {
+// currentPassphrase reads the passphrase source again for each sealed run, so
+// a rotated passphrase file, such as an updated Kubernetes Secret volume, seals
+// the next backup.
+func (c *backupScheduleConfig) currentPassphrase() ([]byte, error) {
+	if c.getenv == nil {
+		return c.passphrase, nil
+	}
+	passphrase, err := backupPassphrase(c.getenv, "")
+	if err == nil {
+		err = backupseal.CheckPassphrase(passphrase)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errPassphraseReload, err)
+	}
+	return passphrase, nil
+}
+
+// errPassphraseReload marks a run that could not read the passphrase. A file
+// that is being rewritten can be briefly empty, so the schedule retries sooner.
+var errPassphraseReload = errors.New("reload the backup passphrase")
+
+// secrets lists the values to redact, including passphrases a run read since startup.
+func (c *backupScheduleConfig) secrets(used ...[]byte) []string {
 	secrets := []string{string(c.passphrase)}
+	for _, passphrase := range used {
+		secrets = append(secrets, string(passphrase))
+	}
 	if c.s3 != nil {
 		secrets = append(secrets, c.s3.secrets()...)
 	}
@@ -45,7 +71,7 @@ func loadBackupScheduleConfig(getenv func(string) string) (*backupScheduleConfig
 	if raw == "" {
 		return nil, nil
 	}
-	cfg := &backupScheduleConfig{keep: defaultBackupKeep}
+	cfg := &backupScheduleConfig{keep: defaultBackupKeep, getenv: getenv}
 	var err error
 	cfg.interval, err = time.ParseDuration(raw)
 	if err != nil || cfg.interval < backupMinInterval {
@@ -165,14 +191,23 @@ func runBackupSchedule(ctx context.Context, deps backupScheduleDeps) {
 	}
 	deps.defaults()
 	wait := firstBackupWait(deps)
+	retry := deps.firstDelay
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-deps.after(wait):
 		}
-		runScheduledBackup(ctx, deps)
 		wait = deps.config.interval
+		// A passphrase file that is being rewritten can be briefly empty or
+		// missing. Retry such a run sooner, doubling the delay until it reaches
+		// the interval, and keep failing closed in the meantime.
+		switch err := runScheduledBackup(ctx, deps); {
+		case !errors.Is(err, errPassphraseReload):
+			retry = deps.firstDelay
+		case retry < wait:
+			wait, retry = retry, retry*2
+		}
 	}
 }
 
@@ -198,23 +233,35 @@ func latestLocalBackupTime(dir string) (time.Time, bool) {
 	return at, err == nil
 }
 
-func runScheduledBackup(ctx context.Context, deps backupScheduleDeps) {
+// runScheduledBackup returns the error of the local backup, if any.
+func runScheduledBackup(ctx context.Context, deps backupScheduleDeps) (backupErr error) {
 	deps.defaults()
 	defer deps.notifyOutcome(ctx)
+	// The passphrase this run read joins the redaction list.
+	var passphrase []byte
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			message := redactSecrets(fmt.Sprint(recovered), deps.config.secrets()...)
+			message := redactSecrets(fmt.Sprint(recovered), deps.config.secrets(passphrase)...)
 			slog.Warn("scheduled backup panicked", "error", message)
 			deps.status.update(func(s *backupSnapshot) { s.Error = "scheduled backup panicked: " + message })
 		}
 	}()
 	started := deps.now()
-	name, size, err := takeScheduledBackup(ctx, deps, started)
-	if ctx.Err() != nil {
-		return
+	var name string
+	var size int64
+	var err error
+	if deps.config.passphrase != nil {
+		passphrase, err = deps.config.currentPassphrase()
 	}
+	if err == nil {
+		name, size, err = takeScheduledBackup(ctx, deps, started, passphrase)
+	}
+	if ctx.Err() != nil {
+		return err
+	}
+	backupErr = err
 	if err != nil {
-		message := redactSecrets(err.Error(), deps.config.secrets()...)
+		message := redactSecrets(err.Error(), deps.config.secrets(passphrase)...)
 		slog.Warn("scheduled backup failed", "error", message)
 		deps.status.update(func(s *backupSnapshot) { s.LastAttempt, s.Error = started, message })
 	} else {
@@ -225,33 +272,35 @@ func runScheduledBackup(ctx context.Context, deps backupScheduleDeps) {
 		})
 	}
 	if deps.s3 == nil {
-		return
+		return backupErr
 	}
 	// Catch-up runs even when this tick's backup failed.
 	local, listErr := listLocalBackups(deps.config.dir)
 	result, err := deps.s3.syncRemote(ctx, deps.config.dir, local)
 	err = errors.Join(listErr, err)
 	if ctx.Err() != nil {
-		return
+		return backupErr
 	}
 	deps.status.update(func(s *backupSnapshot) {
 		s.RemotePending = result.pending
 		if err != nil {
-			s.Remote, s.RemoteError = "failed", redactSecrets(err.Error(), deps.config.secrets()...)
+			s.Remote, s.RemoteError = "failed", redactSecrets(err.Error(), deps.config.secrets(passphrase)...)
 			return
 		}
 		s.Remote, s.RemoteAt, s.RemoteError = "uploaded", deps.now(), ""
 	})
 	if err != nil {
-		slog.Warn("upload scheduled backups", "error", redactSecrets(err.Error(), deps.config.secrets()...), "pending", result.pending)
+		slog.Warn("upload scheduled backups", "error", redactSecrets(err.Error(), deps.config.secrets(passphrase)...), "pending", result.pending)
 	} else if len(result.uploaded) > 0 {
 		slog.Info("uploaded scheduled backups", "names", result.uploaded)
 	}
+	return backupErr
 }
 
-// takeScheduledBackup writes a verified backup under a temporary name,
-// publishes it under its final name and then prunes the oldest copies.
-func takeScheduledBackup(ctx context.Context, deps backupScheduleDeps, at time.Time) (string, int64, error) {
+// takeScheduledBackup writes a verified backup under a temporary name, sealed
+// with passphrase unless it is nil, publishes it under its final name and then
+// prunes the oldest copies.
+func takeScheduledBackup(ctx context.Context, deps backupScheduleDeps, at time.Time, passphrase []byte) (string, int64, error) {
 	cfg := deps.config
 	identity, err := currentQueueBackupIdentity()
 	if err != nil {
@@ -273,9 +322,9 @@ func takeScheduledBackup(ctx context.Context, deps backupScheduleDeps, at time.T
 		return "", 0, err
 	}
 	artifact := plain
-	if cfg.passphrase != nil {
+	if passphrase != nil {
 		artifact = filepath.Join(stage, name)
-		if err := sealFileTo(ctx, plain, artifact, cfg.passphrase); err != nil {
+		if err := sealFileTo(ctx, plain, artifact, passphrase); err != nil {
 			return "", 0, err
 		}
 	}

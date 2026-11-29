@@ -320,10 +320,16 @@ func TestDockerRunnerToolCache(t *testing.T) {
 	}
 	tag := fmt.Sprintf("runquill-toolcache:%d", time.Now().UnixNano())
 	alternate := tag + "-alternate"
+	// The alternate base can be a release image whose entrypoint still passes --jitconfig in argv.
 	script := `#!/bin/bash
 set -euo pipefail
+legacy_argv=LEGACY_ARGV
 test "$(id -u)" = 1001
-test "$1" = --jitconfig
+mode=${ACTIONS_RUNNER_INPUT_JITCONFIG:-}
+if [ "$#" -ne 0 ]; then
+  if [ -z "$legacy_argv" ] || [ "$#" -ne 2 ] || [ "$1" != --jitconfig ]; then exit 3; fi
+  mode=$2
+fi
 test "$RUNNER_TOOL_CACHE" = /home/runner/.cache/tools
 test -d "$RUNNER_TOOL_CACHE" -a -w "$RUNNER_TOOL_CACHE"
 test "$(stat -c %u "$RUNNER_TOOL_CACHE")" = 1001
@@ -331,7 +337,7 @@ test "$(stat -c %u "$RUNNER_TOOL_CACHE")" = 1001
 platform="$ID:$VERSION_ID"
 marker="$RUNNER_TOOL_CACHE/node/22.0.0/x64.complete"
 packages="/home/runner/.cache/runquill-test-package"
-case "$2" in
+case "$mode" in
   write) mkdir -p "$(dirname "$marker")"; echo "$platform" > "$marker"; touch "$packages" ;;
   present) test "$(cat "$marker")" = "$platform"; test -f "$packages" ;;
   absent-image) test ! -e "$marker"; test -f "$packages" ;;
@@ -342,10 +348,10 @@ printf 'runquill-test-platform=%s\n' "$platform"
 `
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
-	buildDockerTestRunner(t, ctx, image, tag, script)
+	buildDockerTestRunner(t, ctx, image, tag, strings.Replace(script, "LEGACY_ARGV", "", 1))
 	alternateBase := os.Getenv("RUNQUILL_TEST_DOCKER_ALTERNATE_IMAGE")
 	if alternateBase != "" {
-		buildDockerTestRunner(t, ctx, alternateBase, alternate, script)
+		buildDockerTestRunner(t, ctx, alternateBase, alternate, strings.Replace(script, "LEGACY_ARGV", "1", 1))
 	} else {
 		buildAlternate := exec.CommandContext(ctx, "docker", "build", "-t", alternate, "-")
 		buildAlternate.Stdin = strings.NewReader("FROM " + tag + "\nLABEL io.runquill.test.variant=alternate\n")
@@ -440,8 +446,8 @@ func TestDockerRunner(t *testing.T) {
 		"run.sh": `#!/bin/bash
 set -euo pipefail
 test "$(id -un)" = runner
-test "$1" = --jitconfig
-test "$2" = test-config
+test "$#" -eq 0
+test "$ACTIONS_RUNNER_INPUT_JITCONFIG" = test-config
 test ! -e /run/runquill-jit
 test "$(cat /proc/1/cgroup)" = '0::/'
 printf 'FROM alpine:3.23\nRUN echo runquill > /result\n' | docker build -t runquill-built -

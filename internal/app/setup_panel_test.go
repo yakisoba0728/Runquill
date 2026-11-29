@@ -66,7 +66,8 @@ func TestGuidedPanelSetupReusesInstalledAppAndSavesPrivateConfig(t *testing.T) {
 			t.Fatal(ctx.Err())
 		}
 	}
-	response, err := gh.Client().Get(browserURL)
+	browser, base := setupBrowser(t, browserURL)
+	response, err := browser.Get(browserURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,13 +85,13 @@ func TestGuidedPanelSetupReusesInstalledAppAndSavesPrivateConfig(t *testing.T) {
 	values := url.Values{"state": {state[1]}, "client_id": {"client-fixture"}, "client_secret": {secret}, "bootstrap_id": {"321"}}
 	submit := func(from string, expected int) {
 		t.Helper()
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, browserURL, strings.NewReader(values.Encode()))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, base, strings.NewReader(values.Encode()))
 		if err != nil {
 			t.Fatal(err)
 		}
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.Header.Set("Origin", from)
-		res, err := gh.Client().Do(req)
+		res, err := browser.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -102,9 +103,9 @@ func TestGuidedPanelSetupReusesInstalledAppAndSavesPrivateConfig(t *testing.T) {
 	}
 	submit("https://other.example.com", http.StatusBadRequest)
 	values.Set("client_secret", secret+"\nCOMPOSE_FILE=other.yaml")
-	submit(strings.TrimSuffix(browserURL, "/"), http.StatusBadRequest)
+	submit(strings.TrimSuffix(base, "/"), http.StatusBadRequest)
 	values.Set("client_secret", secret)
-	submit(strings.TrimSuffix(browserURL, "/"), http.StatusOK)
+	submit(strings.TrimSuffix(base, "/"), http.StatusOK)
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +187,8 @@ func TestOrganizationPanelSetupUsesAppCredentialsAndAsksForAdministrator(t *test
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	resp, err := http.Get(browserURL)
+	browser, base := setupBrowser(t, browserURL)
+	resp, err := browser.Get(browserURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,20 +199,28 @@ func TestOrganizationPanelSetupUsesAppCredentialsAndAsksForAdministrator(t *test
 		bytes.Contains(body, []byte(`name="client_id"`)) || bytes.Contains(body, []byte(`settings/applications/new`)) {
 		t.Fatal("organization setup must ask for an administrator only")
 	}
-	form := url.Values{"state": {string(state[1])}, "bootstrap_id": {"42"}, "client_id": {"other-client"}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, browserURL, strings.NewReader(form.Encode()))
-	if err != nil {
-		t.Fatal(err)
+	post := func(client *http.Client, bootstrapID string) int {
+		t.Helper()
+		form := url.Values{"state": {string(state[1])}, "bootstrap_id": {bootstrapID}, "client_id": {"other-client"}}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, base, strings.NewReader(form.Encode()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", strings.TrimSuffix(base, "/"))
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
 	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Origin", strings.TrimSuffix(browserURL, "/"))
-	resp, err = http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
+	// Another local user who read the state still cannot name the first administrator.
+	if status := post(&http.Client{Timeout: 2 * time.Second}, "666"); status != http.StatusUnauthorized {
+		t.Fatalf("administrator form without the setup cookie returned HTTP %d", status)
 	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("administrator form returned HTTP %d", resp.StatusCode)
+	if status := post(browser, "42"); status != http.StatusOK {
+		t.Fatalf("administrator form returned HTTP %d", status)
 	}
 	if err := <-done; err != nil {
 		t.Fatal(err)

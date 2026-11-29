@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -155,6 +156,52 @@ func TestAPIClientRefusesCrossOriginRedirects(t *testing.T) {
 	}
 	if _, _, err := client.jobHistory(t.Context(), jobHistoryQuery{}); err != nil {
 		t.Fatalf("same-origin redirect: %v", err)
+	}
+}
+
+// RUNQUILL_URL is documented as a copy of RUNQUILL_PANEL_URL, which may name
+// the scheme's default port; the panel must still recognise its own host.
+func TestAPIClientDropsTheDefaultPort(t *testing.T) {
+	q, err := openQueue(filepath.Join(t.TempDir(), "queue.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(q.close)
+	cfg, err := parsePanelOAuthConfig("https://panel.example.com:443", "client", "secret", "101")
+	if err != nil {
+		t.Fatal(err)
+	}
+	access, err := newPanelAccess(t.Context(), q.DB, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.Exec(`INSERT INTO panel_users(github_id, login, role) VALUES (102, 'viewer', 'viewer')`); err != nil {
+		t.Fatal(err)
+	}
+	handler := panelHandler(newPanel(config{}), access, true)
+	client, err := newAPIClient("https://panel.example.com:443/", mcpToken(t, q, 102, "fleet:read"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if client.base.String() != "https://panel.example.com" {
+		t.Fatalf("client origin %s", client.base)
+	}
+	// Serve the panel in process, with the Host header the request would carry.
+	client.http.Transport = panelTransport(func(r *http.Request) (*http.Response, error) {
+		server := r.Clone(r.Context())
+		server.Host, server.RequestURI = r.URL.Host, r.URL.RequestURI()
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, server)
+		return rec.Result(), nil
+	})
+	if _, _, err := client.snapshot(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, origin := range []string{"http://localhost:80", "https://panel.example.com:443"} {
+		client, err := newAPIClient(origin, testAPIToken)
+		if err != nil || client.base.Port() != "" {
+			t.Fatalf("newAPIClient(%q): %v, %v", origin, client, err)
+		}
 	}
 }
 

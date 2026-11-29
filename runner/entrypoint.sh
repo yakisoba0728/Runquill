@@ -63,7 +63,10 @@ if [[ "${RUNQUILL_RUNNER_MODE:-dind}" == plain ]]; then
     if [[ -z "${jit_config:-}" ]]; then
         read_jit
     fi
-    exec ./run.sh --jitconfig "$jit_config"
+    # The runner reads ACTIONS_RUNNER_INPUT_JITCONFIG as --jitconfig and removes it from its own
+    # environment, so job steps never inherit it. Unlike argv, a process environment is readable
+    # only by its own user and root, so `ps` on the host cannot show the credential.
+    ACTIONS_RUNNER_INPUT_JITCONFIG=$jit_config exec ./run.sh
 fi
 
 # VFS works when the outer Docker host also uses an overlay filesystem.
@@ -84,9 +87,11 @@ while ((SECONDS < docker_deadline)); do
             read_jit
         fi
         # Drop privileges without a signal-relaying process between us and run.sh.
-        HOME=/home/runner SHELL=/bin/bash USER=runner LOGNAME=runner \
-            setpriv --reuid runner --regid runner --init-groups ./run.sh --jitconfig "$jit_config" &
+        # The credential goes only into run.sh's environment, as in plain mode above.
+        HOME=/home/runner SHELL=/bin/bash USER=runner LOGNAME=runner ACTIONS_RUNNER_INPUT_JITCONFIG=$jit_config \
+            setpriv --reuid runner --regid runner --init-groups ./run.sh &
         runner_pid=$!
+        unset jit_config
         status=0
         wait "$runner_pid" || status=$?
         runner_pid=
