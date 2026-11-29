@@ -69,18 +69,22 @@ func (p *poller) run(ctx context.Context, ops *operations) {
 		if p.panel != nil {
 			p.panel.markPoll(last, err == nil)
 		}
-		rateBlockedUntil = time.Time{}
-		var apiErr *githubError
-		if errors.As(err, &apiErr) && !apiErr.retryAt.IsZero() {
-			backoff = min(max(time.Minute, 2*backoff), 10*time.Minute)
-			rateBlockedUntil = last.Add(max(backoff, time.Until(apiErr.retryAt)))
-		} else {
-			backoff = 0
-		}
+		rateBlockedUntil, backoff = pollRateBlock(err, backoff, last)
 		if err != nil {
 			slog.Warn("GitHub poll failed", "error", err, "retry_in", max(state.interval, time.Until(rateBlockedUntil)))
 		}
 	}
+}
+
+// pollRateBlock returns when the next sweep may start after a sweep that ended at last with err,
+// or zero, and the backoff that doubles from one to ten minutes over consecutive rate limits.
+func pollRateBlock(err error, backoff time.Duration, last time.Time) (time.Time, time.Duration) {
+	var apiErr *githubError
+	if !errors.As(err, &apiErr) || apiErr.retryAt.IsZero() {
+		return time.Time{}, 0
+	}
+	backoff = min(max(time.Minute, 2*backoff), 10*time.Minute)
+	return last.Add(max(backoff, apiErr.retryAt.Sub(last))), backoff
 }
 
 func (p *poller) sweep(ctx context.Context) (err error) {
