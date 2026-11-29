@@ -60,7 +60,7 @@ export function sample(name: Scenario) {
       retry_reason: "waiting for runner image " + runnerImage + "-debian13 on local",
       diagnostic: { code: "waiting_scheduler", message: "Waiting for Runquill to assign an available runner." },
       timing: timing("webhook", 10, 9) }),
-    job(4828, "pattern-kit", "RETRY", "", { pool: "build", retry_at: at(-12), runner_label: "runquill-18062-1-os__ubuntu2004__check",
+    job(4828, "pattern-kit", "RETRY", "", { pool: "build", retry_at: at(-300), runner_label: "runquill-18062-1-os__ubuntu2004__check",
       runner_os: "ubuntu2004",
       retry_reason: 'select runner image: runner image "ubuntu2004" is not in the runner image catalogue; add it to RUNQUILL_RUNNER_IMAGES',
       timing: timing("poll", 73, 58) }),

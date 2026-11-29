@@ -6,16 +6,25 @@ import { createRoot } from "react-dom/client";
 import { answerSamples, onUnauthorized, request, type ApiError } from "./api";
 import { preferredLanguage, setLanguage } from "./i18n";
 import { live } from "./live";
-import { setUser } from "./session";
+import { setUser, useUser, watchUser } from "./session";
 import { Shell } from "./Shell";
 import { SignIn, takeSignInReason } from "./SignIn";
 import type { User } from "./types";
 
 const root = createRoot(document.getElementById("root")!);
+let unwatch = () => {};
 
 function signedOut(reason: string, focus: boolean) {
   live.stop();
+  unwatch();
+  setUser(null);
   root.render(<SignIn reason={reason} focus={focus} />);
+}
+
+/** The shell follows the session store, so a role read again from /api/me re-renders the nav and the screen. */
+function LiveShell() {
+  const user = useUser();
+  return user ? <Shell user={user} /> : null;
 }
 
 async function start() {
@@ -38,8 +47,9 @@ async function start() {
   // Any later 401 (a request or /snapshot) ends the session: the shell unmounts, closing open dialogs.
   onUnauthorized(() => signedOut("Your session ended. Sign in again to view the fleet.", true));
   setUser(user);
+  unwatch = watchUser();
   live.start();
-  root.render(<Shell user={user} />);
+  root.render(<LiveShell />);
 }
 
 void start();

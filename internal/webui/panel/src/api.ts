@@ -15,6 +15,19 @@ export function signalUnauthorized() {
   unauthorized();
 }
 
+let forbidden: (path: string) => void = () => {};
+
+/** session.ts registers here: a 403 may mean the user's role changed, so the panel checks /api/me again. */
+export function onForbidden(handler: (path: string) => void) {
+  forbidden = handler;
+}
+
+function refused(path: string, response: Response, error: ApiError) {
+  if (response.status === 401) unauthorized();
+  if (response.status === 403) forbidden(path);
+  return error;
+}
+
 /**
  * Every failed request. Most handlers answer with a plain-text sentence; some send JSON {error, code, pull_request}.
  * status is 0 when no response arrived.
@@ -97,9 +110,7 @@ export async function request<T>(path: string, { method = "GET", data, timeout =
     throw unreachable(error, signal);
   }
   if (!response.ok) {
-    const error = new ApiError(response.status, await response.text().catch(() => ""));
-    if (response.status === 401) unauthorized();
-    throw error;
+    throw refused(path, response, new ApiError(response.status, await response.text().catch(() => "")));
   }
   return (response.status === 204 ? null : await response.json()) as T;
 }
@@ -118,9 +129,7 @@ export async function stream(path: string, { signal }: { signal?: AbortSignal } 
     throw unreachable(error, signal);
   }
   if (!response.ok) {
-    const error = new ApiError(response.status, await response.text().catch(() => ""));
-    if (response.status === 401) unauthorized();
-    throw error;
+    throw refused(path, response, new ApiError(response.status, await response.text().catch(() => "")));
   }
   return response;
 }
@@ -138,9 +147,7 @@ export async function download(path: string, type: string, progress: (received: 
     throw unreachable(error);
   }
   if (!response.ok) {
-    const error = new ApiError(response.status, await response.text().catch(() => ""));
-    if (response.status === 401) unauthorized();
-    throw error;
+    throw refused(path, response, new ApiError(response.status, await response.text().catch(() => "")));
   }
   const total = Number(response.headers.get("Content-Length")) || 0;
   const chunks: Uint8Array<ArrayBuffer>[] = [];

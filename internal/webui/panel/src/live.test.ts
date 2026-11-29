@@ -7,10 +7,12 @@ class FakeEventSource extends EventTarget {
   static OPEN = 1;
   static CLOSED = 2;
   static last: FakeEventSource;
+  static all: FakeEventSource[] = [];
   readyState = 0;
   constructor(public url: string) {
     super();
     FakeEventSource.last = this;
+    FakeEventSource.all.push(this);
   }
   close() {
     this.readyState = 2;
@@ -35,6 +37,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   hidden = false;
   fetchStatus = 200;
+  FakeEventSource.all = [];
   vi.stubGlobal("EventSource", FakeEventSource);
   vi.stubGlobal("fetch", vi.fn(async () => (fetchStatus === 0
     ? Promise.reject(new TypeError("offline"))
@@ -111,6 +114,49 @@ describe("live", () => {
     hidden = true;
     document.dispatchEvent(new Event("visibilitychange"));
     expect(live.get().connection).toBe("connecting"); // stopped: no longer reacts
+  });
+
+  it("abandons a poll still running when the tab hides, so showing it again opens one stream", async () => {
+    const live = createLive();
+    live.start();
+    const first = FakeEventSource.last;
+    first.readyState = 2;
+    first.dispatchEvent(new Event("error")); // closed: poll every 3s, try the stream again after 60s
+    await vi.advanceTimersByTimeAsync(58000);
+    expect(live.get().connection).toBe("polling");
+    let answer: (response: Response) => void = () => {};
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))));
+    await vi.advanceTimersByTimeAsync(2000); // the poll at 60s waits for /snapshot
+    expect(fetch).toHaveBeenCalledOnce();
+    hidden = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+    hidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+    const second = FakeEventSource.last;
+    expect(second).not.toBe(first);
+    answer(new Response(JSON.stringify({ sampled_at: "late" })));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(FakeEventSource.last).toBe(second); // no third stream left open beside it
+    expect(FakeEventSource.all.filter((stream) => stream.readyState !== 2)).toEqual([second]);
+    expect(live.get().snapshot?.sampled_at).not.toBe("late");
+    live.stop();
+    expect(FakeEventSource.all.every((stream) => stream.readyState === 2)).toBe(true);
+  });
+
+  it("ignores events from a stream it has replaced", () => {
+    const live = createLive();
+    live.start();
+    const first = FakeEventSource.last;
+    first.opened();
+    first.send({ sampled_at: "a" });
+    hidden = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+    hidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+    first.send({ sampled_at: "stale" });
+    first.dispatchEvent(new Event("open"));
+    expect(live.get()).toMatchObject({ connection: "connecting", snapshot: { sampled_at: "a" } });
+    live.stop();
   });
 
   it("ends the session when /snapshot answers 401", async () => {

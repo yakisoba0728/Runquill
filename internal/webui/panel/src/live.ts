@@ -28,6 +28,7 @@ export function createLive() {
   let failures = 0;
   let retryStreamAt = 0;
   let stopped = true; // no connection held right now
+  let polling: AbortController | null = null; // the /snapshot read in flight; close() abandons it
   let enabled = false; // signed in and started: a visible tab reconnects
 
   function set(patch: Partial<LiveState>) {
@@ -44,6 +45,8 @@ export function createLive() {
 
   function close() {
     stopped = true;
+    polling?.abort();
+    polling = null;
     stream?.close();
     stream = null;
     clearTimeout(timer);
@@ -65,12 +68,14 @@ export function createLive() {
     const events = new EventSource("./api/events");
     stream = events;
     events.addEventListener("open", () => {
+      if (stream !== events) return;
       clearTimeout(watchdog);
       clearTimeout(quiet);
       watchdog = undefined;
       set({ connection: "live" });
     });
     events.addEventListener("snapshot", (event) => {
+      if (stream !== events) return;
       try {
         receive(JSON.parse((event as MessageEvent).data));
       } catch (error) {
@@ -105,8 +110,9 @@ export function createLive() {
     void poll();
   }
 
-  async function fetchSnapshot(): Promise<Snapshot | null> {
-    const response = await fetch("./snapshot", { cache: "no-store", signal: AbortSignal.timeout(5000) });
+  async function fetchSnapshot(signal?: AbortSignal): Promise<Snapshot | null> {
+    const deadline = AbortSignal.timeout(5000);
+    const response = await fetch("./snapshot", { cache: "no-store", signal: signal ? AbortSignal.any([signal, deadline]) : deadline });
     if (response.status === 401) {
       stop();
       signalUnauthorized();
@@ -116,15 +122,22 @@ export function createLive() {
     return response.json();
   }
 
+  // A poll still waiting for /snapshot when the tab is hidden (or the panel stops) is aborted by close(), so it can
+  // neither store its answer nor open a second stream next to the one connect() opens when the tab shows again.
   async function poll() {
     clearTimeout(timer);
     if (stopped) return;
+    const controller = new AbortController();
+    polling = controller;
     try {
-      const snapshot = await fetchSnapshot();
-      if (!snapshot) return;
+      const snapshot = await fetchSnapshot(controller.signal);
+      if (controller.signal.aborted || !snapshot) return;
       receive(snapshot);
     } catch {
+      if (controller.signal.aborted) return;
       failures++;
+    } finally {
+      if (polling === controller) polling = null;
     }
     if (stopped || document.hidden) return;
     if (!failures && typeof EventSource === "function" && Date.now() >= retryStreamAt) return open();
@@ -169,7 +182,7 @@ export function createLive() {
       if (stopped) return;
       try {
         const snapshot = await fetchSnapshot();
-        if (snapshot) receive(snapshot);
+        if (snapshot && !stopped) receive(snapshot);
       } catch {}
     },
     /** The sample panel: one fixed snapshot, no connection. */

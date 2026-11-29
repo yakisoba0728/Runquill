@@ -144,6 +144,13 @@ export function Shell({ user, sample }: { user: User | null; sample?: Sample }) 
   useLayoutEffect(() => {
     if (resolved?.redirect) navigate(resolved.redirect, { replace: true });
   }, [resolved]);
+  // A role read again from /api/me (session.ts): say so; the screen remounts below, so its controls follow the role.
+  const role = user?.role;
+  const shownRole = useRef(role);
+  useEffect(() => {
+    if (role && shownRole.current && role !== shownRole.current) toast(t("Your role changed to {role}.", { role: t(roleNames[role]) }));
+    shownRole.current = role;
+  }, [role]);
 
   const snapshot = useLive((s) => s.snapshot);
   const counts = useMemo(() => summary(snapshot), [snapshot]);
@@ -281,7 +288,7 @@ export function Shell({ user, sample }: { user: User | null; sample?: Sample }) 
       >
         {sample && <DemoBand sample={sample} />}
         <Notices />
-        <ScreenBoundary key={screen.id}>
+        <ScreenBoundary key={screen.id + ":" + (role ?? "")}>
           <Suspense fallback={null}><Content route={route} /></Suspense>
         </ScreenBoundary>
       </AppShell>
