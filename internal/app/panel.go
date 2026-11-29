@@ -295,7 +295,7 @@ func panelHandler(panel *panelState, access *panelAccess, v2 bool) http.Handler 
 		}
 		validHost := isPanelLoopback(host)
 		if access != nil {
-			validHost = strings.EqualFold(r.Host, access.cfg.host)
+			validHost = panelHostMatches(r.Host, access.cfg)
 		}
 		if !validHost {
 			http.Error(w, "Use the configured panel address.", http.StatusForbidden)
@@ -311,6 +311,26 @@ func panelHandler(panel *panelState, access *panelAccess, v2 bool) http.Handler 
 		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+// panelHostMatches compares a request's Host with the configured host, which
+// parsePanelURL stored without the scheme's default port. Only a well-formed
+// host:port whose port is that default loses it.
+func panelHostMatches(requestHost string, cfg panelOAuthConfig) bool {
+	defaultPort := "80"
+	if cfg.secure {
+		defaultPort = "443"
+	}
+	// Brackets are kept for, and only for, an IPv6 literal.
+	host, port, err := net.SplitHostPort(requestHost)
+	ipv6 := strings.Contains(host, ":")
+	if err == nil && port == defaultPort && ipv6 == strings.HasPrefix(requestHost, "[") {
+		requestHost = host
+		if ipv6 {
+			requestHost = "[" + host + "]"
+		}
+	}
+	return strings.EqualFold(requestHost, cfg.host)
 }
 
 func runPanelDemo(ctx context.Context, port uint) error {

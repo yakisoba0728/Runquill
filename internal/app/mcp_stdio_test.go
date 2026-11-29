@@ -219,6 +219,47 @@ func TestMCPStdioCancellation(t *testing.T) {
 }
 
 // An id-less panel error, such as the busy answer, still answers the request.
+// A string id with characters that JSON encoders may escape must still match
+// its answer, whether the panel echoes it escaped or not.
+func TestMCPStdioMatchesIDsByValue(t *testing.T) {
+	id := "req<1>&" + string(rune(0x2028))
+	escape := func(hex string) string { return `\` + "u" + hex } // a JSON escape, spelled out
+	f, server, _ := mcpStdioServer(t)
+	t.Setenv("RUNQUILL_URL", server.URL)
+	t.Setenv("RUNQUILL_TOKEN", f.read)
+	// Written by hand: json.Marshal would escape the id the way the panel does.
+	line := strings.Replace(mcpLine("ID", "tools/list", map[string]any{"_meta": mcpMeta(mcpVersion)}), `"ID"`, `"`+id+`"`, 1)
+	code, replies, anonymous, stderr := runMCPStdio(t, line)
+	if code != 0 || len(replies) != 1 || len(anonymous) != 0 {
+		t.Fatalf("exit %d, replies %+v, anonymous %q: %s", code, replies, anonymous, stderr)
+	}
+	for _, r := range replies {
+		var got string
+		if json.Unmarshal(r.ID, &got) != nil || got != id || r.Error != nil || len(r.Result["tools"].([]any)) != len(mcpTools) {
+			t.Fatalf("reply %s: %+v", r.ID, r)
+		}
+	}
+	if rec := f.post(line, map[string]string{"MCP-Protocol-Version": mcpVersion, "Mcp-Method": "tools/list"}); rec.Code != 200 || strings.Contains(rec.Body.String(), escape("003c")) {
+		t.Fatalf("the panel HTML-escaped the id: %s", rec.Body)
+	}
+
+	escaped := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"jsonrpc":"2.0","id":"`+escape("0071")+`","result":{}}`)
+	}))
+	defer escaped.Close()
+	t.Setenv("RUNQUILL_URL", escaped.URL)
+	_, replies, _, _ = runMCPStdio(t, mcpLine("q", "tools/list", map[string]any{"_meta": mcpMeta(mcpVersion)}))
+	if len(replies) != 1 {
+		t.Fatalf("escaped id: %+v", replies)
+	}
+	for _, r := range replies {
+		if r.Error != nil || r.Result == nil {
+			t.Fatalf("escaped id: %+v", r)
+		}
+	}
+}
+
 func TestMCPStdioAnswersIDlessErrors(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mcpWriteError(w, http.StatusTooManyRequests, nil, rpcInternalError, "Too many MCP requests are running. Try again shortly.", nil)

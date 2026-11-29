@@ -241,6 +241,7 @@ func Check(path string, src []byte, options CheckOptions) []Finding {
 		add(1, "", severityWarning, "permissions", "The workflow does not set permissions, so jobs get the repository's default GITHUB_TOKEN permissions. Add a top-level permissions block.")
 	}
 	events := d.workflowEvents()
+	reusableDefinition := d.reusableDefinition()
 	type labelled struct {
 		job, suffix string
 		line        int
@@ -267,6 +268,9 @@ func Check(path string, src []byte, options CheckOptions) []Finding {
 		}
 		if info.problem != "" {
 			add(line, j.id, severityWarning, "runs-on", info.problem+".")
+		}
+		if info.runquill && reusableDefinition {
+			add(line, j.id, severityWarning, "reusable-route", "This file is a reusable workflow (workflow_call), so github.run_id and github.run_attempt are the caller's. Two calls of this workflow in one run, or a caller job with the same suffix, build the same Runquill label and can take each other's runner. Move the job into the calling workflow, or call this workflow at most once per run.")
 		}
 		if info.suffix != "" {
 			for _, other := range routes {

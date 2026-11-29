@@ -672,7 +672,7 @@ func TestDockerRunnerCatalogueImages(t *testing.T) {
 			tag := fmt.Sprintf("runquill-os-%s:%d", entry.Label, time.Now().UnixNano())
 			files := map[string]string{
 				"Dockerfile": "FROM " + entry.Image + "\nCOPY --chmod=755 run.sh /home/runner/run.sh\n",
-				"run.sh": "#!/bin/bash\nset -euo pipefail\ntest \"$1\" = --jitconfig\ntest \"$2\" = test-config\n" +
+				"run.sh": "#!/bin/bash\nset -euo pipefail\ntest \"$#\" -eq 0\ntest \"$ACTIONS_RUNNER_INPUT_JITCONFIG\" = test-config\n" +
 					". /etc/os-release\necho \"os=$ID$VERSION_ID\"\n",
 			}
 			for name, content := range files {

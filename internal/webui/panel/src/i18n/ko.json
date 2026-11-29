@@ -919,6 +919,7 @@
   "invalid worker pool {name}: named pools require at least one Docker host": "워커 풀 {name}: 이름을 지정한 풀에는 Docker 호스트가 하나 이상 필요합니다.",
   "worker pool {name}: cpus must be zero or between 0.01 and 1000000": "워커 풀 {name}: CPU 한도는 0이거나 0.01~1000000 사이여야 합니다.",
   "worker pool {name}: memory_mib must be zero or at least 6 MiB, within a 64-bit byte count": "워커 풀 {name}: 메모리 한도는 0이거나 6MiB 이상이어야 합니다.",
+  "worker pool {name}: pids_limit must be -1, 0 or between 1 and {n}": "워커 풀 {name}: 프로세스 한도는 -1, 0 또는 1~{n} 사이여야 합니다.",
   "worker pool {name}: image must be a Docker image reference": "워커 풀 {name}: 러너 이미지는 Docker 이미지 주소여야 합니다.",
   "worker pool {name}: invalid repository {repo}": "워커 풀 {name}: 저장소 {repo}가 올바르지 않습니다.",
   "Docker host {host} appears more than once in worker pools ({pools})": "Docker 호스트 {host}가 여러 워커 풀에 속해 있습니다({pools}).",

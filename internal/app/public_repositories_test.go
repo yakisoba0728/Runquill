@@ -301,6 +301,15 @@ func TestSchedulerWaitsWhileForkRunsWantRunquillRunners(t *testing.T) {
 			"a fork workflow run (#31 from outsider/repo) is waiting for a Runquill runner in owner/repo; cancel that run"},
 		{"in-progress fork run", map[string]string{"in_progress": fork}, map[string]string{"31": hosted + "," + waiting}, "#31 from outsider/repo"},
 		{"waiting fork run", map[string]string{"waiting": fork}, map[string]string{"31": waiting}, "#31 from outsider/repo"},
+		// An approved fork run held by a concurrency group is pending, and its job can take the runner once it queues.
+		{"pending fork run", map[string]string{"pending": fork}, map[string]string{"31": waiting}, "#31 from outsider/repo) is waiting"},
+		{"requested fork run", map[string]string{"requested": fork}, map[string]string{"31": waiting}, "#31 from outsider/repo) is waiting"},
+		// GitHub may not list the jobs of a pending or requested run yet, so their labels are unknown.
+		{"pending fork run without jobs", map[string]string{"pending": fork}, nil, "#31 from outsider/repo) in owner/repo does not list the labels"},
+		{"requested fork job without labels", map[string]string{"requested": fork}, map[string]string{"31": `{"status":"queued"}`}, "does not list the labels"},
+		{"pending hosted fork jobs", map[string]string{"pending": fork}, map[string]string{"31": hosted + "," + done}, ""},
+		{"pending own run without jobs", map[string]string{"pending": own}, nil, ""},
+		{"queued fork run without jobs", map[string]string{"queued": fork}, nil, ""},
 		{"deleted fork", map[string]string{"queued": deleted}, map[string]string{"32": waiting}, "#32 from a deleted fork"},
 		{"hosted fork jobs", map[string]string{"queued": fork}, map[string]string{"31": hosted + "," + done}, ""},
 		{"own runs", map[string]string{"queued": own}, map[string]string{"33": waiting}, ""},
@@ -316,6 +325,30 @@ func TestSchedulerWaitsWhileForkRunsWantRunquillRunners(t *testing.T) {
 		}
 		if f.registered.Load() != 0 || len(runtime.started) != 0 || got.phase != queued || !strings.Contains(got.retryReason, test.reason) {
 			t.Errorf("%s: the job must wait without a runner: %+v, JIT %d", test.name, got, f.registered.Load())
+		}
+	}
+}
+
+// A push run can hold a concurrency group while its Runquill job is queued, with an approved fork run
+// of the same workflow pending behind it: the job still waits, but the reason names the deadlock.
+func TestSchedulerNamesForkConcurrencyDeadlock(t *testing.T) {
+	const deadlock = "this looks like a concurrency group deadlock, so cancel the fork run, or this job fails at its 24-hour deadline"
+	for _, test := range []struct {
+		name, own, fork string
+		deadlock        bool
+	}{
+		{"same workflow", `"workflow_id":5,"status":"in_progress"`, `"workflow_id":5`, true},
+		{"other workflow", `"workflow_id":5,"status":"in_progress"`, `"workflow_id":6`, false},
+		{"unknown workflow", `"status":"in_progress"`, `"workflow_id":0`, false},
+		{"own run finished", `"workflow_id":5,"status":"completed"`, `"workflow_id":5`, false},
+	} {
+		own := `{"id":17,` + test.own + `,"repository":{"id":2},"head_repository":{"id":2,"full_name":"owner/repo"}}`
+		fork := `{"id":31,` + test.fork + `,"status":"pending","head_repository":{"id":99,"full_name":"outsider/repo"}}`
+		f := &publicFixture{allow: true, repo: publicRepo, run: own, forkRuns: map[string]string{"pending": fork}}
+		got, runtime := publicLaunch(t, f)
+		if f.registered.Load() != 0 || len(runtime.started) != 0 || got.phase != queued ||
+			!strings.Contains(got.retryReason, "#31 from outsider/repo") || strings.Contains(got.retryReason, deadlock) != test.deadlock {
+			t.Errorf("%s: the job must wait, deadlock reason %v: %+v", test.name, test.deadlock, got)
 		}
 	}
 }

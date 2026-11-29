@@ -240,7 +240,7 @@ func (p *mcpProxy) forward(ctx context.Context, line []byte, header http.Header,
 			Error *rpcError       `json:"error"`
 		}
 		json.Unmarshal(data, &answer)
-		if !bytes.Equal(answer.ID, msg.ID) {
+		if !sameRPCID(answer.ID, msg.ID) {
 			// An id-less error (busy, malformed id) would leave the client waiting.
 			if answer.Error != nil {
 				return fail(fmt.Sprintf("The Runquill panel answered HTTP %d: %s", status, terminalSafe(answer.Error.Message, 300)))
@@ -266,6 +266,17 @@ func (p *mcpProxy) forward(ctx context.Context, line []byte, header http.Header,
 		return fail(fmt.Sprintf("The Runquill panel answered HTTP %d.", status))
 	}
 	return fail(fmt.Sprintf("The Runquill panel answered HTTP %d: %s", status, message))
+}
+
+// sameRPCID compares JSON-RPC ids by value, because the panel may escape
+// characters such as < or U+2028 in a string id that the client sent unescaped.
+func sameRPCID(a, b json.RawMessage) bool {
+	if bytes.Equal(a, b) {
+		return true
+	}
+	var x, y string
+	return len(a) > 0 && len(b) > 0 && a[0] == '"' && b[0] == '"' &&
+		json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil && x == y
 }
 
 func (p *mcpProxy) write(response rpcResponse) {

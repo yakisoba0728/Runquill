@@ -54,7 +54,7 @@ case "$1" in
     fi
     ;;
   cp) cat >"$FLEET_TEST_LOG.tar" ;;
-  inspect) printf '%s' "${FLEET_TEST_INSPECT_OUTPUT:-}" ;;
+  inspect) printf '%s' "${FLEET_TEST_INSPECT_OUTPUT:-}"; exit "${FLEET_TEST_INSPECT_STATUS:-0}" ;;
 esac
 `), 0700); err != nil {
 		t.Fatal(err)

@@ -80,6 +80,22 @@ func TestBackupSealUsesTheDocumentedKDF(t *testing.T) {
 	}
 }
 
+func TestFastKDFForTestsRecordsItsIterations(t *testing.T) {
+	UseFastKDFForTests(true)
+	t.Cleanup(func() { UseFastKDFForTests(false) })
+	fast := sealBytes(t, []byte("payload"))
+	var opened bytes.Buffer
+	if err := Decrypt(&opened, bytes.NewReader(fast), []byte(testPassphrase)); err != nil || opened.String() != "payload" ||
+		binary.BigEndian.Uint32(fast[10:14]) != 1 {
+		t.Fatalf("shortened round trip: %q, %v", opened.String(), err)
+	}
+	// Outside the test mode, a file sealed in it has an invalid header.
+	UseFastKDFForTests(false)
+	if err := Decrypt(io.Discard, bytes.NewReader(fast), []byte(testPassphrase)); !errors.Is(err, ErrHeader) {
+		t.Fatalf("opened a file sealed with one iteration: %v", err)
+	}
+}
+
 func TestBackupUnsealRejectsTamperingInEveryRegion(t *testing.T) {
 	memoizeSealKey(t)
 	payload := make([]byte, 2*sealChunkSize+100)

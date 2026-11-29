@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -169,12 +170,14 @@ func TestSelectedRepositoryLifecycle(t *testing.T) {
 
 	allowed.Store(true)
 	broadened.Store(true)
+	// With polling on, a scope mismatch keeps the job out of the queue; the poller finds it once the scope matches.
+	api.polling = func() bool { return true }
 	send("queued", http.StatusServiceUnavailable)
 	if err := poll.sweep(ctx); err == nil || !strings.Contains(err.Error(), "Only select repositories") {
 		t.Fatalf("poll must reject broadened GitHub scope, got %v", err)
 	}
-	if got := jobs(""); len(got) != 0 || pollTokens.Load() != 1 {
-		t.Fatalf("broadened installation fetched jobs: %+v", got)
+	if got := jobs(""); len(got) != 0 || pollTokens.Load() != 1 || runnerTokens.Load() != 0 || registered.Load() != 0 {
+		t.Fatalf("broadened installation fetched jobs or registered a runner: %+v", got)
 	}
 
 	broadened.Store(false)
@@ -220,43 +223,69 @@ func TestSelectedRepositoryLifecycle(t *testing.T) {
 	}
 }
 
-func TestWebhookRecordsJobWhenAccessCheckFailsTransiently(t *testing.T) {
+func TestWebhookRecordsJobWhenAccessCheckFails(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const private = `{"id":9,"full_name":"owner/approved","private":true,"owner":{"login":"owner"}}`
+	const (
+		private  = `{"id":9,"full_name":"owner/approved","private":true,"owner":{"login":"owner"}}`
+		public   = `{"id":9,"full_name":"owner/approved","private":false,"visibility":"public","owner":{"login":"owner"}}`
+		forkRun  = `{"id":17,"repository":{"id":9},"head_repository":{"id":99,"full_name":"outsider/approved"}}`
+		mismatch = -1 // the installation lookup succeeds but reports all repositories instead of selected ones
+	)
 	for _, test := range []struct {
 		name string
-		// access is the installation lookup status when the scheduler checks again; repo is the repository it reads.
-		access int
-		repo   string
-		// kept reports whether the job is still in the queue after the tick.
-		kept    bool
-		failure string
+		// first is the installation lookup status when the webhook arrives and access the status when the scheduler
+		// checks again. hook is the repository the webhook names (private when empty), repo the one the scheduler reads.
+		first, access int
+		hook, repo    string
+		allowPublic   bool
+		// polling turns the poller on; rejected means the webhook answers 503 and records nothing.
+		polling, rejected bool
+		// kept reports whether the job is still in the queue after the tick; failure or retry is its reason.
+		kept           bool
+		failure, retry string
 	}{
-		{name: "still unavailable", access: http.StatusInternalServerError, repo: private, kept: true},
-		{name: "outside installation", access: http.StatusNotFound, repo: private},
-		{name: "public", access: http.StatusOK, repo: `{"id":9,"full_name":"owner/approved","private":false,"owner":{"login":"owner"}}`,
+		{name: "still unavailable", first: http.StatusInternalServerError, access: http.StatusInternalServerError, repo: private, kept: true, retry: "HTTP 500"},
+		{name: "outside installation", first: http.StatusInternalServerError, access: http.StatusNotFound, repo: private},
+		{name: "public", first: http.StatusInternalServerError, access: http.StatusOK, repo: `{"id":9,"full_name":"owner/approved","private":false,"owner":{"login":"owner"}}`,
 			kept: true, failure: "repository is no longer eligible: repository is public"},
+		// A refused App JWT, for example after clock drift, or a refused lookup must not lose the job either.
+		{name: "refused JWT", first: http.StatusUnauthorized, access: http.StatusUnauthorized, repo: private, kept: true, retry: "HTTP 401"},
+		{name: "forbidden then outside installation", first: http.StatusForbidden, access: http.StatusNotFound, repo: private},
+		{name: "refused JWT with polling", first: http.StatusUnauthorized, access: http.StatusUnauthorized, repo: private, polling: true, kept: true, retry: "HTTP 401"},
+		{name: "forbidden with polling", first: http.StatusForbidden, access: http.StatusForbidden, repo: private, polling: true, kept: true, retry: "HTTP 403"},
+		// Without polling nothing else would find the job, so a scope mismatch records it; with polling the poller finds it later.
+		{name: "scope mismatch", first: mismatch, access: mismatch, repo: private, kept: true, retry: "Only select repositories"},
+		{name: "scope mismatch with polling", first: mismatch, repo: private, polling: true, rejected: true},
+		// Recording the job does not bypass the public repository checks the scheduler applies at launch.
+		{name: "public fork run", first: http.StatusUnauthorized, access: http.StatusOK, hook: public, repo: public, allowPublic: true, kept: true,
+			failure: "the workflow run comes from the fork outsider/approved; Runquill does not run workflow runs from forks of public repositories"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var access, registered atomic.Int32
-			access.Store(http.StatusInternalServerError)
+			access.Store(int32(test.first))
 			mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.Method + " " + r.URL.Path {
 				case "GET /repos/owner/approved/installation":
-					if status := int(access.Load()); status != http.StatusOK {
+					status, selection := int(access.Load()), scopeSelected
+					if status == mismatch {
+						status, selection = http.StatusOK, scopeAll
+					}
+					if status != http.StatusOK {
 						w.WriteHeader(status)
 						return
 					}
-					fmt.Fprint(w, `{"id":7,"account":{"login":"owner","type":"User"},"repository_selection":"selected"}`)
+					fmt.Fprintf(w, `{"id":7,"account":{"login":"owner","type":"User"},"repository_selection":%q}`, selection)
 				case "POST /app/installations/7/access_tokens":
 					fmt.Fprint(w, `{"token":"repo-only"}`)
 				case "GET /repos/owner/approved":
 					fmt.Fprint(w, test.repo)
 				case "GET /repos/owner/approved/actions/jobs/41":
-					fmt.Fprint(w, `{"status":"queued"}`)
+					fmt.Fprint(w, `{"id":41,"run_id":17,"status":"queued"}`)
+				case "GET /repos/owner/approved/actions/runs/17":
+					fmt.Fprint(w, forkRun)
 				case "POST /repos/owner/approved/actions/runners/generate-jitconfig":
 					registered.Add(1)
 					fmt.Fprint(w, `{"runner":{"id":55},"encoded_jit_config":"test-config"}`)
@@ -271,9 +300,10 @@ func TestWebhookRecordsJobWhenAccessCheckFailsTransiently(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(q.close)
-			api := &github{client: mock.Client(), base: mock.URL, appID: "7", key: key, owner: "owner", repositoryScope: scopeSelected}
+			api := &github{client: mock.Client(), base: mock.URL, appID: "7", key: key, owner: "owner", repositoryScope: scopeSelected, allowPublic: test.allowPublic}
+			api.polling = func() bool { return test.polling }
 			secret := []byte("test-secret")
-			body := `{"action":"queued","installation":{"id":7},"repository":` + private +
+			body := `{"action":"queued","installation":{"id":7},"repository":` + cmp.Or(test.hook, private) +
 				`,"workflow_job":{"id":41,"run_id":17,"labels":["runquill-17-1-ci"]}}`
 			mac := hmac.New(sha256.New, secret)
 			mac.Write([]byte(body))
@@ -282,12 +312,18 @@ func TestWebhookRecordsJobWhenAccessCheckFailsTransiently(t *testing.T) {
 			req.Header.Set("X-GitHub-Event", "workflow_job")
 			res := httptest.NewRecorder()
 			webhook(q, api, secret, nil).ServeHTTP(res, req)
-			// GitHub does not redeliver a failed webhook, so a GitHub outage must not lose the job.
+			if test.rejected {
+				if got, err := q.jobs(t.Context(), ""); res.Code != http.StatusServiceUnavailable || err != nil || len(got) != 0 {
+					t.Fatalf("webhook status %d and queue %+v, %v; want 503 and no job", res.Code, got, err)
+				}
+				return
+			}
+			// GitHub does not redeliver a failed webhook, so a failed access check must not lose the job.
 			if res.Code != http.StatusAccepted {
 				t.Fatalf("webhook status: %d, want %d", res.Code, http.StatusAccepted)
 			}
 			if got, err := q.jobs(t.Context(), ""); err != nil || len(got) != 1 || got[0].id != 41 || got[0].phase != queued {
-				t.Fatalf("job not recorded after a transient access failure: %+v, %v", got, err)
+				t.Fatalf("job not recorded after a failed access check: %+v, %v", got, err)
 			}
 
 			// The scheduler repeats the access check, and only a confirmed eligible repository gets a runner.
@@ -313,7 +349,7 @@ func TestWebhookRecordsJobWhenAccessCheckFailsTransiently(t *testing.T) {
 			if len(got) != 1 || got[0].runnerName != "" || got[0].failure != test.failure {
 				t.Fatalf("job after launch check: %+v", got)
 			}
-			if test.failure == "" && (got[0].phase != queued || got[0].retryReason == "") ||
+			if test.failure == "" && (got[0].phase != queued || !strings.Contains(got[0].retryReason, test.retry)) ||
 				test.failure != "" && got[0].phase != completed {
 				t.Fatalf("job after launch check: %+v", got[0])
 			}

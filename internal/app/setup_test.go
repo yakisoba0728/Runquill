@@ -78,13 +78,14 @@ func testSetupCreatesComposeConfiguration(t *testing.T, scope string, organizati
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
+	browser, base := setupBrowser(t, browserURL)
 	get := func(path string) string {
 		t.Helper()
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, path, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		res, err := http.DefaultClient.Do(req)
+		res, err := browser.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -104,7 +105,7 @@ func testSetupCreatesComposeConfiguration(t *testing.T, scope string, organizati
 		t.Fatal("missing webhook URL or workflow_job subscription")
 	}
 	query := url.Values{"state": {fields[1]}, "code": {"create-test-app"}}
-	get(browserURL + "callback?" + query.Encode())
+	get(base + "callback?" + query.Encode())
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}

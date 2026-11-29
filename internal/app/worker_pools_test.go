@@ -22,7 +22,7 @@ import (
 
 func TestWorkerPoolsValidatePolicyAndSetDockerResources(t *testing.T) {
 	fleet, logPath := testDockerFleet(t)
-	raw := fmt.Sprintf(`{"build":{"hosts":[%q],"repositories":["Owner/project"],"cpus":2.5,"memory_mib":4096,"image":"registry.example/runquill:build"}}`, fleetTestWorker)
+	raw := fmt.Sprintf(`{"build":{"hosts":[%q],"repositories":["Owner/project"],"cpus":2.5,"memory_mib":4096,"pids_limit":512,"image":"registry.example/runquill:build"}}`, fleetTestWorker)
 	pools, err := fleet.configurePools(raw)
 	if err != nil {
 		t.Fatal(err)
@@ -52,10 +52,11 @@ func TestWorkerPoolsValidatePolicyAndSetDockerResources(t *testing.T) {
 	var buildFlags, defaultFlags bool
 	for line := range strings.SplitSeq(string(data), "\n") {
 		if strings.Contains(line, "create --name build-runner") {
-			buildFlags = strings.Contains(line, "--cpus 2.5 --memory 4096m --memory-swap 4096m") && strings.HasSuffix(line, " registry.example/runquill:build")
+			buildFlags = strings.Contains(line, "--cpus 2.5 --memory 4096m --memory-swap 4096m --pids-limit 512 ") && strings.HasSuffix(line, " registry.example/runquill:build")
 		}
 		if strings.Contains(line, "create --name default-runner") {
-			defaultFlags = !strings.Contains(line, "--memory") && !strings.Contains(line, "--cpus") && !strings.Contains(line, "registry.example/runquill:build")
+			defaultFlags = !strings.Contains(line, "--memory") && !strings.Contains(line, "--cpus") && strings.Contains(line, "--pids-limit 16384 ") &&
+				!strings.Contains(line, "registry.example/runquill:build")
 		}
 	}
 	if !buildFlags || !defaultFlags {
@@ -65,6 +66,8 @@ func TestWorkerPoolsValidatePolicyAndSetDockerResources(t *testing.T) {
 		`{"build": {"hosts":["unknown"]}}`,
 		`{"build": {"hosts":["local"],"memory_mib":2}}`,
 		`{"build": {"hosts":["local"],"cpus":-1}}`,
+		`{"build": {"hosts":["local"],"pids_limit":-2}}`,
+		`{"build": {"hosts":["local"],"pids_limit":4194305}}`,
 		`{"build": {"hosts":["local"],"repositories":["../outside"]}}`,
 		`{"build": {"hosts":["local"]},"other":{"hosts":["local"]}}`,
 		`{"build": {"hosts":["local"],"privileged":"no"}}`,
@@ -164,10 +167,10 @@ func TestWorkerPoolsSetPrivilegeAndRepositoryCache(t *testing.T) {
 		case strings.Contains(line, "create --name cached-8"):
 			cached8 = unprivileged && mounted(8) && !strings.Contains(line, "runquill-cache-7")
 		case strings.Contains(line, "create --name default-runner"):
-			privileged = strings.Contains(line, "--privileged --env RUNQUILL_REGISTRY_MIRROR=http://10.0.0.5:5000 runner:local") && !strings.Contains(line, "--mount") && !strings.Contains(line, "--user") &&
+			privileged = strings.Contains(line, "--privileged --env RUNQUILL_REGISTRY_MIRROR=http://10.0.0.5:5000 --pids-limit 16384 runner:local") && !strings.Contains(line, "--mount") && !strings.Contains(line, "--user") &&
 				!strings.Contains(line, "RUNNER_TOOL_CACHE") && !strings.Contains(line, "GOMODCACHE")
 		case strings.Contains(line, "create --name privileged-cached"):
-			privilegedCached = strings.Contains(line, "--privileged --env RUNQUILL_REGISTRY_MIRROR=http://10.0.0.5:5000 --env npm_config_cache=") && mounted(7) && !strings.Contains(line, "--user")
+			privilegedCached = strings.Contains(line, "--privileged --env RUNQUILL_REGISTRY_MIRROR=http://10.0.0.5:5000 --pids-limit 16384 --env npm_config_cache=") && mounted(7) && !strings.Contains(line, "--user")
 		case strings.Contains(line, "create --name uncached"):
 			t.Errorf("created a runner without its cache scope: %s", line)
 		}

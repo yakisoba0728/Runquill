@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -44,15 +45,21 @@ type github struct {
 	// allowPublic accepts jobs from the owner's public repositories, except workflow runs from forks.
 	allowPublic bool
 	ready       *readiness
+	// polling reports whether the poller scans for jobs with the current settings; nil means it does not.
+	polling func() bool
 
 	mu           sync.Mutex
 	tokens       map[string]installationToken
 	blockedUntil time.Time
+	// skew is GitHub's clock minus the local clock, from the Date header of GitHub API responses,
+	// clamped to maxClockSkew; rawSkew is the same offset unclamped.
+	skew, rawSkew time.Duration
 }
 
 // Installation tokens are refreshed this long before GitHub expires them.
 const tokenRefreshMargin = 5 * time.Minute
 
+// usable takes the local time; mintToken converts ExpiresAt from GitHub's clock to the local one.
 func (t installationToken) usable(now time.Time) bool {
 	return t.Token != "" && t.ExpiresAt.After(now.Add(tokenRefreshMargin))
 }
@@ -161,7 +168,50 @@ func parseKey(data []byte) (*rsa.PrivateKey, error) {
 	return nil, errors.New("expected an RSA private key")
 }
 
+// maxClockSkew bounds how far App JWT times follow GitHub's clock away from the local clock.
+const maxClockSkew = time.Hour
+
+// clockSkew reports how far GitHub's clock was ahead of the local clock (negative when behind) in
+// the last GitHub API response, clamped to maxClockSkew. App JWTs use local time plus this offset.
+func (g *github) clockSkew() time.Duration {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.skew
+}
+
+// observeClock learns the clock offset from the Date header of a response to a request sent to the
+// configured GitHub API with a token, so a local clock more than a minute off does not make GitHub
+// refuse the App JWT. A response from another host after a redirect and webhook deliveries never
+// change it.
+func (g *github) observeClock(res *http.Response, received time.Time) {
+	base, err := url.Parse(g.base)
+	if err != nil || res.Request == nil || res.Request.URL == nil || !strings.EqualFold(res.Request.URL.Host, base.Host) {
+		return
+	}
+	date, err := http.ParseTime(res.Header.Get("Date"))
+	if err != nil {
+		return
+	}
+	// The header has whole seconds, so offsets within a second are noise.
+	raw := date.Sub(received).Truncate(time.Second)
+	g.mu.Lock()
+	previous := g.rawSkew
+	g.rawSkew, g.skew = raw, max(-maxClockSkew, min(maxClockSkew, raw))
+	g.mu.Unlock()
+	if (raw - previous).Abs() < 30*time.Second {
+		return
+	}
+	if raw.Abs() > maxClockSkew {
+		slog.Error("local clock differs from GitHub by more than the correction limit; fix the clock, App JWTs will fail",
+			"github_ahead_by", raw.String(), "limit", maxClockSkew.String())
+		return
+	}
+	slog.Warn("local clock differs from GitHub; App JWTs use GitHub's time", "github_ahead_by", raw.String())
+}
+
+// jwt signs an App JWT for now shifted by the clock offset learned from GitHub.
 func (g *github) jwt(now time.Time) (string, error) {
+	now = now.Add(g.clockSkew())
 	claims, err := json.Marshal(struct {
 		Issuer   string `json:"iss"`
 		IssuedAt int64  `json:"iat"`
@@ -263,6 +313,9 @@ func (g *github) send(ctx context.Context, method, path, token string, body any,
 	res, err := g.client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("GitHub %s %s: %w", method, path, err)
+	}
+	if token != "" {
+		g.observeClock(res, time.Now())
 	}
 	if res.StatusCode == http.StatusNotModified && etag != "" {
 		return res, nil
@@ -390,8 +443,17 @@ func (g *github) checkRepositoryAccess(ctx context.Context, j job) error {
 	if err != nil {
 		return err
 	}
-	return inst.checkRepositoryScope(g.repositoryScope)
+	if err := inst.checkRepositoryScope(g.repositoryScope); err != nil {
+		return scopeMismatchError{err}
+	}
+	return nil
 }
+
+// scopeMismatchError reports that the installation's repository selection differs from
+// RUNQUILL_REPOSITORY_SCOPE.
+type scopeMismatchError struct{ error }
+
+func (e scopeMismatchError) Unwrap() error { return e.error }
 
 type installationToken struct {
 	Token     string    `json:"token"`
@@ -404,6 +466,11 @@ func (g *github) mintToken(ctx context.Context, jwt string, id int64, body any) 
 	err := g.request(ctx, http.MethodPost, path, jwt, body, &out)
 	if err == nil && out.Token == "" {
 		err = errors.New("GitHub installation token response is empty")
+	}
+	if !out.ExpiresAt.IsZero() {
+		// GitHub states the expiry by its own clock, learned from this response; usable compares it with
+		// the local clock, here and in the poller.
+		out.ExpiresAt = out.ExpiresAt.Add(-g.clockSkew())
 	}
 	g.observeAuth(err)
 	return out, err
@@ -492,6 +559,8 @@ func (g *github) jobDetails(ctx context.Context, j job, token string) (workflowJ
 // workflowRun is what Runquill reads from GitHub about the workflow run of a job it launches.
 type workflowRun struct {
 	ID         int64  `json:"id"`
+	WorkflowID int64  `json:"workflow_id"`
+	Status     string `json:"status"`
 	Event      string `json:"event"`
 	HeadBranch string `json:"head_branch"`
 	Repository *struct {
@@ -552,8 +621,12 @@ func (run workflowRun) writesCache(j job, defaultBranch string) bool {
 // contributor's fork workflow cannot queue a job without an administrator's approval.
 const forkApprovalPolicy = "all_external_contributors"
 
-// unfinishedRunStatuses are the workflow run states whose jobs can be queued for a runner.
-var unfinishedRunStatuses = []string{"queued", "in_progress", "waiting"}
+// unfinishedRunStatuses are the workflow run states whose jobs can be queued for a runner. A
+// requested or pending run, for example one held by a concurrency group, can queue its jobs later.
+var unfinishedRunStatuses = []string{"queued", "in_progress", "waiting", "requested", "pending"}
+
+// unlistedRunStatuses are the unfinished run states in which GitHub may not list the run's jobs yet.
+var unlistedRunStatuses = []string{"requested", "pending"}
 
 // guardPublicRepository fails, so the job waits and retries, unless the public repository requires
 // approval for every external contributor and no fork workflow run has an unfinished job with a
@@ -581,9 +654,9 @@ func (g *github) guardPublicRepository(ctx context.Context, j job, token, adminT
 		return fmt.Errorf("public repository %s must require approval for all external contributors (%s) before fork pull request workflows run (Settings → Actions → General)",
 			j.repository, forkApprovalPolicy)
 	}
-	run, found, err := g.unfinishedRunWithLabel(ctx, j, token, func(run workflowRun) bool {
+	run, found, unlisted, err := g.unfinishedRunWithLabel(ctx, j, token, func(run workflowRun) bool {
 		return run.HeadRepository != nil && run.HeadRepository.ID == j.repositoryID
-	}, runquillLabel)
+	}, runquillLabel, true)
 	if err != nil || !found {
 		return err
 	}
@@ -591,29 +664,57 @@ func (g *github) guardPublicRepository(ctx context.Context, j job, token, adminT
 	if run.HeadRepository != nil {
 		fork = run.HeadRepository.FullName
 	}
+	if unlisted {
+		if own, ok := g.ownRun(ctx, j, token); ok && own.WorkflowID != 0 && own.WorkflowID == run.WorkflowID {
+			// A concurrency group can hold the fork run until this job's run finishes, and this job
+			// waits for the fork run: neither moves until someone cancels the fork run.
+			return fmt.Errorf("a fork workflow run (#%d from %s) of the same workflow as run #%d waits in %s without listing its jobs; this looks like a concurrency group deadlock, so cancel the fork run, or this job fails at its 24-hour deadline",
+				run.ID, fork, own.ID, j.repository)
+		}
+		return fmt.Errorf("a fork workflow run (#%d from %s) in %s does not list the labels of its jobs yet, so it could want a Runquill runner; cancel that run, or the job waits until it lists its jobs",
+			run.ID, fork, j.repository)
+	}
 	return fmt.Errorf("a fork workflow run (#%d from %s) is waiting for a Runquill runner in %s; cancel that run", run.ID, fork, j.repository)
+}
+
+// ownRun reads the unfinished workflow run of the queued job j. It reports false for a repository
+// check without a job, such as another public member of a runner group, or when a lookup fails.
+func (g *github) ownRun(ctx context.Context, j job, token string) (workflowRun, bool) {
+	if j.id <= 0 {
+		return workflowRun{}, false
+	}
+	details, err := g.jobDetails(ctx, j, token)
+	if err != nil {
+		return workflowRun{}, false
+	}
+	run, err := g.workflowRun(ctx, j, details.RunID, token)
+	return run, err == nil && run.Status != "completed"
 }
 
 // cacheLabelContested reports whether a run that may not write the shared cache has an unfinished
 // job asking for j's label. GitHub gives j's runner to any queued job with that label, so such a
 // job could otherwise take a runner that mounts the shared cache.
 func (g *github) cacheLabelContested(ctx context.Context, j job, runID int64, defaultBranch, token string) (bool, error) {
-	_, found, err := g.unfinishedRunWithLabel(ctx, j, token, func(run workflowRun) bool {
+	_, found, _, err := g.unfinishedRunWithLabel(ctx, j, token, func(run workflowRun) bool {
 		return run.ID == runID || run.writesCache(j, defaultBranch)
-	}, func(label string) bool { return strings.EqualFold(label, j.route) })
+	}, func(label string) bool { return strings.EqualFold(label, j.route) }, false)
 	return found, err
 }
 
 // unfinishedRunWithLabel finds an unfinished workflow run of j's repository, other than those skip
-// accepts, with an unfinished job of its latest attempt that has a label match accepts.
-func (g *github) unfinishedRunWithLabel(ctx context.Context, j job, token string, skip func(workflowRun) bool, match func(string) bool) (workflowRun, bool, error) {
+// accepts, with an unfinished job of its latest attempt that has a label match accepts. With
+// conservative, a requested or pending run that lists no jobs yet, or an unfinished job without
+// labels, also counts and is reported as unlisted, because its jobs could still ask for a matching
+// label. That needs no request beyond the job listing every run already gets.
+func (g *github) unfinishedRunWithLabel(ctx context.Context, j job, token string, skip func(workflowRun) bool, match func(string) bool,
+	conservative bool) (workflowRun, bool, bool, error) {
 	pages := &poller{github: g, token: installationToken{Token: token}, cache: make(map[string]pollPage)}
 	base := "/repos/" + j.repository + "/actions/runs"
 	seen := make(map[int64]bool)
 	for _, status := range unfinishedRunStatuses {
 		runs, err := polledPages[workflowRun](ctx, pages, base+"?per_page=100&status="+status, "workflow_runs")
 		if err != nil {
-			return workflowRun{}, false, err
+			return workflowRun{}, false, false, err
 		}
 		for _, run := range runs {
 			if run.ID <= 0 || seen[run.ID] || skip(run) {
@@ -625,16 +726,24 @@ func (g *github) unfinishedRunWithLabel(ctx context.Context, j job, token string
 				Labels []string `json:"labels"`
 			}](ctx, pages, fmt.Sprintf("%s/%d/jobs?per_page=100&filter=latest", base, run.ID), "jobs")
 			if err != nil {
-				return workflowRun{}, false, err
+				return workflowRun{}, false, false, err
 			}
+			unlisted := conservative && slices.Contains(unlistedRunStatuses, status) && len(jobs) == 0
 			for _, candidate := range jobs {
-				if candidate.Status != "completed" && slices.ContainsFunc(candidate.Labels, match) {
-					return run, true, nil
+				if candidate.Status == "completed" {
+					continue
 				}
+				if slices.ContainsFunc(candidate.Labels, match) {
+					return run, true, false, nil
+				}
+				unlisted = unlisted || conservative && slices.Contains(unlistedRunStatuses, status) && len(candidate.Labels) == 0
+			}
+			if unlisted {
+				return run, true, true, nil
 			}
 		}
 	}
-	return workflowRun{}, false, nil
+	return workflowRun{}, false, false, nil
 }
 
 func runquillLabel(label string) bool {

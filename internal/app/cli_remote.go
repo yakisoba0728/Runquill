@@ -118,7 +118,8 @@ var remoteCommands = map[string]remoteCommandSpec{
 		return nil
 	}, run: runAuditTail},
 	"usage": {permission: "fleet:read", define: func(f *flag.FlagSet, o *remoteOptions) {
-		f.StringVar(&o.group, "group", "day", "group finished jobs by day, repository, pool or host")
+		// No flag default: --rightsizing has another default and refuses day.
+		f.StringVar(&o.group, "group", "", "group finished jobs by day (default), repository, pool or host; with --rightsizing, by pool (default) or job")
 		f.StringVar(&o.from, "from", "", "first UTC day as YYYY-MM-DD (defaults to 29 days before --to)")
 		f.StringVar(&o.to, "to", "", "last UTC day as YYYY-MM-DD (defaults to today)")
 		f.StringVar(&o.repo, "repo", "", "only jobs of this OWNER/NAME repository")
@@ -700,7 +701,8 @@ func validateUsage(o *remoteOptions, _ []string) error {
 		return validateRightsizing(o)
 	}
 	o.repo = strings.ToLower(strings.TrimSpace(o.repo))
-	switch cmp.Or(o.group, "day") {
+	o.group = cmp.Or(o.group, "day")
+	switch o.group {
 	case "day", "repository", "pool", "host":
 	default:
 		return errors.New("--group must be day, repository, pool or host")
@@ -736,9 +738,7 @@ func validateRightsizing(o *remoteOptions) error {
 	if o.from != "" || o.to != "" || o.repo != "" {
 		return errors.New("--rightsizing takes --group and --days, not --from, --to or --repo")
 	}
-	if o.group == "day" {
-		o.group = "pool"
-	}
+	o.group = cmp.Or(o.group, "pool")
 	query := url.Values{"group": {o.group}, "days": {strconv.Itoa(o.days)}}
 	if _, _, ok := parseRightsizingQuery(query); !ok {
 		return errors.New("--rightsizing needs --group pool or job and --days from 1 to 7")

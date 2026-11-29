@@ -2,11 +2,13 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -292,5 +294,65 @@ func TestQueueUpgradeAddsLaunchFailures(t *testing.T) {
 	}
 	if j := readJob(t, q, 10); j.launchFailures != 0 {
 		t.Fatalf("job written without the column: %+v", j)
+	}
+}
+
+// With parallel launches, a request started before GitHub's rate limit is held back locally.
+// Neither that nor GitHub's own refusal says anything about the job, so neither grows its backoff.
+func TestSchedulerRateLimitIsNoLaunchFailure(t *testing.T) {
+	reset := time.Now().Add(10 * time.Minute).Unix()
+	otherMinting := make(chan struct{})
+	var gh *github
+	gh = testGitHub(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "POST /app/installations/1/access_tokens":
+			var body struct {
+				Repositories []int64 `json:"repository_ids"`
+			}
+			json.NewDecoder(r.Body).Decode(&body)
+			if len(body.Repositories) == 1 && body.Repositories[0] == 3 {
+				// The second launch is in flight; answer once the first has hit the rate limit.
+				close(otherMinting)
+				for deadline := time.Now().Add(5 * time.Second); gh.backoffUntil(time.Now()).IsZero(); {
+					if time.Now().After(deadline) {
+						t.Error("the first launch never hit the rate limit")
+						break
+					}
+					time.Sleep(time.Millisecond)
+				}
+			}
+			fmt.Fprintf(w, `{"token":"stub","expires_at":%q}`, time.Now().Add(time.Hour).Format(time.RFC3339))
+		case "GET /repos/owner/repo":
+			select {
+			case <-otherMinting:
+			case <-time.After(5 * time.Second):
+				t.Error("the second launch never started")
+			}
+			w.Header().Set("X-RateLimit-Remaining", "0")
+			w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(reset, 10))
+			w.WriteHeader(http.StatusForbidden)
+		default:
+			t.Errorf("unexpected API request during a rate limit: %s %s", r.Method, r.URL)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	q := testQueue(t)
+	now := time.Now()
+	recordTestJob(t, q, 9, "runquill-1-1-ci", now)
+	if _, err := q.record(t.Context(), job{id: 10, repository: "owner/other", repositoryID: 3, installationID: 1, route: "runquill-1-2-ci"}, now); err != nil {
+		t.Fatal(err)
+	}
+	runtime := &testRuntime{hosts: []dockerHostSnapshot{{Name: "local", Containers: map[string]string{}}}}
+	s := &scheduler{queue: q, github: gh, runtime: runtime, limit: 2, workers: 2}
+	if err := s.tick(t.Context(), now); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{9, 10} {
+		if j := readJob(t, q, id); j.launchFailures != 0 || j.retryAt != reset+1 || j.runnerName != "" {
+			t.Errorf("rate-limited job %d: %+v, want no launch failure and a retry at %d", id, j, reset+1)
+		}
+	}
+	if j := readJob(t, q, 10); !strings.Contains(j.retryReason, "deferred") {
+		t.Errorf("second launch was not held back locally: %q", j.retryReason)
 	}
 }

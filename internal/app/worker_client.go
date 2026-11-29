@@ -276,7 +276,7 @@ func (c *workerClient) apply(ctx context.Context, task workerTask, received time
 		return errors.New("runner already exists in an uncertain state")
 	}
 	target := c.target
-	target.cpus, target.memoryMiB = task.CPUs, task.MemoryMiB
+	target.cpus, target.memoryMiB, target.pidsLimit = task.CPUs, task.MemoryMiB, task.PidsLimit
 	target.unprivileged, target.cache = task.Unprivileged, task.CacheRepository > 0
 	start := withRunnerRepository(ctx, task.CacheRepository)
 	if task.ScratchCache {

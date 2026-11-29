@@ -68,7 +68,7 @@ API tokens read error codes instead of raw error text. In `GET /snapshot`, `GET 
 
 Each member may hold at most 50 unexpired tokens; revoke one before creating another. `GET /api/tokens` returns 100 tokens per page, newest first. Pass the last ID as `before` for the next page. When an administrator lowers a member's role, Runquill deletes that member's tokens whose scope the new role no longer permits. Promoting the member again does not restore them. A signed-in member keeps their session through a role change: the panel reads the role again after a refused request and when its tab becomes visible, and then shows the screens and controls of the new role.
 
-A panel sign-in lasts 12 hours, and signing in again starts a separate session. `POST /api/logout/others` ends your other sessions and keeps the current one.
+A panel sign-in lasts 12 hours, and signing in again starts a separate session. `POST /api/logout/others` ends your other sessions and keeps the current one. Runquill deletes expired sessions and API tokens every hour, so they do not collect in the queue database and its backups. Only an `Authorization: Bearer` header is read as an API token. Another scheme, such as HTTP Basic authentication added by a proxy in front of the panel, leaves the sign-in cookie in use.
 
 ## Server resources
 
