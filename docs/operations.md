@@ -97,6 +97,8 @@ Operators and administrators can act on a job that waits without a runner, in th
 
 Audit history records sign-ins, team, token, host, job, settings and backup changes, runner log views and workflow migrations with the actor's login. Filter it by action type or by actor login or ID, and load older entries page by page. Settings changes list each changed field with its old and new value, and omit values whose names suggest a secret.
 
+The manager deletes audit events older than `RUNQUILL_AUDIT_RETENTION` (default `365d`) every hour. Set a Go duration such as `2160h`, or whole days such as `90d`, of at least `1h`. Set `0` (or `off`) to keep every event. The deletion is permanent, and queue backups do not include audit records, so set a longer retention before older entries are needed. With the panel enabled, an invalid or negative value stops the manager at startup, and `runquill doctor` shows the configured retention. With the Compose panel overlay, set it in `.env` and rerun Compose.
+
 The panel updates live over Server-Sent Events and falls back to polling when the stream is unavailable. Press Cmd+K or Ctrl+K for the command palette, and pick a light, dark or system theme. The [panel guide](panel.md) describes each screen and who can use it.
 
 Select a job in the panel to see its runner label, current queue or startup explanation, and latest retry reason. The configured GitHub App access scope is shown in **GitHub connection**. The panel displays discovered jobs. For a missing job, use `runquill diagnose OWNER/REPO` to check the App installation, the job's GitHub label and discovery. `runquill status --json` exposes the same job explanation as the optional `diagnostic` object with a `code` and `message`.

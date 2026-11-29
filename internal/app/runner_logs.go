@@ -58,9 +58,9 @@ func registerRunnerLogRoutes(mux *http.ServeMux, a *panelAccess, panel *panelSta
 
 func (l *runnerLogs) register(mux *http.ServeMux, a *panelAccess) {
 	// "browser" admits only signed-in sessions; no token scope reaches it.
-	mux.HandleFunc("GET /api/runners/{name}/logs", a.require("browser", func(w http.ResponseWriter, r *http.Request, user panelIdentity) {
+	mux.HandleFunc("GET /api/runners/{name}/logs", a.require("browser", a.stream(func(w http.ResponseWriter, r *http.Request, user panelIdentity) {
 		l.serve(w, r, user, a)
-	}))
+	})))
 }
 
 // runnerLogPermission mirrors jobs:write: an operator or admin with a session.

@@ -38,6 +38,8 @@ type panelOAuthConfig struct {
 	origin, host, clientID, clientSecret string
 	secure                               bool
 	bootstrapID                          int64
+	// auditRetention is how long audit events are kept; 0 keeps them forever.
+	auditRetention time.Duration
 }
 
 type panelIdentity struct {
@@ -46,6 +48,7 @@ type panelIdentity struct {
 	Role       string `json:"role"`
 	Scope      string `json:"-"`
 	credential [32]byte
+	expires    int64 // Unix time the session or token expires
 }
 
 // panelAccess keeps no table of pending sign-ins, so anonymous requests cannot
@@ -58,6 +61,8 @@ type panelAccess struct {
 	login cipher.AEAD
 	mu    sync.Mutex
 	used  map[[32]byte]time.Time
+	// streams ends long-lived responses when their access is revoked.
+	streams panelStreams
 }
 
 const panelAccessSchema = `
@@ -129,10 +134,33 @@ CREATE INDEX IF NOT EXISTS panel_tokens_user ON panel_tokens(user_id);`); err !=
 }
 
 func loadPanelOAuthConfig() (panelOAuthConfig, error) {
-	return parsePanelOAuthConfig(
+	cfg, err := parsePanelOAuthConfig(
 		os.Getenv("RUNQUILL_PANEL_URL"), os.Getenv("RUNQUILL_PANEL_GITHUB_CLIENT_ID"),
 		os.Getenv("RUNQUILL_PANEL_GITHUB_CLIENT_SECRET"), os.Getenv("RUNQUILL_PANEL_BOOTSTRAP_ID"),
 	)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.auditRetention, err = parseAuditRetention(os.Getenv("RUNQUILL_AUDIT_RETENTION"))
+	return cfg, err
+}
+
+const defaultAuditRetention = 365 * 24 * time.Hour
+
+// parseAuditRetention reads RUNQUILL_AUDIT_RETENTION like the cleanup
+// retentions: unset keeps 365 days, and 0 or off keeps every audit event.
+func parseAuditRetention(raw string) (time.Duration, error) {
+	if strings.TrimSpace(raw) == "" {
+		return defaultAuditRetention, nil
+	}
+	return parseRetention("RUNQUILL_AUDIT_RETENTION", raw)
+}
+
+func describeAuditRetention(d time.Duration) string {
+	if d == 0 {
+		return "kept forever"
+	}
+	return "deleted after " + formatRetention(d)
 }
 
 func parsePanelOAuthConfig(origin, id, secret, bootstrap string) (panelOAuthConfig, error) {
@@ -452,10 +480,10 @@ func (a *panelAccess) identify(r *http.Request) (panelIdentity, error) {
 		}
 		digest := panelDigest(key)
 		identity.credential = digest
-		err := a.db.QueryRowContext(r.Context(), `SELECT github_id, login, role, scope
+		err := a.db.QueryRowContext(r.Context(), `SELECT github_id, login, role, scope, expires_at
             FROM panel_tokens JOIN panel_users ON user_id = github_id
             WHERE digest = ? AND expires_at > ? AND disabled = 0`, digest[:], now).
-			Scan(&identity.GitHubID, &identity.Login, &identity.Role, &identity.Scope)
+			Scan(&identity.GitHubID, &identity.Login, &identity.Role, &identity.Scope, &identity.expires)
 		if errors.Is(err, sql.ErrNoRows) {
 			return identity, errPanelUnauthorized
 		}
@@ -467,10 +495,10 @@ func (a *panelAccess) identify(r *http.Request) (panelIdentity, error) {
 	}
 	digest := panelDigest(cookie.Value)
 	identity.credential = digest
-	err = a.db.QueryRowContext(r.Context(), `SELECT github_id,login,role
+	err = a.db.QueryRowContext(r.Context(), `SELECT github_id,login,role,expires_at
         FROM panel_sessions JOIN panel_users ON user_id = github_id
         WHERE digest = ? AND expires_at > ? AND disabled = 0`, digest[:], now).
-		Scan(&identity.GitHubID, &identity.Login, &identity.Role)
+		Scan(&identity.GitHubID, &identity.Login, &identity.Role, &identity.expires)
 	if errors.Is(err, sql.ErrNoRows) {
 		return identity, errPanelUnauthorized
 	}
@@ -481,14 +509,46 @@ func (a *panelAccess) identify(r *http.Request) (panelIdentity, error) {
 // which otherwise stay in the queue database and its backups.
 const panelPruneInterval = time.Hour
 
-// pruneExpired deletes sessions and API tokens that expired before now. Signing
-// in also deletes expired sessions, but a quiet panel may not see one for weeks.
+// pruneExpired deletes sessions and API tokens that expired before now, and
+// audit events older than the retention. Signing in also deletes expired
+// sessions, but a quiet panel may not see one for weeks.
 func (a *panelAccess) pruneExpired(ctx context.Context, now time.Time) error {
 	if _, err := a.db.ExecContext(ctx, "DELETE FROM panel_sessions WHERE expires_at <= ?", now.Unix()); err != nil {
 		return err
 	}
-	_, err := a.db.ExecContext(ctx, "DELETE FROM panel_tokens WHERE expires_at <= ?", now.Unix())
+	if _, err := a.db.ExecContext(ctx, "DELETE FROM panel_tokens WHERE expires_at <= ?", now.Unix()); err != nil {
+		return err
+	}
+	pruned, err := a.pruneAudit(ctx, now)
+	if pruned > 0 {
+		slog.Info("pruned panel audit events", "count", pruned, "retention", formatRetention(a.cfg.auditRetention))
+	}
 	return err
+}
+
+// panelAuditPruneBatch bounds each delete, so a large backlog never holds the
+// queue's write lock for long.
+const panelAuditPruneBatch = 1000
+
+// pruneAudit deletes audit events that occurred before now minus the retention.
+func (a *panelAccess) pruneAudit(ctx context.Context, now time.Time) (int64, error) {
+	if a.cfg.auditRetention <= 0 {
+		return 0, nil
+	}
+	cutoff := now.Add(-a.cfg.auditRetention).Unix()
+	var pruned int64
+	for {
+		result, err := a.db.ExecContext(ctx, `DELETE FROM panel_audit WHERE id IN (
+            SELECT id FROM panel_audit WHERE occurred_at < ? ORDER BY id LIMIT ?)`, cutoff, panelAuditPruneBatch)
+		if err != nil {
+			return pruned, err
+		}
+		n, err := result.RowsAffected()
+		pruned += n
+		if err != nil || n < panelAuditPruneBatch {
+			return pruned, err
+		}
+	}
 }
 
 // runPrune prunes expired credentials now and then every interval until ctx ends.
@@ -497,7 +557,7 @@ func (a *panelAccess) runPrune(ctx context.Context, interval time.Duration) {
 	defer ticker.Stop()
 	for {
 		if err := a.pruneExpired(ctx, time.Now()); err != nil && ctx.Err() == nil {
-			slog.Warn("prune expired panel sessions and tokens", "error", err)
+			slog.Warn("prune expired panel sessions, tokens and audit events", "error", err)
 		}
 		select {
 		case <-ticker.C:

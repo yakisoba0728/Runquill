@@ -109,6 +109,7 @@ func doctor(ctx context.Context, out io.Writer, repo string, asJSON bool) error 
 		cfg, err := loadPanelOAuthConfig()
 		report("panel OAuth configuration", err)
 		if err == nil {
+			info("panel audit events (RUNQUILL_AUDIT_RETENTION): " + describeAuditRetention(cfg.auditRetention))
 			fmt.Fprintf(out, "Expected GitHub OAuth authorization callback URL: %s\n", cfg.callbackURL())
 			report("panel sign-in listener", checkPanelListener(ctx, addr, cfg))
 			fmt.Fprintf(out, "Open %s/ and sign in to verify the GitHub callback registration and OAuth credentials.\n", cfg.origin)

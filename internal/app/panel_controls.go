@@ -147,10 +147,12 @@ func (a *panelAccess) logout(w http.ResponseWriter, r *http.Request, _ panelIden
 	// Signing out never depends on the role: a member demoted, or signed out in
 	// another tab, while this request ran still loses this session and cookie.
 	a.setCookie(w, "session", "", -1)
-	if err := a.endSession(r.Context(), panelDigest(cookie.Value)); err != nil {
+	digest := panelDigest(cookie.Value)
+	if err := a.endSession(r.Context(), digest); err != nil {
 		http.Error(w, "Could not end the session.", http.StatusServiceUnavailable)
 		return
 	}
+	a.streams.endCredential(digest)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -187,6 +189,9 @@ func (a *panelAccess) logoutOthers(w http.ResponseWriter, r *http.Request, user 
 		}
 		return
 	}
+	a.streams.end(func(stream *panelStream) bool {
+		return stream.user == user.GitHubID && !stream.token && stream.credential != user.credential
+	})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -314,6 +319,7 @@ func (a *panelAccess) setTeamUser(w http.ResponseWriter, r *http.Request, user p
 		}
 		return
 	}
+	a.streams.endMember(id)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -439,10 +445,10 @@ func (a *panelAccess) revokeToken(w http.ResponseWriter, r *http.Request, user p
 		return
 	}
 	ctx := r.Context()
+	var digest []byte
 	err = a.change(ctx, user, "token.revoke", strconv.FormatInt(id, 10), func(tx *sql.Tx) error {
-		var deleted int64
-		return tx.QueryRowContext(ctx, `DELETE FROM panel_tokens WHERE id = ? AND (user_id = ? OR ?) RETURNING id`,
-			id, user.GitHubID, user.Role == "admin").Scan(&deleted)
+		return tx.QueryRowContext(ctx, `DELETE FROM panel_tokens WHERE id = ? AND (user_id = ? OR ?) RETURNING digest`,
+			id, user.GitHubID, user.Role == "admin").Scan(&digest)
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
@@ -454,6 +460,9 @@ func (a *panelAccess) revokeToken(w http.ResponseWriter, r *http.Request, user p
 		}
 		return
 	}
+	var credential [32]byte
+	copy(credential[:], digest)
+	a.streams.endCredential(credential)
 	w.WriteHeader(http.StatusNoContent)
 }
 

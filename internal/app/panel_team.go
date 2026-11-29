@@ -120,6 +120,7 @@ func (a *panelAccess) addTeamMember(w http.ResponseWriter, r *http.Request, user
 	case err != nil:
 		http.Error(w, "Could not update the team member.", http.StatusServiceUnavailable)
 	default:
+		a.streams.endMember(id)
 		panelJSON(w, http.StatusOK, panelMember{panelIdentity: panelIdentity{GitHubID: id, Login: resolved, Role: input.Role}})
 	}
 }

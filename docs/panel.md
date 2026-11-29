@@ -94,7 +94,7 @@ The theme follows the system by default. Choose Light or Dark from the user menu
 
 ## Live updates
 
-The panel subscribes to `GET /api/events`, a Server-Sent Events stream of the fleet snapshot. The manager checks for changes every 2 seconds, sends a keep-alive every 15 seconds and closes each stream after 10 minutes so the browser reconnects and is authorized again. One manager accepts 64 streams for panel sessions and 64 for API tokens, and 4 of each per user.
+The panel subscribes to `GET /api/events`, a Server-Sent Events stream of the fleet snapshot. The manager checks for changes every 2 seconds, sends a keep-alive every 15 seconds and closes each stream after 10 minutes so the browser reconnects and is authorized again. Signing out, revoking the API token, the session or token expiring, and changing or disabling the user's role end the affected streams at once, and the reconnect is authorized with the current access. One manager accepts 64 streams for panel sessions and 64 for API tokens, and 4 of each per user.
 
 If the stream does not reopen within 10 seconds, or the server refuses it, the panel polls `GET /snapshot` every 3 seconds and backs off up to 30 seconds while the manager is unreachable. It tries the stream again after 60 seconds. The indicator in the sidebar shows **Live**, **Polling**, **Reconnecting**, **Connection lost** or **Paused while hidden**.
 
@@ -118,7 +118,7 @@ The **Right-sizing** table on **Usage** comes from `GET /api/usage/rightsizing`,
 Open **Runners**, select a runner and choose **Logs**. Operators and administrators can read the container output of a runner that currently holds a job. This is the output of the runner process (`docker logs --timestamps`, or `podman logs` with `RUNQUILL_CONTAINER_ENGINE=podman`), not the GitHub step log, which stays on GitHub. Each view is audited as `runner.logs`.
 
 - Only runners on the `local` Docker host and `ssh://` hosts are supported. Kubernetes and `agent://` runners answer that logs are unavailable. The manager connects only to a host in the current configuration, so a runner whose host was removed from the settings also answers that logs are unavailable.
-- A request returns up to 2000 recent lines, or follows new lines for up to 15 minutes. Output stops at 8 MiB, and runs of 200 or more base64 characters are replaced with `[redacted]` as a second guard for runner credentials.
+- A request returns up to 2000 recent lines, or follows new lines for up to 15 minutes. Signing out, the session expiring, or changing or disabling the user's role ends a followed log at once. Output stops at 8 MiB, and runs of 200 or more base64 characters are replaced with `[redacted]` as a second guard for runner credentials.
 - At most 8 log requests run at once. API tokens cannot read logs.
 - The manager reads logs with the CLI that `RUNQUILL_CONTAINER_ENGINE` selects and reaches `ssh://` hosts the same way it starts runners there.
 
