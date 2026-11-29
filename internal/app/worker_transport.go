@@ -101,6 +101,9 @@ type remoteWorker struct {
 	seen      time.Time
 	snapshot  workerObservation
 	pending   *workerClaim
+
+	// fileCredential marks a credential from RUNQUILL_WORKER_AUTH_FILE, which the panel cannot rotate or revoke.
+	fileCredential bool
 }
 
 type workerFleet struct {
@@ -172,6 +175,7 @@ func loadWorkerFleet(hosts []docker, authFile string) (*workerFleet, error) {
 		}
 		engines[a.Engine], digests[a.Digest] = true, true
 		fleet.hosts[name].authority.Store(&a)
+		fleet.hosts[name].fileCredential = true
 	}
 	return fleet, nil
 }
@@ -270,6 +274,12 @@ func (f *workerFleet) poll(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now()
 	host.mu.Lock()
+	// The panel rotates or revokes a token under host.mu, so the token checked above is still current here.
+	if host.authority.Load() != authority {
+		host.mu.Unlock()
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
 	if host.polling || (host.session != "" && report.Session != host.session && now.Sub(host.seen) < workerSessionTTL) {
 		host.mu.Unlock()
 		w.WriteHeader(http.StatusConflict)
@@ -297,6 +307,12 @@ func (f *workerFleet) poll(w http.ResponseWriter, r *http.Request) {
 	defer timeout.Stop()
 	for {
 		host.mu.Lock()
+		if host.authority.Load() != authority {
+			// The token was rotated or revoked while this poll waited, so it gets no task.
+			host.mu.Unlock()
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
 		claim := host.pending
 		if claim != nil && time.Now().Before(claim.task.Expires) {
 			claim.delivered = true
@@ -376,6 +392,14 @@ func validWorkerReport(report workerReport) bool {
 		}
 	}
 	return true
+}
+
+// wakePoll lets a waiting poll check its claim and token again.
+func (h *remoteWorker) wakePoll() {
+	select {
+	case h.wake <- struct{}{}:
+	default:
+	}
 }
 
 func (h *remoteWorker) finishClaim(result *workerResult, now time.Time) {
@@ -497,6 +521,10 @@ func (f *workerFleet) snapshot(ctx context.Context, target docker) dockerHostSna
 		return result
 	}
 	result.WorkerEngineID = authority.Engine
+	result.WorkerCredential = "enrolled"
+	if h.fileCredential {
+		result.WorkerCredential = "file"
+	}
 	var seen time.Time
 	var observation workerObservation
 	if f.db != nil {

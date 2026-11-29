@@ -495,6 +495,10 @@ components:
         enrollment_available:
           type: boolean
           description: An administrator can issue a one-time code for this configured outbound worker.
+        worker_credential:
+          type: string
+          enum: [enrolled, file]
+          description: 'How a registered outbound worker authenticates: enrolled from the panel, which an administrator can rotate or revoke, or from RUNQUILL_WORKER_AUTH_FILE.'
         warm:
           type: integer
           description: Idle warm runners on this host, waiting for a job. Absent when there are none.
@@ -2292,6 +2296,87 @@ paths:
                   expires_at:
                     type: string
                     format: date-time
+        '400':
+          description: The name is not a configured outbound worker.
+          content:
+            text/plain:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/AccessUnavailable'
+  /api/hosts/{name}/credentials/rotate:
+    post:
+      operationId: rotateWorkerCredentials
+      tags: [hosts]
+      summary: Issues a one-time enrollment command that replaces the token of a panel-enrolled outbound worker. Audited as worker.enrollment.rotate.
+      description: 'The current token keeps working until the worker enrolls with the returned code from the Docker engine it enrolled with; that enrollment replaces the token, and the worker must then restart with the new token file. Running jobs stay on the worker. A credential from RUNQUILL_WORKER_AUTH_FILE cannot be rotated here.'
+      x-runquill-permission: admin
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          description: The configured outbound worker name without the agent scheme.
+          schema:
+            type: string
+      responses:
+        '201':
+          description: 'Copy the returned command to the worker. It enrolls a new token file beside the current one and moves it into place. Issuing a new code replaces the previous one.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [command, start_command, expires_at]
+                properties:
+                  command:
+                    type: string
+                    description: One-line shell command containing a single-use code.
+                  start_command:
+                    type: string
+                    description: Command to restart the worker with its new token file.
+                  expires_at:
+                    type: string
+                    format: date-time
+        '400':
+          description: The name is not a configured outbound worker.
+          content:
+            text/plain:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/AccessUnavailable'
+  /api/hosts/{name}/credentials:
+    delete:
+      operationId: revokeWorkerCredentials
+      tags: [hosts]
+      summary: Revokes the token of a panel-enrolled outbound worker. Audited as worker.credentials.revoke.
+      description: 'The token stops working at once and the slot waits for a new enrollment. Refused while the worker holds runners or reports containers, as when removing a worker; pause assignments and let its jobs finish first. A credential from RUNQUILL_WORKER_AUTH_FILE cannot be revoked here, and revoking requires RUNQUILL_WORKER_ENROLLMENT_URL.'
+      x-runquill-permission: admin
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          description: The configured outbound worker name without the agent scheme.
+          schema:
+            type: string
+      responses:
+        '204':
+          description: The credentials were revoked.
         '400':
           description: The name is not a configured outbound worker.
           content:

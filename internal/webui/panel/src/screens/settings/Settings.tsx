@@ -13,12 +13,12 @@ import { confirm } from "../../dialogs";
 import { fill, t } from "../../i18n";
 import { stratum } from "../../i18n/stratum";
 import { useLeaveGuard } from "../../router";
-import { draftOf, listChanges, settingsBody, type Draft, type Pool, type Settings, type Worker } from "./draft";
+import { draftOf, listChanges, maxPidsLimit, settingsBody, type Draft, type Pool, type Settings, type Worker } from "./draft";
 
 let added = 0;
 const newKey = () => "new" + ++added;
 const blankPool = (): Pool => ({
-  key: newKey(), name: "", cpus: "", memory: "", warm: "", warmIdle: "", image: "", images: "", hosts: "",
+  key: newKey(), name: "", cpus: "", memory: "", pids: "", warm: "", warmIdle: "", image: "", images: "", hosts: "",
   restrict: false, repositories: "", privileged: true, cache: false, original: {},
 });
 
@@ -216,6 +216,10 @@ export default function SettingsScreen() {
                         </Field>
                         <Field label={t("Memory limit (MiB)")}>
                           <Input type="number" min={6} value={pool.memory} onChange={(event) => setPool(pool.key, { memory: event.currentTarget.value })} />
+                        </Field>
+                        <Field label={t("Process limit per runner")} description={t("Empty or 0 uses 16384. -1 uses the container engine's default.")}>
+                          <Input type="number" inputMode="numeric" min={-1} max={maxPidsLimit} step={1} placeholder="16384" value={pool.pids}
+                            onChange={(event) => setPool(pool.key, { pids: event.currentTarget.value })} />
                         </Field>
                         {/* The server refuses warm runners with a build cache or on outbound workers; its message shows on save. */}
                         <Field label={t("Warm runners per host")}>

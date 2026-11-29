@@ -8,6 +8,8 @@ export interface WorkerPool {
   repositories?: string[] | null;
   cpus?: number;
   memory_mib?: number;
+  /** Absent or 0: the default of 16384; -1: the container engine's default. */
+  pids_limit?: number;
   image?: string;
   privileged?: boolean;
   cache?: boolean;
@@ -45,6 +47,8 @@ export interface Pool {
   name: string;
   cpus: string;
   memory: string;
+  /** The process limit as typed: empty keeps the default. */
+  pids: string;
   warm: string;
   warmIdle: string;
   image: string;
@@ -89,6 +93,7 @@ export function draftOf({ policy }: Settings): Draft {
       name,
       cpus: text(pool.cpus),
       memory: text(pool.memory_mib),
+      pids: text(pool.pids_limit),
       warm: text(pool.warm),
       warmIdle: text(pool.warm_max_idle_minutes),
       image: pool.image ?? "",
@@ -130,6 +135,20 @@ function poolImages(value: string, pool: string) {
   return names;
 }
 
+// worker_pools.go: -1, 0 or 1 to maxRunnerPidsLimit.
+export const maxPidsLimit = 4194304;
+
+/** The pool's pids_limit: empty keeps a saved 0 or stays absent, which both mean the default. */
+function pidsLimit(row: Pool) {
+  const value = row.pids.trim();
+  if (!value) return row.original.pids_limit === 0 ? 0 : undefined;
+  const limit = Number(value);
+  if (!Number.isInteger(limit) || limit < -1 || limit > maxPidsLimit) {
+    throw new Error(t("Pool {pool}: the process limit must be -1, 0 or a whole number up to {n}.", { pool: row.name, n: maxPidsLimit }));
+  }
+  return limit;
+}
+
 /** The PUT /api/settings body (v1 settings.js); throws an Error with a translated message for a problem it can see. */
 export function settingsBody({ revision, fleet, workers, pools }: Draft) {
   const rows = pools.map((pool) => ({ ...pool, name: pool.name.trim() }));
@@ -148,6 +167,7 @@ export function settingsBody({ revision, fleet, workers, pools }: Draft) {
       repositories: row.restrict ? list(row.repositories) : null,
       cpus: Number(row.cpus),
       memory_mib: Number(row.memory),
+      pids_limit: pidsLimit(row),
       image: row.image.trim(),
       // An absent value means the privileged default; keep it absent unless it changes.
       privileged: row.privileged ? (row.original.privileged === false ? true : row.original.privileged) : false,

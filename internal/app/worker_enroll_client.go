@@ -80,6 +80,8 @@ func workerEnrollCommand(ctx context.Context, args []string) error {
 		return errors.New("worker enrollment code was rejected. If the manager already accepted it, start the worker with the saved token file")
 	case http.StatusConflict:
 		return errors.New("this Docker engine or worker credential is already in use")
+	case http.StatusPreconditionFailed:
+		return errors.New("rotate the worker credentials from the Docker engine it enrolled with. To move the worker to another engine, revoke its credentials in the panel and enroll it again")
 	default:
 		return fmt.Errorf("worker enrollment returned HTTP %d", res.StatusCode)
 	}
