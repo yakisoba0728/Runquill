@@ -114,6 +114,23 @@ func TestJobResourceInspectLogsMissingStatus(t *testing.T) {
 	}
 }
 
+// Docker prints the runners it found and exits 1 when another was removed
+// meanwhile; the found runners still report their memory kills.
+func TestJobResourceInspectKeepsOutputWhenARunnerIsGone(t *testing.T) {
+	fleet, _ := testDockerFleet(t)
+	t.Setenv("FLEET_TEST_INSPECT_OUTPUT", "/runner-1 true\n/runner-3 false\n")
+	t.Setenv("FLEET_TEST_INSPECT_STATUS", "1")
+	killed, diagnostics := fleet.hosts[0].exitedOOM(t.Context(),
+		map[string]string{"runner-1": "exited", "runner-2": "exited", "runner-3": "dead"})
+	if len(killed) != 2 || !killed["runner-1"] || killed["runner-3"] || diagnostics["runner-1"].Code != "runner_memory_limit" {
+		t.Fatalf("memory kill status %v, diagnostics %v", killed, diagnostics)
+	}
+	t.Setenv("FLEET_TEST_INSPECT_OUTPUT", "")
+	if killed, _ := fleet.hosts[0].exitedOOM(t.Context(), map[string]string{"runner-2": "exited"}); killed != nil {
+		t.Fatalf("memory kill status without output %v", killed)
+	}
+}
+
 // The scheduler records the exit check before it removes the runner.
 func TestReconcileRecordsMemoryKill(t *testing.T) {
 	q := jobResourcesQueue(t)

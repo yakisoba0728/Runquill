@@ -3,6 +3,7 @@
   "invalid worker pool {name}: named pools require at least one Docker host",
   "worker pool {name}: cpus must be zero or between 0.01 and 1000000",
   "worker pool {name}: memory_mib must be zero or at least 6 MiB, within a 64-bit byte count",
+  "worker pool {name}: pids_limit must be -1, 0 or between 1 and {n}",
   "worker pool {name}: image must be a Docker image reference",
   "worker pool {name}: invalid repository {repo}",
   "Docker host {host} appears more than once in worker pools ({pools})",

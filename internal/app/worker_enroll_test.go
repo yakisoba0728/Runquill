@@ -285,8 +285,8 @@ func TestOutboundWorkerEnrollmentOnDocker(t *testing.T) {
 	buildDockerTestRunner(t, ctx, image, tag, `#!/bin/bash
 set -euo pipefail
 test "$(id -u)" = 1001
-test "$1" = --jitconfig
-test "$2" = worker-fixture-jit
+test "$#" -eq 0
+test "$ACTIONS_RUNNER_INPUT_JITCONFIG" = worker-fixture-jit
 test ! -e "$RUNQUILL_JIT_FILE"
 test -w "$RUNNER_TOOL_CACHE"
 echo outbound-worker-job-ok

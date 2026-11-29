@@ -140,7 +140,9 @@ func recordJobOOM(ctx context.Context, db *sql.DB, id int64, killed bool) {
 
 // exitedOOM inspects exited runners on a Docker host in one call and reports
 // which the engine killed for memory. Runners it cannot inspect stay unknown;
-// a failure never takes the host out of scheduling.
+// a failure never takes the host out of scheduling. A runner removed since the
+// listing makes the engine exit with an error after printing the others, so their
+// lines still count.
 func (d docker) exitedOOM(ctx context.Context, containers map[string]string) (map[string]bool, map[string]jobDiagnostic) {
 	var names []string
 	for name, state := range containers {
@@ -152,10 +154,12 @@ func (d docker) exitedOOM(ctx context.Context, containers map[string]string) (ma
 		return nil, nil
 	}
 	slices.Sort(names)
-	output, err := d.command(ctx, nil, append([]string{"inspect", "--type", "container", "--format", "{{.Name}} {{.State.OOMKilled}}"}, names...)...)
+	output, err := d.commandPartial(ctx, nil, append([]string{"inspect", "--type", "container", "--format", "{{.Name}} {{.State.OOMKilled}}"}, names...)...)
 	if err != nil {
 		slog.Debug("inspect exited runners", "host", d.label(), "error", err)
-		return nil, nil
+		if strings.TrimSpace(output) == "" {
+			return nil, nil
+		}
 	}
 	killed, diagnostics := parseExitedOOM(output)
 	missing := 0
