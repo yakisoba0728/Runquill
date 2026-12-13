@@ -243,12 +243,16 @@ func (ops *operations) encodeOverrides(policy operationPolicy) ([]byte, error) {
 	return json.Marshal(fields)
 }
 
+// slotLimitMessage refuses a panel slot limit above maxSlotLimit.
+const slotLimitMessage = "Enter a slot limit of at most 1000."
+
 func (ops *operations) resolve(policy operationPolicy) (*operationState, error) {
 	if policy.Limit < 1 || !validWorkerImage(policy.Image) {
 		return nil, errors.New("Enter a positive slot limit and a valid runner image.")
 	}
 	if policy.Limit > maxSlotLimit {
-		return nil, fmt.Errorf("Enter a slot limit of at most %d.", maxSlotLimit)
+		// A literal, so the panel translates it; TestSlotLimitMessageNamesTheCap keeps it in step.
+		return nil, errors.New(slotLimitMessage)
 	}
 	interval, err := time.ParseDuration(policy.PollInterval)
 	if err != nil || interval < 0 {

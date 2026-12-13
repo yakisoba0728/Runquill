@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -174,5 +175,11 @@ func TestEnvironmentPoolCPUsRoundUp(t *testing.T) {
 		if got := pools[name].CPUs; got != want {
 			t.Errorf("pool %s cpus = %v, want %v", name, got, want)
 		}
+	}
+}
+
+func TestSlotLimitMessageNamesTheCap(t *testing.T) {
+	if want := fmt.Sprintf("Enter a slot limit of at most %d.", maxSlotLimit); slotLimitMessage != want {
+		t.Fatalf("slotLimitMessage = %q, want %q", slotLimitMessage, want)
 	}
 }
