@@ -125,6 +125,20 @@ export interface UsageTotals {
   wait_avg_seconds: number;
   wait_p50_seconds: number;
   wait_p95_seconds: number;
+  /** Present only when a rate of the kind is set (usage_cost.go finishCost). */
+  cost?: number;
+  cost_partial?: boolean;
+  github_cost?: number;
+  github_cost_partial?: boolean;
+  savings?: number;
+}
+
+/** Operator-set cost rates (usage_cost.go usageCost). */
+export interface UsageCost {
+  currency: string;
+  runner_hour?: number;
+  github_minute?: number;
+  pools?: Record<string, { runner_hour?: number; github_minute?: number }>;
 }
 
 export interface UsageReport {
@@ -134,6 +148,7 @@ export interface UsageReport {
   truncated?: boolean;
   totals: UsageTotals;
   series: (UsageTotals & { key: string })[];
+  cost_rates?: UsageCost;
 }
 
 export interface RightsizingResource {

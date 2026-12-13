@@ -531,6 +531,41 @@ func TestMCPPoolRightsizing(t *testing.T) {
 	f.toolFails("pool_rightsizing", map[string]any{"group": "job"}, `Unknown argument "group"`)
 }
 
+func TestMCPUsageSummaryCost(t *testing.T) {
+	f := newMCPFixture(t)
+	now := time.Now()
+	recordTestJob(t, f.q, 1, "runquill-1-1-build", now.Add(-2*time.Hour))
+	if _, err := f.q.Exec("UPDATE jobs SET phase = ?, changed_at = ?, provisioned_at = ?", completed, now.Add(-time.Hour).Unix(),
+		now.Add(-2*time.Hour).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrateUsage(t.Context(), f.q.DB); err != nil {
+		t.Fatal(err)
+	}
+	// Without rates the result has no cost fields.
+	if text := f.tool("usage_summary", nil).Content[0].Text; strings.Contains(text, "cost") {
+		t.Fatalf("unpriced usage: %s", text)
+	}
+	f.panel.operations = &operations{}
+	f.panel.operations.current.Store(&operationState{policy: operationPolicy{
+		UsageCost: &usageCost{Currency: "USD", RunnerHour: rate(0.5), GitHubMinute: rate(0.01)}}})
+	var usage struct {
+		RunnerSeconds int64        `json:"runner_seconds"`
+		Cost          *float64     `json:"cost"`
+		GitHubCost    *float64     `json:"github_cost"`
+		Savings       *float64     `json:"savings"`
+		Series        []usageGroup `json:"series"`
+	}
+	f.toolOK("usage_summary", map[string]any{"group": "pool"}, &usage)
+	if usage.RunnerSeconds != 3600 || usage.Cost == nil || *usage.Cost != 0.5 || usage.GitHubCost == nil || *usage.GitHubCost != 0.6 ||
+		usage.Savings == nil || *usage.Savings != 0.1 || len(usage.Series) != 1 || usage.Series[0].Cost == nil || *usage.Series[0].Cost != 0.5 {
+		t.Fatalf("priced usage: %s", mustJSON(t, usage))
+	}
+	if text := f.tool("usage_summary", nil).Content[0].Text; !strings.Contains(text, `"currency":"USD"`) {
+		t.Fatalf("usage without the rates: %s", text)
+	}
+}
+
 func TestMCPAuthOriginAndTransportErrors(t *testing.T) {
 	f := newMCPFixture(t)
 	discover, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "server/discover", "params": map[string]any{"_meta": mcpMeta(mcpVersion)}})

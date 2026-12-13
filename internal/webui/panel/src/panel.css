@@ -125,6 +125,15 @@ h2[tabindex]:focus, .page-title[tabindex="-1"]:focus { outline: none; }
 .data-table-text:has(.capacity-meter) { flex: 1; }
 .data-table .capacity-meter { margin-top: 6px; }
 .summary-line { margin: 0; color: var(--color-text-hint); font-size: var(--text-sm); }
+/* Usage cost: tiles that wrap at any width, and the rates dialog. */
+.stats.cost-stats { grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); margin-bottom: 16px; }
+.cost-stats .span-all { grid-column: 1 / -1; }
+.cost-stats .stat-value { overflow-wrap: anywhere; }
+.block-action { margin-left: auto; }
+.cost-form .dialog-body { display: grid; gap: 16px; }
+.cost-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 16px; }
+.cost-pool { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }
+.cost-pool > .field { flex: 1 1 150px; min-width: 0; }
 .pane-sections { display: grid; gap: 20px; }
 .pane-sections h3 { margin: 0 0 8px; font-size: var(--text-sm); font-weight: 600; }
 .pane-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }

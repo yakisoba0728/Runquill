@@ -363,3 +363,79 @@ test.describe("sample panel administration", () => {
     expect(sent).toEqual([]);
   });
 });
+
+test.describe("usage cost", () => {
+  const totals = { jobs: 2, failed: 0, github_succeeded: 2, github_failed: 0, runner_seconds: 5400, wait_count: 2,
+    wait_avg_seconds: 12, wait_p50_seconds: 10, wait_p95_seconds: 15 };
+  const rates = { currency: "KRW", runner_hour: 1200, github_minute: 11, pools: { gpu: { runner_hour: 5000 } } };
+  const priced = { ...totals, cost: 4300, github_cost: 990, savings: -3310 };
+  const report = (withCost: boolean) => ({
+    from: "2026-11-14", to: "2026-12-13", group: "pool", totals: withCost ? priced : totals,
+    series: [{ key: "default", ...(withCost ? { ...totals, runner_seconds: 1800, cost: 600, github_cost: 330, savings: -270 } : totals) }],
+    ...(withCost ? { cost_rates: rates } : {}),
+  });
+
+  test("an admin sets the rates and the totals show cost", async ({ page }) => {
+    await startLive(page, "admin");
+    let saved: unknown = undefined;
+    await page.route((url) => url.pathname === "/api/usage", (route) => route.fulfill({ json: report(saved !== undefined) }));
+    await page.route("**/api/usage/cost", async (route) => {
+      saved = route.request().postDataJSON();
+      await route.fulfill({ json: { cost: saved } });
+    });
+    await page.goto("./#/usage?group=pool");
+    await expect(page.getByRole("region", { name: "Cost" })).toHaveCount(0);
+    await expect(page.getByRole("columnheader", { name: "Runner cost" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Set cost rates" }).click();
+    const dialog = page.getByRole("dialog", { name: "Cost rates" });
+    await expect(dialog.getByRole("textbox", { name: "Currency" })).toBeFocused();
+    await dialog.getByRole("spinbutton", { name: "Runner cost per hour" }).fill("1200");
+    // The rule the server also checks shows in the dialog.
+    await dialog.getByRole("button", { name: "Save rates" }).click();
+    await expect(dialog.locator(".alert")).toHaveText("Enter a three-letter currency code, such as USD or KRW.");
+    await dialog.getByRole("textbox", { name: "Currency" }).fill("krw");
+    await dialog.getByRole("spinbutton", { name: "GitHub-hosted price per minute" }).fill("11");
+    await dialog.getByRole("button", { name: "Add pool rate" }).click();
+    await expect(dialog.getByRole("textbox", { name: "Pool name" })).toBeFocused();
+    await page.keyboard.type("gpu");
+    await dialog.getByRole("spinbutton", { name: "Runner cost per hour" }).nth(1).fill("5000");
+    await dialog.getByRole("button", { name: "Save rates" }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(saved).toEqual(rates);
+
+    const tiles = page.getByRole("region", { name: "Cost" });
+    await expect(tiles).toContainText("Runner cost");
+    await expect(tiles).toContainText("₩4,300");
+    await expect(tiles).toContainText("₩990");
+    await expect(tiles).toContainText("GitHub-hosted runners would have cost less.");
+    await expect(page.getByRole("cell", { name: "₩600" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Edit cost rates" })).toBeVisible();
+
+    // Narrow screens wrap the tiles and the dialog instead of scrolling sideways.
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+      await page.getByRole("button", { name: "Edit cost rates" }).click();
+      await expect(dialog.getByRole("textbox", { name: "Currency" })).toHaveValue("KRW");
+      expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+    }
+
+    // Turning costs off sends null after a confirmation.
+    await page.getByRole("button", { name: "Edit cost rates" }).click();
+    await dialog.getByRole("button", { name: "Turn off costs" }).click();
+    await confirmDialog(page).getByRole("button", { name: "Turn off costs" }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(saved).toBeNull();
+  });
+
+  test("an operator reads the cost without editing it", async ({ page }) => {
+    await startLive(page, "operator");
+    await page.route((url) => url.pathname === "/api/usage", (route) => route.fulfill({ json: report(true) }));
+    await page.goto("./#/usage?group=pool");
+    await expect(page.getByRole("region", { name: "Cost" })).toContainText("₩4,300");
+    await expect(page.getByText("One pool has its own rates.")).toBeVisible();
+    await expect(page.getByRole("button", { name: /cost rates/ })).toHaveCount(0);
+  });
+});

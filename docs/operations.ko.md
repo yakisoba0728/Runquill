@@ -81,7 +81,7 @@ RUNQUILL_MANAGER_IMAGE=runquill-manager:local docker compose -f compose.yaml -f 
 | --- | --- |
 | Viewer | 개요, 대기열, 작업 기록, 러너, 호스트와 풀, 사용량을 봅니다. `fleet:read` API 토큰을 만들 수 있습니다. |
 | Operator | Viewer 권한에 더해 호스트의 새 작업 배정을 멈추거나 재개하고, 대기 중인 작업을 취소하거나 즉시 재시도하고, 러너 로그를 봅니다. `hosts:write`와 `jobs:write` 토큰도 만들 수 있습니다. |
-| Admin | Operator 권한에 더해 팀 사용자 등록·비활성화, 모든 토큰 조회와 폐기, 설정 변경, 워크플로 이전, 백업 상태 확인, 대기열 백업 다운로드, 저장소 점검, 감사 기록 조회를 합니다. |
+| Admin | Operator 권한에 더해 팀 사용자 등록·비활성화, 모든 토큰 조회와 폐기, 설정과 사용량 비용 단가 변경, 워크플로 이전, 백업 상태 확인, 대기열 백업 다운로드, 저장소 점검, 감사 기록 조회를 합니다. |
 
 팀 사용자는 등록된 GitHub 계정으로 로그인합니다. 관리자는 GitHub 로그인이나 숫자 계정 ID로 팀원을 추가합니다. 로그인을 입력하면 패널이 GitHub 공개 사용자 API로 계정 ID를 확인하며, 개인 사용자 계정만 등록할 수 있습니다. 토큰은 1~90일 뒤 만료되고 권한 범위는 하나이며 패널에서 폐기할 수 있습니다. 토큰 원문은 발급 시 한 번만 표시됩니다. `Authorization: Bearer <token>` 헤더로 보냅니다. 토큰은 자기 범위의 경로만 호출할 수 있으므로 조회와 변경을 함께 하려면 토큰 두 개가 필요합니다. 러너 로그, 워크플로 이전, 백업 등 관리자 경로에는 어떤 토큰도 쓸 수 없습니다. 모든 경로는 [API 명세](../api/openapi.yaml)에 있습니다.
 
@@ -108,6 +108,16 @@ Operator와 Admin은 러너 없이 대기 중인 작업을 패널이나 `jobs:wr
 **사용량** 화면과 `GET /api/usage`는 끝난 작업의 수, 실패, 러너 사용 시간, 대기 시간을 UTC 날짜, 저장소, 풀, 호스트별로 보여줍니다. 작업은 끝난 UTC 날짜에 한 번만 집계합니다. 실패는 Runquill이 포기했거나 패널에서 취소한 작업이며 GitHub 작업 결과와는 다릅니다. GitHub 결론은 `github_succeeded`와 `github_failed`로 따로 셉니다. 일별 합계는 대기열 DB에 400일 동안 보관하지만 대기열 백업에는 포함되지 않습니다. [자세히](panel.ko.md#사용량-통계)
 
 매니저는 작업마다 측정한 CPU와 메모리 최고값, 러너의 메모리 부족 종료 여부도 기록합니다. `runquill usage --rightsizing`은 최고값이 한도보다 훨씬 낮거나 한도에 가까운 풀이나 워크플로 작업을 보여 줍니다. [작업 자원](elastic-limits.ko.md#작업-자원)
+
+### 사용량 비용
+
+사용량 화면은 러너 사용 시간을 금액으로도 보여 줄 수 있습니다. 러너 1시간당 직접 정한 비용(워커 풀별로 따로 정할 수 있음)과, 입력한 분당 가격으로 계산한 GitHub 호스팅 러너 비용입니다. Runquill에는 가격이 들어 있지 않으므로 GitHub 가격은 [GitHub 러너 가격표](https://docs.github.com/en/billing/reference/actions-runner-pricing)에서 확인해 입력하세요. 관리자는 패널의 **사용량** 화면에서 단가를 설정합니다. 배포 기본 단가를 주려면 `RUNQUILL_USAGE_COST`에 JSON 객체 하나를 설정합니다.
+
+```sh
+RUNQUILL_USAGE_COST='{"currency":"USD","runner_hour":0.05,"github_minute":0.008,"pools":{"gpu":{"runner_hour":1.2}}}'
+```
+
+`currency`는 `USD`나 `KRW` 같은 세 글자 코드입니다. `runner_hour`와 `github_minute`는 기본 단가이며 0부터 1000000까지입니다. 하나를 빼면 그 금액은 계산하지 않습니다. `pools`는 워커 풀 64개까지 단가를 따로 정합니다. 값이 올바르지 않으면 매니저가 시작되지 않습니다. 패널에서 저장한 단가와 패널의 **비용 계산 끄기**는 이 값을 대체합니다. 이 값과 같은 단가를 저장하면 패널 쪽 값이 없어지므로, 이후 환경변수를 바꾸면 다시 적용됩니다. 단가가 없으면 사용량 보고서는 이전과 같습니다. [사용량 비용](panel.ko.md#사용량-비용)
 
 ## 러너 로그
 
@@ -193,7 +203,7 @@ docker compose exec -T manager runquill status
 
 매니저를 직접 실행할 때 `RUNQUILL_BIND`와 `RUNQUILL_PORT`로 웹훅과 상태 확인 리스너를 설정합니다. 기본값은 각각 `127.0.0.1`과 `8080`입니다. `RUNQUILL_DB`의 기본값은 작업 디렉터리의 `runquill.sqlite3`입니다. 기본 Compose 파일은 컨테이너 안에서 `0.0.0.0`에 바인딩하고 호스트의 루프백 인터페이스에서 8080 포트를 열며, 데이터베이스 기본 경로는 `/data/runquill.sqlite3`입니다.
 
-Compose는 `compose.yaml`에 적힌 변수만 매니저에 전달합니다. `RUNQUILL_MAX_PER_REPOSITORY`, `RUNQUILL_SCHEDULER_WORKERS`, `RUNQUILL_LOG_FORMAT`, `RUNQUILL_LOG_LEVEL`, [알림](#알림-보내기) 변수, `RUNQUILL_ELASTIC*`, `RUNQUILL_JOB_RESOURCES`, `RUNQUILL_BACKUP_*`, `RUNQUILL_METRICS_*`, `RUNQUILL_IMAGE_PULL*`, `RUNQUILL_RUNNER_IMAGES`, `RUNQUILL_CLEANUP_*`, `compose.mirror.yaml` 없이 쓰는 [`RUNQUILL_REGISTRY_MIRROR`](runner-images.ko.md#docker-hub-미러), [`RUNQUILL_ALLOW_PUBLIC_REPOSITORIES`](workflows.ko.md#공개-저장소에서-작업-실행) 같은 선택 설정은 값을 `.env`에 두고 `compose.yaml` 옆에 `compose.settings.yaml` 같은 오버레이를 저장합니다. `--upgrade`는 `compose.yaml`을 교체하지만 이 파일은 그대로 둡니다.
+Compose는 `compose.yaml`에 적힌 변수만 매니저에 전달합니다. `RUNQUILL_MAX_PER_REPOSITORY`, `RUNQUILL_SCHEDULER_WORKERS`, `RUNQUILL_LOG_FORMAT`, `RUNQUILL_LOG_LEVEL`, [알림](#알림-보내기) 변수, `RUNQUILL_ELASTIC*`, `RUNQUILL_JOB_RESOURCES`, `RUNQUILL_BACKUP_*`, `RUNQUILL_METRICS_*`, `RUNQUILL_IMAGE_PULL*`, `RUNQUILL_RUNNER_IMAGES`, `RUNQUILL_CLEANUP_*`, [`RUNQUILL_USAGE_COST`](#사용량-비용), `compose.mirror.yaml` 없이 쓰는 [`RUNQUILL_REGISTRY_MIRROR`](runner-images.ko.md#docker-hub-미러), [`RUNQUILL_ALLOW_PUBLIC_REPOSITORIES`](workflows.ko.md#공개-저장소에서-작업-실행) 같은 선택 설정은 값을 `.env`에 두고 `compose.yaml` 옆에 `compose.settings.yaml` 같은 오버레이를 저장합니다. `--upgrade`는 `compose.yaml`을 교체하지만 이 파일은 그대로 둡니다.
 
 ```yaml
 services:
@@ -213,6 +223,7 @@ services:
       RUNQUILL_CLEANUP_AFTER: ${RUNQUILL_CLEANUP_AFTER:-}
       RUNQUILL_CLEANUP_IMAGES_AFTER: ${RUNQUILL_CLEANUP_IMAGES_AFTER:-}
       RUNQUILL_CLEANUP_CACHE_AFTER: ${RUNQUILL_CLEANUP_CACHE_AFTER:-}
+      RUNQUILL_USAGE_COST: ${RUNQUILL_USAGE_COST:-}
       RUNQUILL_CLEANUP_INTERVAL: ${RUNQUILL_CLEANUP_INTERVAL:-}
       RUNQUILL_ALLOW_PUBLIC_REPOSITORIES: ${RUNQUILL_ALLOW_PUBLIC_REPOSITORIES:-false}
 ```

@@ -307,6 +307,7 @@ func TestPanelServerMessagesHaveTranslations(t *testing.T) {
 		"panel_team.go":       nil,
 		"panel_backups.go":    nil,
 		"panel_migrate.go":    nil,
+		"usage_cost.go":       nil,
 		"events.go":           nil,
 		// The rest of usage.go is the rollup, which reports to the log.
 		"usage.go": func(fn *ast.FuncDecl) bool {
@@ -332,6 +333,7 @@ func TestPanelServerMessagesHaveTranslations(t *testing.T) {
 	dynamic := map[string]bool{
 		"panel_controls.go:setTeamUser":           true,
 		"panel_settings.go:saveOperationSettings": true,
+		"usage_cost.go:saveUsageCost":             true, // the normalize errors
 		"events.go:serve":                         true, // errPanelEventsFull
 		"usage.go:registerUsageRoutes":            true, // errUsageQuery
 		"panel_migrate.go:preview":                true, // validateRunsOnMapping

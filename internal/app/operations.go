@@ -23,6 +23,9 @@ type operationPolicy struct {
 	Hosts        []string       `json:"docker_hosts"`
 	HostLimits   map[string]int `json:"host_limits"`
 	Pools        workerPools    `json:"worker_pools"`
+	// UsageCost is saved as null when unset (policyFields), so a saved null can turn
+	// off RUNQUILL_USAGE_COST. Only PUT /api/usage/cost changes it; PUT /api/settings keeps it.
+	UsageCost *usageCost `json:"usage_cost,omitempty"`
 }
 
 type operationState struct {
@@ -45,7 +48,7 @@ type operations struct {
 
 func loadOperations(ctx context.Context, db *sql.DB, cfg config, base runnerConfiguration) (*operations, error) {
 	defaults := operationPolicy{Limit: cfg.limit, PollInterval: cfg.pollInterval.String(), Image: cfg.runnerImage,
-		HostLimits: base.hostLimits, Pools: base.pools}
+		HostLimits: base.hostLimits, Pools: base.pools, UsageCost: cfg.usageCost}
 	if fleet, ok := base.runtime.(*dockerFleet); ok {
 		for _, host := range fleet.hosts {
 			defaults.Hosts = append(defaults.Hosts, host.label())
@@ -225,6 +228,9 @@ func policyFields(policy operationPolicy) (map[string]json.RawMessage, error) {
 	var fields map[string]json.RawMessage
 	err = json.Unmarshal(data, &fields)
 	delete(fields, "revision")
+	if _, set := fields["usage_cost"]; !set && err == nil {
+		fields["usage_cost"] = json.RawMessage("null")
+	}
 	return fields, err
 }
 

@@ -86,8 +86,9 @@ INSERT OR IGNORE INTO usage_meta (id, floor, floor_job, swept_day) VALUES (1, 0,
 	if err != nil {
 		return err
 	}
-	// Days rolled up before these columns existed read 0: GitHub's result was not recorded.
-	for _, column := range []string{"github_succeeded", "github_failed"} {
+	// Days rolled up before these columns existed read 0: GitHub's result, or the
+	// whole minutes GitHub would bill, was not recorded.
+	for _, column := range []string{"github_succeeded", "github_failed", "github_minutes"} {
 		var present bool
 		if err := db.QueryRowContext(ctx, `SELECT EXISTS (
             SELECT 1 FROM pragma_table_info('usage_daily') WHERE name = ?)`, column).Scan(&present); err != nil {
@@ -120,9 +121,21 @@ type usageTotals struct {
 	WaitAvgSeconds  int64 `json:"wait_avg_seconds"`
 	WaitP50Seconds  int64 `json:"wait_p50_seconds"`
 	WaitP95Seconds  int64 `json:"wait_p95_seconds"`
+	// Cost and GitHubCost are present only when a rate of their kind is set;
+	// a partial flag means part of the runner time ran in a pool without one.
+	Cost              *float64 `json:"cost,omitempty"`
+	CostPartial       bool     `json:"cost_partial,omitempty"`
+	GitHubCost        *float64 `json:"github_cost,omitempty"`
+	GitHubCostPartial bool     `json:"github_cost_partial,omitempty"`
+	Savings           *float64 `json:"savings,omitempty"`
 
 	waitSum int64
 	waits   [usageBuckets]int64
+	// githubMinutes is runner time in the whole minutes GitHub bills: each job
+	// rounds up. Days rolled up before it was recorded count runner_seconds / 60.
+	githubMinutes float64
+	own           usageAmount
+	github        usageAmount
 }
 
 type usageGroup struct {
@@ -138,6 +151,8 @@ type usageResponse struct {
 	Series []usageGroup `json:"series"`
 	// Truncated means Series was cut to the busiest groups; Totals cover all.
 	Truncated bool `json:"truncated,omitempty"`
+	// CostRates are the rates the amounts were computed with, when any are set.
+	CostRates *usageCost `json:"cost_rates,omitempty"`
 }
 
 // usageSample is one finished job as the rollup and the open window see it.
@@ -166,6 +181,7 @@ func (t *usageTotals) add(s usageSample) {
 		t.GitHubFailed++
 	}
 	t.RunnerSeconds += s.runnerSeconds
+	t.githubMinutes += float64((s.runnerSeconds + 59) / 60)
 	if s.wait != nil {
 		t.WaitCount++
 		t.waitSum += *s.wait
@@ -179,11 +195,14 @@ func (t *usageTotals) merge(other usageTotals) {
 	t.GitHubSucceeded += other.GitHubSucceeded
 	t.GitHubFailed += other.GitHubFailed
 	t.RunnerSeconds += other.RunnerSeconds
+	t.githubMinutes += other.githubMinutes
 	t.WaitCount += other.WaitCount
 	t.waitSum += other.waitSum
 	for i, count := range other.waits {
 		t.waits[i] += count
 	}
+	t.own.merge(other.own)
+	t.github.merge(other.github)
 }
 
 // finish fills the derived wait fields. Percentiles are interpolated inside
@@ -368,7 +387,7 @@ func upsertUsage(ctx context.Context, tx *sql.Tx, groups map[usageKey]*usageTota
 		return nil
 	}
 	columns := append([]string{"day", "repository", "pool", "host", "jobs", "failed", "github_succeeded", "github_failed",
-		"runner_seconds", "wait_count", "wait_seconds"}, usageWaitColumns...)
+		"runner_seconds", "github_minutes", "wait_count", "wait_seconds"}, usageWaitColumns...)
 	updates := make([]string, 0, len(columns)-4)
 	for _, column := range columns[4:] {
 		updates = append(updates, column+" = usage_daily."+column+" + excluded."+column)
@@ -382,7 +401,7 @@ func upsertUsage(ctx context.Context, tx *sql.Tx, groups map[usageKey]*usageTota
 	defer statement.Close()
 	for key, t := range groups {
 		args := []any{key.day, key.repository, key.pool, key.host, t.Jobs, t.Failed, t.GitHubSucceeded, t.GitHubFailed,
-			t.RunnerSeconds, t.WaitCount, t.waitSum}
+			t.RunnerSeconds, int64(t.githubMinutes), t.WaitCount, t.waitSum}
 		for _, count := range t.waits {
 			args = append(args, count)
 		}
@@ -396,7 +415,7 @@ func upsertUsage(ctx context.Context, tx *sql.Tx, groups map[usageKey]*usageTota
 // usageSummary totals jobs that finished in the last window, read from the raw
 // jobs table so a rolling 24 hours is exact rather than day-aligned. Raw jobs
 // are kept for seven days, which bounds the window.
-func usageSummary(ctx context.Context, q *queue, now time.Time, window time.Duration) (usageTotals, error) {
+func usageSummary(ctx context.Context, q *queue, now time.Time, window time.Duration, pools workerPools, cost *usageCost) (usageTotals, error) {
 	if window <= 0 || window > usageSummaryMaxWindow {
 		return usageTotals{}, fmt.Errorf("usage window must be between 1s and %s", usageSummaryMaxWindow)
 	}
@@ -412,9 +431,12 @@ func usageSummary(ctx context.Context, q *queue, now time.Time, window time.Dura
 	}
 	var totals usageTotals
 	for _, r := range finished {
-		totals.add(r.sample(nil))
+		s := r.sample(pools)
+		totals.add(s)
+		totals.price(cost, s.pool, s.runnerSeconds, float64((s.runnerSeconds+59)/60))
 	}
 	totals.finish()
+	totals.finishCost(cost)
 	return totals, nil
 }
 
@@ -462,41 +484,48 @@ func parseUsageQuery(query url.Values, now time.Time) (usageQuery, error) {
 // readUsage merges rolled-up days with finished jobs the rollup has not folded
 // yet. Both are read in one transaction, so a concurrent rollup cannot put a
 // job in both or neither.
-func readUsage(ctx context.Context, db *sql.DB, u usageQuery, pools workerPools) (usageResponse, error) {
+func readUsage(ctx context.Context, db *sql.DB, u usageQuery, pools workerPools, cost *usageCost) (usageResponse, error) {
 	response := usageResponse{From: u.from.Format(time.DateOnly), To: u.to.Format(time.DateOnly), Group: u.group,
-		Series: []usageGroup{}}
+		Series: []usageGroup{}, CostRates: cost}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return response, err
 	}
 	defer tx.Rollback()
-	sums := make([]string, 0, len(usageWaitColumns)+7)
+	sums := make([]string, 0, len(usageWaitColumns)+8)
 	for _, column := range append([]string{"jobs", "failed", "github_succeeded", "github_failed", "runner_seconds",
 		"wait_count", "wait_seconds"}, usageWaitColumns...) {
 		sums = append(sums, "sum("+column+")")
 	}
+	sums = append(sums, "sum(CASE WHEN github_minutes = 0 THEN runner_seconds / 60.0 ELSE github_minutes END)")
 	filter, args := "", []any{response.From, response.To}
 	if u.repository != "" {
 		filter, args = " AND repository = ?", append(args, u.repository)
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT `+u.group+`, `+strings.Join(sums, ", ")+` FROM usage_daily
-        WHERE day >= ? AND day <= ?`+filter+` GROUP BY `+u.group, args...)
+	// Rows are split by pool as well, since each pool can have its own cost rate.
+	rows, err := tx.QueryContext(ctx, `SELECT `+u.group+`, pool, `+strings.Join(sums, ", ")+` FROM usage_daily
+        WHERE day >= ? AND day <= ?`+filter+` GROUP BY `+u.group+`, pool`, args...)
 	if err != nil {
 		return response, err
 	}
 	groups := make(map[string]*usageTotals)
 	for rows.Next() {
-		var key string
-		t := &usageTotals{}
-		target := []any{&key, &t.Jobs, &t.Failed, &t.GitHubSucceeded, &t.GitHubFailed, &t.RunnerSeconds, &t.WaitCount, &t.waitSum}
+		var key, pool string
+		var t usageTotals
+		target := []any{&key, &pool, &t.Jobs, &t.Failed, &t.GitHubSucceeded, &t.GitHubFailed, &t.RunnerSeconds, &t.WaitCount, &t.waitSum}
 		for i := range t.waits {
 			target = append(target, &t.waits[i])
 		}
+		target = append(target, &t.githubMinutes)
 		if err := rows.Scan(target...); err != nil {
 			rows.Close()
 			return response, err
 		}
-		groups[key] = t
+		if groups[key] == nil {
+			groups[key] = &usageTotals{}
+		}
+		groups[key].merge(t)
+		groups[key].price(cost, pool, t.RunnerSeconds, t.githubMinutes)
 	}
 	if err := rows.Close(); err != nil {
 		return response, err
@@ -530,6 +559,7 @@ func readUsage(ctx context.Context, db *sql.DB, u usageQuery, pools workerPools)
 			groups[key] = &usageTotals{}
 		}
 		groups[key].add(s)
+		groups[key].price(cost, s.pool, s.runnerSeconds, float64((s.runnerSeconds+59)/60))
 	}
 	if u.group == "day" {
 		for day := u.from; !day.After(u.to); day = day.AddDate(0, 0, 1) {
@@ -541,9 +571,11 @@ func readUsage(ctx context.Context, db *sql.DB, u usageQuery, pools workerPools)
 	for key, t := range groups {
 		response.Totals.merge(*t)
 		t.finish()
+		t.finishCost(cost)
 		response.Series = append(response.Series, usageGroup{Key: key, usageTotals: *t})
 	}
 	response.Totals.finish()
+	response.Totals.finishCost(cost)
 	if u.group == "day" {
 		slices.SortFunc(response.Series, func(a, b usageGroup) int { return strings.Compare(a.Key, b.Key) })
 	} else {
@@ -565,7 +597,9 @@ func (p *panelState) usagePools() workerPools {
 	return p.operations.current.Load().runners.pools
 }
 
-func registerUsageRoutes(mux *http.ServeMux, a *panelAccess, pools func() workerPools) {
+// registerUsageRoutes serves usage with the live pools and cost rates; ops is
+// nil without panel operations, and then rates cannot be changed.
+func registerUsageRoutes(mux *http.ServeMux, a *panelAccess, pools func() workerPools, cost func() *usageCost, ops *operations) {
 	mux.HandleFunc("GET /api/usage", a.require("fleet:read", func(w http.ResponseWriter, r *http.Request, _ panelIdentity) {
 		u, err := parseUsageQuery(r.URL.Query(), time.Now())
 		if err != nil {
@@ -574,12 +608,17 @@ func registerUsageRoutes(mux *http.ServeMux, a *panelAccess, pools func() worker
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()
-		response, err := readUsage(ctx, a.db, u, pools())
+		response, err := readUsage(ctx, a.db, u, pools(), cost())
 		if err != nil {
 			http.Error(w, "Could not read usage statistics.", http.StatusServiceUnavailable)
 			return
 		}
 		panelJSON(w, http.StatusOK, response)
 	}))
+	if ops != nil {
+		mux.HandleFunc("PUT /api/usage/cost", a.require("admin", func(w http.ResponseWriter, r *http.Request, user panelIdentity) {
+			a.saveUsageCost(w, r, user, ops)
+		}))
+	}
 	registerRightsizingRoute(mux, a, pools)
 }

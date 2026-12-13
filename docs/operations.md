@@ -81,7 +81,7 @@ For release installs, omit the image override and use `--no-build` with the same
 | --- | --- |
 | Viewer | View the overview, queue, job history, runners, hosts and pools, and usage. Create `fleet:read` API tokens. |
 | Operator | Viewer access plus pause and resume host assignments, cancel or retry waiting jobs, read runner logs, and create `hosts:write` and `jobs:write` tokens. |
-| Admin | Operator access plus enroll or disable team users, see and revoke every token, change settings, migrate workflows, view backup status, download queue backups, check repositories, and read audit history. |
+| Admin | Operator access plus enroll or disable team users, see and revoke every token, change settings and usage cost rates, migrate workflows, view backup status, download queue backups, check repositories, and read audit history. |
 
 Team users sign in with their enrolled GitHub account. Administrators add a teammate by GitHub login or numeric account ID. The panel resolves a login to its account ID through GitHub's public users API and accepts only user accounts. Tokens expire after 1–90 days, have one scope, and can be revoked from the panel. The secret is shown only when issued. Send it as `Authorization: Bearer <token>`. A token reaches only the routes of its own scope, so reading and changing the fleet needs two tokens. Tokens never reach runner logs, migration, backups or other administrator routes. The [API description](../api/openapi.yaml) documents every route.
 
@@ -108,6 +108,16 @@ Select a job in the panel to see its runner label, current queue or startup expl
 The **Usage** screen and `GET /api/usage` report finished jobs, failures, runner time and queue wait by UTC day, repository, pool or host. A job counts once, on the UTC day it finished. Failures are jobs Runquill gave up on or that were cancelled in the panel, not GitHub job conclusions; `github_succeeded` and `github_failed` count those. Daily totals are kept for 400 days in the queue database but are not included in queue backups. [Details](panel.md#usage-statistics)
 
 The manager also records each job's sampled CPU and memory peaks and whether its runner was killed for memory. `runquill usage --rightsizing` lists pools or workflow jobs whose peaks stay far below or near their limits. [Job resources](elastic-limits.md#job-resources)
+
+### Usage costs
+
+Usage can also show runner time as money: your own cost per runner-hour, optionally per worker pool, and what GitHub-hosted runners would have cost at a per-minute price you enter. Runquill ships no prices; copy GitHub's from [its runner pricing page](https://docs.github.com/en/billing/reference/actions-runner-pricing). Administrators set the rates on **Usage** in the panel. To give a deployment default rates, set `RUNQUILL_USAGE_COST` to one JSON object:
+
+```sh
+RUNQUILL_USAGE_COST='{"currency":"USD","runner_hour":0.05,"github_minute":0.008,"pools":{"gpu":{"runner_hour":1.2}}}'
+```
+
+`currency` is a three-letter code such as `USD` or `KRW`. `runner_hour` and `github_minute` are the default rates, from 0 to 1000000; leave one out to skip that amount. `pools` overrides either rate for up to 64 worker pools. An invalid value stops the manager at startup. Rates saved in the panel, and **Turn off costs** there, replace this value. Saving the same rates as this value drops the panel copy, so a later change to the variable applies again. Without rates, usage reports are unchanged. [Usage costs](panel.md#usage-costs)
 
 ## Runner logs
 
@@ -193,7 +203,7 @@ The manager selects Docker by default (`RUNQUILL_BACKEND=docker`). The [bundled 
 
 For a standalone manager, `RUNQUILL_BIND` and `RUNQUILL_PORT` set the webhook and health listener, defaulting to `127.0.0.1` and `8080`. `RUNQUILL_DB` defaults to `runquill.sqlite3` in the working directory. The bundled Compose file binds to `0.0.0.0` inside the container, publishes port 8080 on the host's loopback interface, and defaults the database to `/data/runquill.sqlite3`.
 
-Compose passes only the variables listed in `compose.yaml` to the manager. For optional settings such as `RUNQUILL_MAX_PER_REPOSITORY`, `RUNQUILL_SCHEDULER_WORKERS`, `RUNQUILL_LOG_FORMAT`, `RUNQUILL_LOG_LEVEL`, the [notification](#send-notifications) variables, `RUNQUILL_ELASTIC*`, `RUNQUILL_JOB_RESOURCES`, `RUNQUILL_BACKUP_*`, `RUNQUILL_METRICS_*`, `RUNQUILL_IMAGE_PULL*`, `RUNQUILL_RUNNER_IMAGES`, `RUNQUILL_CLEANUP_*`, a [`RUNQUILL_REGISTRY_MIRROR`](runner-images.md#docker-hub-mirror) you run without `compose.mirror.yaml` and [`RUNQUILL_ALLOW_PUBLIC_REPOSITORIES`](workflows.md#run-jobs-from-public-repositories), keep the values in `.env` and save an overlay such as `compose.settings.yaml` beside `compose.yaml`. `--upgrade` replaces `compose.yaml` but leaves this file in place.
+Compose passes only the variables listed in `compose.yaml` to the manager. For optional settings such as `RUNQUILL_MAX_PER_REPOSITORY`, `RUNQUILL_SCHEDULER_WORKERS`, `RUNQUILL_LOG_FORMAT`, `RUNQUILL_LOG_LEVEL`, the [notification](#send-notifications) variables, `RUNQUILL_ELASTIC*`, `RUNQUILL_JOB_RESOURCES`, `RUNQUILL_BACKUP_*`, `RUNQUILL_METRICS_*`, `RUNQUILL_IMAGE_PULL*`, `RUNQUILL_RUNNER_IMAGES`, `RUNQUILL_CLEANUP_*`, [`RUNQUILL_USAGE_COST`](#usage-costs), a [`RUNQUILL_REGISTRY_MIRROR`](runner-images.md#docker-hub-mirror) you run without `compose.mirror.yaml` and [`RUNQUILL_ALLOW_PUBLIC_REPOSITORIES`](workflows.md#run-jobs-from-public-repositories), keep the values in `.env` and save an overlay such as `compose.settings.yaml` beside `compose.yaml`. `--upgrade` replaces `compose.yaml` but leaves this file in place.
 
 ```yaml
 services:
@@ -213,6 +223,7 @@ services:
       RUNQUILL_CLEANUP_AFTER: ${RUNQUILL_CLEANUP_AFTER:-}
       RUNQUILL_CLEANUP_IMAGES_AFTER: ${RUNQUILL_CLEANUP_IMAGES_AFTER:-}
       RUNQUILL_CLEANUP_CACHE_AFTER: ${RUNQUILL_CLEANUP_CACHE_AFTER:-}
+      RUNQUILL_USAGE_COST: ${RUNQUILL_USAGE_COST:-}
       RUNQUILL_CLEANUP_INTERVAL: ${RUNQUILL_CLEANUP_INTERVAL:-}
       RUNQUILL_ALLOW_PUBLIC_REPOSITORIES: ${RUNQUILL_ALLOW_PUBLIC_REPOSITORIES:-false}
 ```

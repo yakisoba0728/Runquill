@@ -1,6 +1,6 @@
 // Sample answers for the screens' GET requests, the same shapes as the server's (ported from panelweb/demo/*.js).
 // Built into demo-* only, like the rest of src/demo. answer() is registered with api.ts by main.tsx.
-import type { ElasticReport, HistoryJob, JobResources, ResourceReport, RightsizingReport, UsageReport } from "../types";
+import type { ElasticReport, HistoryJob, JobResources, ResourceReport, RightsizingReport, UsageCost, UsageReport } from "../types";
 
 const at = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
 
@@ -118,6 +118,16 @@ function jobsOn(day: string): UsageJob[] {
   });
 }
 
+// Sample cost rates: the build pool's larger machines cost more per hour. Not real prices.
+const costRates: UsageCost = { currency: "USD", runner_hour: 0.04, github_minute: 0.008, pools: { build: { runner_hour: 0.09 } } };
+const round = (value: number) => Math.round(value * 1e4) / 1e4;
+
+function costs(jobs: UsageJob[]) {
+  const cost = round(jobs.reduce((sum, job) => sum + job.runner / 3600 * (costRates.pools?.[job.pool]?.runner_hour ?? costRates.runner_hour!), 0));
+  const githubCost = round(jobs.reduce((sum, job) => sum + Math.ceil(job.runner / 60) * costRates.github_minute!, 0));
+  return { cost, github_cost: githubCost, savings: round(githubCost - cost) };
+}
+
 const percentile = (sorted: number[], p: number) => (sorted.length ? sorted[Math.min(sorted.length, Math.max(1, Math.ceil(p * sorted.length))) - 1] : 0);
 
 function totals(jobs: UsageJob[]) {
@@ -132,6 +142,7 @@ function totals(jobs: UsageJob[]) {
     wait_avg_seconds: waits.length ? Math.floor(waits.reduce((a, b) => a + b, 0) / waits.length) : 0,
     wait_p50_seconds: percentile(waits, 0.5),
     wait_p95_seconds: percentile(waits, 0.95),
+    ...costs(jobs),
   };
 }
 
@@ -151,7 +162,7 @@ function usage(query: URLSearchParams): UsageReport {
   const series = [...groups].map(([key, list]) => ({ key, ...totals(list) }));
   if (group === "day") series.sort((a, b) => a.key.localeCompare(b.key));
   else series.sort((a, b) => b.jobs - a.jobs || a.key.localeCompare(b.key));
-  return { from, to, group, totals: totals(jobs), series };
+  return { from, to, group, totals: totals(jobs), series, cost_rates: costRates };
 }
 
 // GET /api/usage/rightsizing (job_resources.go readRightsizing).

@@ -460,7 +460,8 @@ var mcpTools = []mcpTool{
 		InputSchema: mcpObject(nil, map[string]*mcpSchema{})},
 	{Name: "usage_summary", Title: "Usage summary", Annotations: mcpReadOnly,
 		Description: "Total finished jobs, Runquill failures, GitHub successes and failures, runner time and queue wait over the last 24 hours or 7 days. " +
-			"With group, also returns series: the same statistics per UTC day, repository, pool or host over the whole UTC days from and to that contain the window.",
+			"With group, also returns series: the same statistics per UTC day, repository, pool or host over the whole UTC days from and to that contain the window. " +
+			"When the operator set cost rates, also returns cost_rates (the rates and currency) and, in that currency, cost, github_cost and savings for the totals and each series row.",
 		InputSchema: mcpObject(nil, map[string]*mcpSchema{
 			"window": {Type: "string", Description: "The rolling window.", Enum: []string{"24h", "7d"}, Default: "24h"},
 			"group":  {Type: "string", Description: "Also break the statistics down by this key, busiest first (days in date order).", Enum: []string{"day", "repository", "pool", "host"}},
@@ -804,7 +805,8 @@ func (s *mcpServer) usageSummary(ctx context.Context, args mcpArgs) (any, error)
 		return nil, err
 	}
 	now := s.now()
-	totals, err := usageSummary(ctx, &queue{DB: s.db}, now, span)
+	cost := s.panel.usageCost()
+	totals, err := usageSummary(ctx, &queue{DB: s.db}, now, span, s.panel.usagePools(), cost)
 	if err != nil {
 		return nil, err
 	}
@@ -812,7 +814,8 @@ func (s *mcpServer) usageSummary(ctx context.Context, args mcpArgs) (any, error)
 		return struct {
 			Window string `json:"window"`
 			usageTotals
-		}{window, totals}, nil
+			Cost *usageCost `json:"cost_rates,omitempty"`
+		}{window, totals, cost}, nil
 	}
 	// The series reads the panel's daily statistics, as GET /api/usage does, so
 	// it covers whole UTC days rather than the rolling window.
@@ -821,7 +824,7 @@ func (s *mcpServer) usageSummary(ctx context.Context, args mcpArgs) (any, error)
 	if err != nil {
 		return nil, mcpToolError("group must be day, repository, pool or host.")
 	}
-	series, err := readUsage(ctx, s.db, query, s.panel.usagePools())
+	series, err := readUsage(ctx, s.db, query, s.panel.usagePools(), cost)
 	if err != nil {
 		return nil, err
 	}
@@ -833,7 +836,8 @@ func (s *mcpServer) usageSummary(ctx context.Context, args mcpArgs) (any, error)
 		To        string       `json:"to"`
 		Series    []usageGroup `json:"series"`
 		Truncated bool         `json:"truncated,omitempty"`
-	}{window, totals, series.Group, series.From, series.To, series.Series, series.Truncated}, nil
+		Cost      *usageCost   `json:"cost_rates,omitempty"`
+	}{window, totals, series.Group, series.From, series.To, series.Series, series.Truncated, cost}, nil
 }
 
 func (s *mcpServer) elasticDecisions(_ context.Context, args mcpArgs) (any, error) {

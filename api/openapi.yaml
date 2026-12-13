@@ -743,6 +743,9 @@ components:
           type: [object, 'null']
           additionalProperties:
             $ref: '#/components/schemas/WorkerPool'
+        usage_cost:
+          $ref: '#/components/schemas/UsageCost'
+          description: Present when cost rates are set, from RUNQUILL_USAGE_COST or the panel. PUT /api/settings ignores it and keeps the saved rates; change them with PUT /api/usage/cost.
     WorkerPool:
       type: object
       additionalProperties: false
@@ -1028,6 +1031,57 @@ components:
         wait_p95_seconds:
           type: integer
           format: int64
+        cost:
+          type: number
+          description: Runner time at the runner-hour rates, in the currency of UsageReport.cost_rates, rounded to 4 decimal places. Present when a runner-hour rate is set, absent when none of this row's runner time has a rate.
+        cost_partial:
+          type: boolean
+          description: Present and true when part of the runner time ran in a pool without a runner-hour rate; cost then covers only the rest.
+        github_cost:
+          type: number
+          description: What the same runner time would cost at the GitHub per-minute rates, without GitHub's per-job rounding up to whole minutes. Present when a GitHub rate is set, absent when none of this row's runner time has one.
+        github_cost_partial:
+          type: boolean
+          description: Present and true when part of the runner time ran in a pool without a GitHub rate.
+        savings:
+          type: number
+          description: github_cost minus cost, present only when both are present and neither is partial. Negative when the runners cost more than GitHub-hosted ones.
+    UsageCost:
+      type: object
+      additionalProperties: false
+      required: [currency]
+      description: Operator-set cost rates. Runquill ships no prices; copy GitHub-hosted rates from https://docs.github.com/en/billing/reference/actions-runner-pricing. Each rate is from 0 to 1000000; a pool rate overrides the default for that pool.
+      properties:
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          description: ISO 4217 code such as USD or KRW. Lowercase is accepted on input.
+        runner_hour:
+          type: number
+          minimum: 0
+          maximum: 1000000
+          description: Cost of one hour of runner time, from provisioning to cleanup.
+        github_minute:
+          type: number
+          minimum: 0
+          maximum: 1000000
+          description: Per-minute price of a comparable GitHub-hosted runner.
+        pools:
+          type: object
+          maxProperties: 64
+          description: Rates for worker pools by name; default is the default pool.
+          additionalProperties:
+            type: object
+            additionalProperties: false
+            properties:
+              runner_hour:
+                type: number
+                minimum: 0
+                maximum: 1000000
+              github_minute:
+                type: number
+                minimum: 0
+                maximum: 1000000
     UsageGroup:
       allOf:
         - $ref: '#/components/schemas/UsageTotals'
@@ -1060,6 +1114,9 @@ components:
         truncated:
           type: boolean
           description: Present and true when series was cut to 500 groups; totals still cover every group.
+        cost_rates:
+          $ref: '#/components/schemas/UsageCost'
+          description: The rates the cost fields were computed with. Absent, together with every cost field, when no rate is set. Rates apply to the whole range, including days before they were set.
     MigrationError:
       type: object
       required: [error, code]
@@ -2640,6 +2697,60 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '503':
           description: 'Body "Could not read usage statistics." or "Could not check panel access."'
+          content:
+            text/plain:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/usage/cost:
+    put:
+      operationId: saveUsageCost
+      tags: [usage]
+      summary: Replaces the usage cost rates (body at most 16 KiB). Audited as usage_cost.update.
+      description: The rates are saved with the operation settings, override RUNQUILL_USAGE_COST and are included in queue backups. Saving increases the settings revision. A body of null, or one without any rate, turns costs off, also when RUNQUILL_USAGE_COST sets them. Pools without a rate are dropped.
+      x-runquill-permission: admin
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/UsageCost'
+                - type: 'null'
+      responses:
+        '200':
+          description: The saved rates, null when costs are off.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cost]
+                properties:
+                  cost:
+                    oneOf:
+                      - $ref: '#/components/schemas/UsageCost'
+                      - type: 'null'
+        '400':
+          description: 'Invalid JSON, "Enter a three-letter currency code, such as USD or KRW.", "Enter cost rates from 0 to 1000000." or "Enter cost rates for at most 64 worker pools, named with lowercase letters, digits and hyphens."'
+          content:
+            text/plain:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: A concurrent settings update.
+          content:
+            text/plain:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          $ref: '#/components/responses/NotJSON'
+        '503':
+          description: 'Body "Could not save operation settings." or "Could not check panel access."'
           content:
             text/plain:
               schema:
