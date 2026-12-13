@@ -15,9 +15,11 @@ RUNQUILL_SSH_DIR=/path/to/runquill-ssh
 
 지정한 디렉터리에 전용 SSH 키, `known_hosts`, SSH `config`를 넣습니다. `config`에는 `IdentityFile /root/.ssh/id_ed25519`처럼 컨테이너 안의 키 경로와 `BatchMode yes`, `StrictHostKeyChecking yes`를 설정합니다.
 
+`.env`의 `COMPOSE_FILE` 줄에서 이미 나열된 파일 뒤에 SSH 오버레이를 추가합니다. 그러면 [업그레이드](operations.ko.md#업그레이드)를 포함한 모든 일반 `docker compose` 명령이 이 오버레이를 계속 씁니다. 이 줄이 없는 설치에서는 [Runquill 운영](operations.ko.md)에 설명한 대로 추가합니다. 예를 들어 패널을 쓴다면 `COMPOSE_FILE=compose.yaml:compose.panel.yaml:compose.ssh.yaml`입니다. 매니저를 소스에서 빌드한다면 `--no-build`를 뺍니다.
+
 ```sh
-docker compose -f compose.yaml -f compose.ssh.yaml up -d
-docker compose -f compose.yaml -f compose.ssh.yaml exec manager runquill doctor
+docker compose up -d --no-build
+docker compose exec manager runquill doctor
 ```
 
 매니저는 배정 가능한 서버 중 사용 중인 슬롯이 가장 적은 곳에 새 러너를 배치합니다. `RUNQUILL_MAX_RUNNERS`는 전체 한도이고, `RUNQUILL_DOCKER_HOST_LIMITS`는 서버별 한도입니다. 서버별 설정에서는 `RUNQUILL_DOCKER_HOSTS`에 적은 서버 이름을 그대로 씁니다.
@@ -27,9 +29,9 @@ docker compose -f compose.yaml -f compose.ssh.yaml exec manager runquill doctor
 정비 전 `cordon`을 실행하면 해당 서버의 새 작업 배정이 멈추고 기존 작업은 계속 실행됩니다. `status`에서 서버 연결 상태, 정비 상태, 슬롯 사용량을 확인할 수 있습니다. 서버를 목록에서 빼기 전에는 해당 서버의 슬롯이 모두 비었는지 확인하세요. 새 작업을 다시 받으려면 `uncordon`을 실행합니다. 정비 상태는 대기열 볼륨에 저장되므로 매니저를 재시작해도 유지됩니다.
 
 ```sh
-docker compose -f compose.yaml -f compose.ssh.yaml exec manager runquill host cordon ssh://builder@worker.example.com
-docker compose -f compose.yaml -f compose.ssh.yaml exec manager runquill status
-docker compose -f compose.yaml -f compose.ssh.yaml exec manager runquill host uncordon ssh://builder@worker.example.com
+docker compose exec manager runquill host cordon ssh://builder@worker.example.com
+docker compose exec manager runquill status
+docker compose exec manager runquill host uncordon ssh://builder@worker.example.com
 ```
 
 NAT 뒤에 있는 워커는 HTTPS로 매니저에 연결하는 [아웃바운드 워커](outbound-workers.ko.md)로 추가합니다.

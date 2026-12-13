@@ -49,7 +49,7 @@ The manager and demo serve these v2 routes by default. The deprecated `RUNQUILL_
 | `GET /theme.js` | `theme.js` |
 | `GET /assets/{file}` | 400 unless the name matches the pattern above. A live panel answers 404 for `demo-*`; `panel --demo` serves it. |
 
-Keep the same headers as v1. That includes the CSP `default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'` and `Cache-Control: no-store`. The build was checked in Chromium under exactly that policy, with no violations. The app calls the existing `/api/me`, `/api/logout`, `/api/events`, `/snapshot` and `./auth/github`, all relative to the page, so it also works under a sub-path such as GitHub Pages.
+Keep the same headers as v1. That includes the CSP `default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'` and `Cache-Control: no-store`. The build was checked in Chromium under exactly that policy, with no violations. The app calls every route relative to the page, so it also works under a sub-path such as GitHub Pages. The shell uses `/api/me`, `/api/logout`, `/api/logout/others`, `/api/events`, `/snapshot` and `./auth/github`. The screens use `/api/jobs` (history, detail, retry and cancel), `/api/diagnose`, `/api/runners/{name}/logs`, `/api/hosts/cordon`, `/api/hosts/resources`, `/api/hosts/{name}/…` (worker enrollment, rotation and revocation), `/api/elastic`, `/api/team`, `/api/tokens`, `/api/settings`, `/api/usage`, `/api/usage/rightsizing`, `/api/migrate/…`, `/api/audit`, `/api/backup` and `/api/backups/…`. [`api/openapi.yaml`](../../../api/openapi.yaml) describes these API routes.
 
 ## Layout
 

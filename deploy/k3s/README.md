@@ -67,13 +67,16 @@ Leave `RUNQUILL_CONTAINER_ENGINE` unset; this backend refuses any value other th
 
 The default K3s local-path volume persists manager restarts on its storage node. Use cluster-appropriate persistent storage and backups for recovery from node loss. Keep the manager at one replica. Drain existing jobs before switching the runner backend.
 
-The bundled manifest uses `/healthz`, which checks only the queue database, for startup, readiness and liveness probes. The liveness probe restarts the manager after about two minutes without an answer. The manager requests 50m CPU and 64Mi memory and is limited to 1 CPU and 512Mi; raise the limits in the Deployment for a large fleet or a busy panel. `GET /readyz` on port 8080 also reports a stalled scheduler or failing GitHub App authentication if you want to probe or alert on it. `runquill gc --remove-orphans` supports Docker hosts only and skips this backend.
+The bundled manifest uses `/healthz`, which checks only the queue database, for startup, readiness and liveness probes. Each probe waits up to 5 seconds or longer for an answer, because the check waits behind the single queue connection. The readiness probe takes the manager out of its Service after about 30 seconds without an answer, and the liveness probe restarts it after about two minutes. The manager requests 50m CPU and 64Mi memory and is limited to 1 CPU and 512Mi; raise the limits in the Deployment for a large fleet or a busy panel. `GET /readyz` on port 8080 also reports a stalled scheduler or failing GitHub App authentication if you want to probe or alert on it. `runquill gc --remove-orphans` supports Docker hosts only and skips this backend.
 
 ## Upgrade and uninstall
 
-With a release that supports it, run `sh install.sh --upgrade --dir runquill` to replace the release files, including `runquill-k3s.yaml`, then apply the new manifest. The Secrets and the queue PVC are kept.
+With a release that supports it, download the new installer outside the installation directory and point it at that directory, as in [Upgrade](../../docs/operations.md#upgrade). It replaces the release files, including `runquill-k3s.yaml`. Then apply the new manifest from the installation directory. The Secrets and the queue PVC are kept.
 
 ```sh
+cd ~ && curl -fsSLO https://github.com/yakisoba0728/Runquill/releases/latest/download/install.sh
+sh install.sh --upgrade --dir "$HOME/runquill"
+cd "$HOME/runquill"
 kubectl apply -f runquill-k3s.yaml
 kubectl -n runquill-system rollout status deployment/runquill
 ```

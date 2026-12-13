@@ -67,13 +67,16 @@ DinD는 신뢰하는 워크플로만 실행하는 전용 클러스터에서 사�
 
 K3s 기본 local-path 볼륨은 저장소 노드에서 매니저 재시작 후에도 유지됩니다. 노드를 잃었을 때 복구하려면 클러스터에 맞는 영구 스토리지와 백업을 사용합니다. 매니저 복제본은 하나로 유지합니다. 러너 백엔드를 바꾸기 전에 실행 중인 작업을 모두 끝냅니다.
 
-기본 매니페스트는 시작, 준비, 생존 프로브에 대기열 데이터베이스만 확인하는 `/healthz`를 사용합니다. 생존 프로브는 약 2분 동안 응답이 없으면 매니저를 재시작합니다. 매니저는 CPU 50m과 메모리 64Mi를 요청하고 CPU 1개와 512Mi로 제한됩니다. 큰 운영 환경이나 사용량이 많은 패널에서는 Deployment의 한도를 높입니다. 8080 포트의 `GET /readyz`는 멈춘 스케줄러나 실패하는 GitHub App 인증도 보고하므로 프로브나 알림에 사용할 수 있습니다. `runquill gc --remove-orphans`는 Docker 호스트만 지원하고 이 백엔드는 건너뜁니다.
+기본 매니페스트는 시작, 준비, 생존 프로브에 대기열 데이터베이스만 확인하는 `/healthz`를 사용합니다. 이 확인은 하나뿐인 대기열 연결 뒤에서 기다리므로 각 프로브는 응답을 5초 이상 기다립니다. 준비 프로브는 약 30초 동안 응답이 없으면 매니저를 Service에서 빼고, 생존 프로브는 약 2분 동안 응답이 없으면 매니저를 재시작합니다. 매니저는 CPU 50m과 메모리 64Mi를 요청하고 CPU 1개와 512Mi로 제한됩니다. 큰 운영 환경이나 사용량이 많은 패널에서는 Deployment의 한도를 높입니다. 8080 포트의 `GET /readyz`는 멈춘 스케줄러나 실패하는 GitHub App 인증도 보고하므로 프로브나 알림에 사용할 수 있습니다. `runquill gc --remove-orphans`는 Docker 호스트만 지원하고 이 백엔드는 건너뜁니다.
 
 ## 업그레이드와 제거
 
-지원하는 릴리스에서는 `sh install.sh --upgrade --dir runquill`로 `runquill-k3s.yaml`을 포함한 릴리스 파일을 바꾼 뒤 새 매니페스트를 적용합니다. Secret과 대기열 PVC는 유지됩니다.
+지원하는 릴리스에서는 [업그레이드](../../docs/operations.ko.md#업그레이드)처럼 설치 디렉터리 밖에서 새 설치 스크립트를 내려받아 그 디렉터리를 지정합니다. 그러면 `runquill-k3s.yaml`을 포함한 릴리스 파일이 바뀝니다. 그다음 설치 디렉터리에서 새 매니페스트를 적용합니다. Secret과 대기열 PVC는 유지됩니다.
 
 ```sh
+cd ~ && curl -fsSLO https://github.com/yakisoba0728/Runquill/releases/latest/download/install.sh
+sh install.sh --upgrade --dir "$HOME/runquill"
+cd "$HOME/runquill"
 kubectl apply -f runquill-k3s.yaml
 kubectl -n runquill-system rollout status deployment/runquill
 ```

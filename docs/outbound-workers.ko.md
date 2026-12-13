@@ -59,10 +59,10 @@ RUNQUILL_DOCKER_HOST_LIMITS=agent://worker-a=1
 RUNQUILL_WORKER_AUTH_FILE=./workers.json
 ```
 
-Compose에서는 아웃바운드 워커 오버레이를 켭니다.
+Compose에서는 `.env`의 `COMPOSE_FILE` 줄에서 이미 나열된 파일 뒤에 아웃바운드 워커 오버레이를 추가합니다. 예를 들어 `COMPOSE_FILE=compose.yaml:compose.panel.yaml:compose.worker.yaml`처럼 두면 이후의 일반 `docker compose` 명령과 [업그레이드](operations.ko.md#업그레이드)도 이 오버레이를 씁니다. 그다음 적용합니다. 매니저를 소스에서 빌드한다면 `--no-build`를 뺍니다.
 
 ```sh
-docker compose -f compose.yaml -f compose.worker.yaml up -d
+docker compose up -d --no-build
 ```
 
 ## 연결

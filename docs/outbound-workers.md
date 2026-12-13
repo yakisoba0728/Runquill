@@ -59,10 +59,10 @@ RUNQUILL_DOCKER_HOST_LIMITS=agent://worker-a=1
 RUNQUILL_WORKER_AUTH_FILE=./workers.json
 ```
 
-For Compose, enable the outbound-worker overlay.
+For Compose, append the outbound-worker overlay to the `COMPOSE_FILE` line in `.env`, after the files already listed, for example `COMPOSE_FILE=compose.yaml:compose.panel.yaml:compose.worker.yaml`, so later plain `docker compose` commands and [upgrades](operations.md#upgrade) keep it. Then apply it. Leave out `--no-build` if you build the manager from source.
 
 ```sh
-docker compose -f compose.yaml -f compose.worker.yaml up -d
+docker compose up -d --no-build
 ```
 
 ## Connect
