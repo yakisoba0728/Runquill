@@ -81,7 +81,7 @@ The installer verifies release checksums and uses images from the same release. 
 
 ### Create and install the GitHub App
 
-Run `setup` from the directory containing `compose.yaml`. To use a source checkout, build the setup binary with Go 1.26.11 or later and use the latest patch for your Go version.
+Run `setup` from the directory containing `compose.yaml`. To use a source checkout, build the setup binary with Go 1.26.12 or later and use the latest patch for your Go version.
 
 ```sh
 CGO_ENABLED=0 go build -o runquill .

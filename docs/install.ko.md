@@ -81,7 +81,7 @@ sh install.sh --dir "$HOME/runquill"
 
 ### GitHub App 연결
 
-`compose.yaml`이 있는 디렉터리에서 `setup`을 실행합니다. 소스에서 빌드할 때는 Go 1.26.11 이상에서 해당 Go 버전의 최신 패치를 사용합니다.
+`compose.yaml`이 있는 디렉터리에서 `setup`을 실행합니다. 소스에서 빌드할 때는 Go 1.26.12 이상에서 해당 Go 버전의 최신 패치를 사용합니다.
 
 ```sh
 CGO_ENABLED=0 go build -o runquill .

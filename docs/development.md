@@ -15,7 +15,7 @@
 
 ## Develop and release
 
-Use Go 1.26.11 or later. The manager builds as a native binary with the Docker CLI as its external runtime dependency.
+Use Go 1.26.12 or later. The manager builds as a native binary with the Docker CLI as its external runtime dependency.
 
 ```sh
 go test -race ./...
