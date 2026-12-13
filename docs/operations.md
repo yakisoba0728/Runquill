@@ -221,7 +221,7 @@ Apply it with `docker compose -f compose.yaml -f compose.settings.yaml up -d`, a
 
 ## Send notifications
 
-Set `RUNQUILL_NOTIFY_URL` to an incoming webhook, such as a Slack webhook, to receive fleet alerts. Treat the URL as a secret because services often embed a token in it. Runquill never logs it. The URL must use HTTPS, or HTTP to a loopback host, and redirects to another host are refused.
+Set `RUNQUILL_NOTIFY_URL` to an incoming webhook, such as a Slack webhook, to receive fleet alerts. Treat the URL as a secret because services often embed a token in it. Runquill never logs it. The URL must use HTTPS, or HTTP to a loopback host. Redirects to another host are refused, and so are 301, 302 and 303 redirects, which would resend the event as a GET without its body. Only 307 and 308 redirects on the same host are followed. A refused redirect counts as a failed delivery.
 
 | Event | Sent when |
 | --- | --- |

@@ -360,6 +360,29 @@ func TestNotifyRedirectSameHostFollowed(t *testing.T) {
 	}
 }
 
+// A 301, 302 or 303 makes the client resend the POST as a bodiless GET, which
+// must not count as a delivered event.
+func TestNotifyRedirectChangingMethodFails(t *testing.T) {
+	for _, code := range []int{http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther} {
+		var srv *httptest.Server
+		sink := &notifyTestSink{}
+		srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/old" {
+				http.Redirect(w, r, srv.URL+"/new", code)
+				return
+			}
+			sink.record(r)
+		}))
+		n := notifyTestNew(t, notifyConfig{URL: srv.URL + "/old", Attempts: 2})
+		n.Notify(notifyEvent{Kind: notifyHostOffline, Host: "w1"})
+		notifyTestClose(t, n)
+		srv.Close()
+		if n.Sent() != 0 || n.Failed() != 1 || sink.requests.Load() != 0 {
+			t.Fatalf("HTTP %d: sent=%d failed=%d requests=%d", code, n.Sent(), n.Failed(), sink.requests.Load())
+		}
+	}
+}
+
 func TestNotifierFromEnv(t *testing.T) {
 	envOf := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 	n, err := notifierFromEnv(envOf(nil))
