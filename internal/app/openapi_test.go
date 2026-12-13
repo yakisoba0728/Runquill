@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/yakisoba0728/Runquill/internal/workflow"
+	"go.yaml.in/yaml/v3"
 )
 
 // pendingRoutes lists panel routes that are registered but not yet described
@@ -26,6 +27,25 @@ import (
 var pendingRoutes = map[string]string{}
 
 const openAPIPath = "../../api/openapi.yaml"
+
+// The spec's own reader accepts only the YAML subset the spec uses, so a real
+// YAML parser must read the published file too, as client generators do.
+func TestOpenAPISpecIsValidYAML(t *testing.T) {
+	data, err := os.ReadFile(openAPIPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		OpenAPI string         `yaml:"openapi"`
+		Paths   map[string]any `yaml:"paths"`
+	}
+	if err := yaml.Unmarshal(data, &spec); err != nil {
+		t.Fatalf("api/openapi.yaml is not valid YAML: %v", err)
+	}
+	if !strings.HasPrefix(spec.OpenAPI, "3.") || len(spec.Paths) == 0 {
+		t.Fatalf("parsed spec has openapi %q and %d paths", spec.OpenAPI, len(spec.Paths))
+	}
+}
 
 var openAPIMethods = []string{"get", "put", "post", "delete", "patch", "head", "options"}
 
@@ -710,7 +730,12 @@ func specScalar(raw string, number int) (string, error) {
 		if len(raw) < 2 || raw[len(raw)-1] != '\'' {
 			return "", fmt.Errorf("line %d: unterminated quoted value", number)
 		}
-		return strings.ReplaceAll(raw[1:len(raw)-1], "''", "'"), nil
+		// Inside single quotes, YAML writes a quote as ''. A lone one ends the scalar early.
+		inner := raw[1 : len(raw)-1]
+		if strings.Contains(strings.ReplaceAll(inner, "''", ""), "'") {
+			return "", fmt.Errorf("line %d: single-quoted value has an unescaped ' (write '')", number)
+		}
+		return strings.ReplaceAll(inner, "''", "'"), nil
 	case '"':
 		value, err := strconv.Unquote(raw)
 		if err != nil {
@@ -723,7 +748,9 @@ func specScalar(raw string, number int) (string, error) {
 		}
 		return raw, nil
 	}
-	if strings.ContainsAny(raw[:1], "-?:,]{}#&*!|>%@`") || strings.Contains(raw, ": ") || strings.Contains(raw, " #") {
+	// A negative number such as -1 is a plain scalar, not a sequence entry.
+	negative := len(raw) > 1 && raw[0] == '-' && raw[1] >= '0' && raw[1] <= '9'
+	if !negative && strings.ContainsAny(raw[:1], "-?:,]{}#&*!|>%@`") || strings.Contains(raw, ": ") || strings.Contains(raw, " #") {
 		return "", fmt.Errorf("line %d: quote the value %q", number, raw)
 	}
 	return raw, nil
@@ -744,4 +771,17 @@ func flowList(raw string) []string {
 		items = append(items, item)
 	}
 	return items
+}
+
+func TestSpecScalarFollowsYAMLQuoting(t *testing.T) {
+	for raw, want := range map[string]string{`'Runquill''s queue'`: "Runquill's queue", `-1`: "-1", `"a'b"`: "a'b"} {
+		if got, err := specScalar(raw, 1); err != nil || got != want {
+			t.Errorf("specScalar(%s) = %q, %v; want %q", raw, got, err, want)
+		}
+	}
+	for _, raw := range []string{`'Runquill's queue'`, `'it''s Runquill's'`, `- item`} {
+		if got, err := specScalar(raw, 1); err == nil {
+			t.Errorf("specScalar(%s) accepted %q", raw, got)
+		}
+	}
 }
