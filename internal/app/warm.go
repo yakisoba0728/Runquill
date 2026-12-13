@@ -38,7 +38,7 @@ func checkWarmPool(pool workerPool) error {
 		return fmt.Errorf("warm must be between 0 and %d", maxWarmPerHost)
 	case pool.WarmMaxIdleMinutes < 0 || pool.WarmMaxIdleMinutes > maxWarmIdleMinutes:
 		return fmt.Errorf("warm_max_idle_minutes must be between 0 and %d", maxWarmIdleMinutes)
-	case pool.Warm > 0 && pool.Cache:
+	case pool.maxWarm() > 0 && pool.Cache:
 		// The cache volume belongs to the job's repository, which a warm runner cannot know when it starts.
 		return errors.New("warm cannot be combined with cache")
 	}
@@ -185,7 +185,7 @@ type warmRuntime interface {
 func (f *dockerFleet) maintainWarm(ctx context.Context, hosts []hostCapacity, free int, now time.Time) {
 	for _, capacity := range hosts {
 		host, err := f.host(capacity.Name)
-		if err != nil || capacity.Containers == nil || capacity.Err != nil || host.warm == 0 && capacity.Warm == 0 {
+		if err != nil || capacity.Containers == nil || capacity.Err != nil || host.warmAt(now) == 0 && capacity.Warm == 0 {
 			continue
 		}
 		kept, err := f.maintainHost(ctx, host, capacity, free, now)
@@ -197,7 +197,8 @@ func (f *dockerFleet) maintainWarm(ctx context.Context, hosts []hostCapacity, fr
 }
 
 func (f *dockerFleet) maintainHost(ctx context.Context, d docker, capacity hostCapacity, free int, now time.Time) (int, error) {
-	desired := min(d.warm, capacity.Limit-capacity.Occupied, free)
+	// A warm_schedule window that ends lowers the target here, and the surplus is removed below.
+	desired := min(d.warmAt(now), capacity.Limit-capacity.Occupied, free)
 	if capacity.Cordoned || capacity.ImageWait != "" {
 		desired = 0
 	}

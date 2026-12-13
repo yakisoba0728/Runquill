@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"strings"
+	"time"
 )
 
 type jobDiagnostic struct {
@@ -18,10 +19,11 @@ type jobPlacementDiagnostics struct {
 
 func (r *statusReport) configure(backend, repositoryScope string, pools workerPools, jobs []job, hosts []hostCapacity, placement jobPlacementDiagnostics) {
 	r.pools, r.Backend, r.RepositoryScope = pools, backend, repositoryScope
+	now := time.Now()
 	for i := range r.Hosts {
 		// Outbound workers never keep warm runners (worker_pools.go refuses the setting there).
 		if host := &r.Hosts[i]; !strings.HasPrefix(host.Name, "agent://") {
-			host.WarmTarget = pools[cmp.Or(host.Pool, defaultWorkerPool)].Warm
+			host.WarmTarget, host.WarmScheduled = pools[cmp.Or(host.Pool, defaultWorkerPool)].warmAt(now)
 		}
 	}
 	active := make(map[[2]string]int)

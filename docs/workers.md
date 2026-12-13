@@ -70,7 +70,7 @@ RUNQUILL_WORKER_POOLS='{"lint":{"hosts":["local"],"privileged":false,"cache":tru
 
 [Outbound workers](outbound-workers.md) in a pool with `privileged: false`, `cache: true` or `cache_writes` must run the same Runquill release as the manager. Older agents reject runner tasks that carry these settings, so upgrade the workers along with the manager.
 
-The administrator panel's pool editor lets you set Docker-in-Docker, shared caching, allowed runner OS names, `warm` and `warm_max_idle_minutes`. It preserves `cache_writes` and `max_per_repository` when you save. Once settings have been saved in the panel, they take precedence over `RUNQUILL_WORKER_POOLS`.
+The administrator panel's pool editor lets you set Docker-in-Docker, shared caching, allowed runner OS names, `warm`, `warm_max_idle_minutes`, `warm_schedule` and `warm_timezone`. It preserves `cache_writes` and `max_per_repository` when you save. Once settings have been saved in the panel, they take precedence over `RUNQUILL_WORKER_POOLS`.
 
 ### Protect the shared cache
 
@@ -105,7 +105,25 @@ RUNQUILL_WORKER_POOLS='{"default":{"warm":2,"warm_max_idle_minutes":30}}'
 - `warm` cannot be combined with `cache: true`, because the cache volume belongs to the job's repository, which is unknown before the job arrives. The manager rejects `warm` for pools with outbound `agent://` workers, and K3s does not use worker pools.
 - Warm runners need the runner image from this release or later. A custom pool image must keep its entrypoint.
 - Each warm runner takes at most one job and is removed afterwards, like any runner. Idle warm runners still hold memory and, with Docker-in-Docker, a running daemon, so keep `warm` within the host's capacity.
-- Warm runners are named `runquill-warm-…`. See idle counts and configured targets in **Hosts** or in the `warm` and `warm_target` fields of `runquill status --json`. `gc --dry-run` omits idle warm runners, and `gc --remove-orphans` skips them. List them with `docker ps --filter name=runquill-warm-`. Podman has not been tested with warm runners.
+- Warm runners are named `runquill-warm-…`. See idle counts and current targets in **Hosts** or in the `warm` and `warm_target` fields of `runquill status --json`, where `warm_scheduled` marks a target set by a [schedule](#change-warm-runners-by-time-of-day) window. `gc --dry-run` omits idle warm runners, and `gc --remove-orphans` skips them. List them with `docker ps --filter name=runquill-warm-`. Podman has not been tested with warm runners.
+
+### Change warm runners by time of day
+
+`warm_schedule` sets another `warm` count during weekly windows, such as office hours. Outside every window the pool's `warm` applies. `warm_timezone` names the IANA time zone of the windows, such as `Asia/Seoul`, and defaults to UTC.
+
+```dotenv
+RUNQUILL_WORKER_POOLS='{"default":{"warm":1,"warm_timezone":"Asia/Seoul","warm_schedule":[{"days":"mon-fri","from":"09:00","to":"18:00","warm":3},{"days":"fri","from":"22:00","to":"06:00","warm":0}]}}'
+```
+
+This pool keeps 3 warm runners per host on weekdays from 09:00 to 18:00 Seoul time, none from Friday 22:00 to Saturday 06:00, and 1 otherwise.
+
+- `days` lists the days a window starts on: `mon` to `sun`, ranges such as `mon-fri` or `fri-mon`, and commas, such as `sat,sun`. Empty means every day.
+- `from` and `to` are `HH:MM` on a 24-hour clock. A window whose `to` is earlier than its `from` runs into the next day, and one whose `to` equals its `from` lasts 24 hours. The end is exclusive.
+- Windows may not overlap, so one window at most decides the count at any moment. The manager refuses a schedule whose windows overlap and names the first minute they share. A pool has at most 32 windows, each with a `warm` from `0` to `100`.
+- Windows follow the wall clock of `warm_timezone`. When clocks go forward, a window that starts in the skipped hour begins at the jump, and one inside it does not happen that day. When clocks go back, a window inside the repeated hour applies during both passes of it, and one that spans it stays on throughout. The manager carries its own time zone data, so it does not depend on the container's.
+- The scheduler checks the schedule on every pass. When a window raises the count, it starts at most one warm runner per host per pass, as usual. When a window ends or lowers the count, it removes the surplus idle warm runners in the same pass, oldest first. A job that already took a warm runner is not affected.
+- The `cache: true` and outbound worker restrictions apply when any window or `warm` is above 0.
+- The panel's **Settings** edits the windows and time zone of each pool. **Hosts** shows the current target, marked when a window sets it, and `runquill doctor` lists each pool's schedule.
 
 ## Share capacity across repositories
 

@@ -39,9 +39,11 @@ describe("fleet", () => {
   it("sums host capacity per pool", () => {
     const host = (name: string, pool: string, status: string, used: number): Host =>
       ({ name, pool, status, slot_limit: 2, occupied_slots: used, reserved_slots: 0, warm: 1, warm_target: 2 });
-    expect(pools([host("a", "build", "UP", 1), host("b", "build", "OFFLINE", 0), host("c", "", "UP", 0)])).toEqual([
-      { name: "build", hosts: 2, ready: 1, occupied: 1, reserved: 0, free: 1, limit: 4, warm: 2, warmTarget: 2 },
-      { name: "default", hosts: 1, ready: 1, occupied: 0, reserved: 0, free: 2, limit: 2, warm: 1, warmTarget: 2 },
+    // A warm_schedule window can set the target to 0; the pool still shows that a schedule sets it.
+    const scheduled = { ...host("b", "build", "OFFLINE", 0), warm_target: 0, warm_scheduled: true };
+    expect(pools([host("a", "build", "UP", 1), scheduled, host("c", "", "UP", 0)])).toEqual([
+      { name: "build", hosts: 2, ready: 1, occupied: 1, reserved: 0, free: 1, limit: 4, warm: 2, warmTarget: 2, warmScheduled: true },
+      { name: "default", hosts: 1, ready: 1, occupied: 0, reserved: 0, free: 2, limit: 2, warm: 1, warmTarget: 2, warmScheduled: false },
     ]);
   });
 

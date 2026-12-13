@@ -302,7 +302,7 @@ func reportDoctorPools(pools workerPools, info func(string)) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(pools)) {
 		pool := pools[name]
-		info(fmt.Sprintf("worker pool %q: cache=%t, warm=%d per host", name, pool.Cache, pool.Warm))
+		info(fmt.Sprintf("worker pool %q: cache=%t, %s", name, pool.Cache, describeWarmSchedule(pool)))
 	}
 }
 

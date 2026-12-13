@@ -21,6 +21,8 @@ export interface Host {
   error?: string;
   warm?: number;
   warm_target?: number;
+  /** warm_target comes from a warm_schedule window, not the pool's warm setting. */
+  warm_scheduled?: boolean;
   enrollment_available?: boolean;
   /** How a registered outbound worker authenticates: enrolled from the panel, or RUNQUILL_WORKER_AUTH_FILE. */
   worker_credential?: "enrolled" | "file";

@@ -107,9 +107,10 @@ type docker struct {
 	security          *engineSecurity
 	// mirror is the validated RUNQUILL_REGISTRY_MIRROR of whoever runs "create": the manager or the outbound worker.
 	mirror string
-	// warm is how many idle started runners to keep; see warm.go.
-	warm        int
-	warmMaxIdle time.Duration
+	// warm is how many idle started runners to keep outside warmSchedule's windows; see warm.go.
+	warm         int
+	warmSchedule *warmSchedule
+	warmMaxIdle  time.Duration
 	// scratchCache replaces the shared cache volumes with one anonymous volume that "rm -v" removes.
 	scratchCache bool
 }

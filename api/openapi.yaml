@@ -506,7 +506,10 @@ components:
           description: Idle warm runners on this host, waiting for a job. Absent when there are none.
         warm_target:
           type: integer
-          description: The warm runners its worker pool keeps on each local or SSH host. Absent when the pool keeps none or the host is an outbound worker.
+          description: The warm runners its worker pool keeps on each local or SSH host now, from the window of its warm_schedule that covers the current time or else its warm setting. Absent when the pool keeps none or the host is an outbound worker.
+        warm_scheduled:
+          type: boolean
+          description: A warm_schedule window sets warm_target now, which can be 0. Absent outside the pool's windows.
         last_seen:
           type: string
           format: date-time
@@ -793,6 +796,36 @@ components:
         warm_max_idle_minutes:
           type: integer
           description: Minutes after which an unused warm runner is replaced, 0 to 1440; absent or 0 uses 30.
+        warm_schedule:
+          type: [array, 'null']
+          maxItems: 32
+          description: Weekly windows that set another warm count per host, in warm_timezone. Outside every window warm applies. Windows may not overlap. A window whose to is earlier than its from ends on the next day, and one whose to equals its from lasts 24 hours.
+          items:
+            $ref: '#/components/schemas/WarmScheduleWindow'
+        warm_timezone:
+          type: string
+          description: IANA time zone name of warm_schedule's days and times, such as Asia/Seoul; absent or empty means UTC. Windows follow the wall clock across daylight saving changes.
+    WarmScheduleWindow:
+      type: object
+      additionalProperties: false
+      required: [from, to, warm]
+      properties:
+        days:
+          type: string
+          description: Comma-separated day names and ranges the window starts on, from mon, tue, wed, thu, fri, sat and sun, such as mon-fri, fri-mon or sat,sun; absent or empty means every day.
+        from:
+          type: string
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+          description: Start time, HH:MM on a 24-hour clock.
+        to:
+          type: string
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+          description: End time, HH:MM; earlier than from ends on the next day, equal to from lasts 24 hours.
+        warm:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Warm runners per host during the window; 0 removes them.
     HostResourcesReport:
       type: object
       description: Host capacity, runner reservations, usage and disk use. A plain read runs no engine command beyond the cached engine probe; disk use appears only after a request with disk=1.

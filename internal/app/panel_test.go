@@ -327,6 +327,8 @@ func TestPanelServerMessagesHaveTranslations(t *testing.T) {
 			return fn != nil && (fn.Name.Name == "ValidateMappings" || fn.Name.Name == "runquillRunsOn")
 		},
 		"migrate_github.go": func(*ast.FuncDecl) bool { return false },
+		// Settings show the warm_schedule checks, wrapped as "worker pool %q: %w".
+		"warm_schedule.go": func(fn *ast.FuncDecl) bool { return fn != nil && fn.Name.Name == "compileWarmSchedule" },
 	}
 	// Handlers may send a non-literal message only here, and only when its
 	// text is a checked sentinel or a dynamic detail handled by serverPatterns.
@@ -454,7 +456,7 @@ func TestPanelServerMessagesHaveTranslations(t *testing.T) {
 					}
 				case callee == "errors.New" && userFacing:
 					text(call.Args[0])
-				case callee == "fmt.Errorf" && userFacing && name == "../workflow/rewrite.go":
+				case callee == "fmt.Errorf" && userFacing && (name == "../workflow/rewrite.go" || name == "warm_schedule.go"):
 					text(call)
 				case strings.HasSuffix(callee, ".refuse") || callee == "refuse":
 					if len(call.Args) == 2 && !text(call.Args[1]) {

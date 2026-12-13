@@ -70,7 +70,7 @@ RUNQUILL_WORKER_POOLS='{"lint":{"hosts":["local"],"privileged":false,"cache":tru
 
 `privileged: false`, `cache: true`, `cache_writes` 중 하나를 설정한 풀의 [아웃바운드 워커](outbound-workers.ko.md)는 매니저와 같은 Runquill 릴리스를 실행해야 합니다. 이전 버전 에이전트는 이 설정이 담긴 러너 작업을 거부하므로 매니저와 함께 워커도 업그레이드하세요.
 
-관리자 패널의 풀 편집기에서 Docker-in-Docker, 공유 캐시, 허용할 러너 OS 이름, `warm`, `warm_max_idle_minutes`를 설정할 수 있습니다. 저장할 때 `cache_writes`와 `max_per_repository` 값은 유지됩니다. 패널에서 설정을 한 번 저장하면 그 값이 `RUNQUILL_WORKER_POOLS`보다 우선합니다.
+관리자 패널의 풀 편집기에서 Docker-in-Docker, 공유 캐시, 허용할 러너 OS 이름, `warm`, `warm_max_idle_minutes`, `warm_schedule`, `warm_timezone`을 설정할 수 있습니다. 저장할 때 `cache_writes`와 `max_per_repository` 값은 유지됩니다. 패널에서 설정을 한 번 저장하면 그 값이 `RUNQUILL_WORKER_POOLS`보다 우선합니다.
 
 ### 공유 캐시 보호
 
@@ -105,7 +105,25 @@ RUNQUILL_WORKER_POOLS='{"default":{"warm":2,"warm_max_idle_minutes":30}}'
 - 캐시 볼륨은 작업 저장소의 것인데 작업이 오기 전에는 저장소를 알 수 없으므로 `warm`은 `cache: true`와 함께 쓸 수 없습니다. 매니저는 아웃바운드 `agent://` 워커가 있는 풀의 `warm`을 거부하며, K3s는 워커 풀을 쓰지 않습니다.
 - 이 기능에는 이번 릴리스 이후의 러너 이미지가 필요합니다. 풀의 사용자 지정 이미지는 기본 엔트리포인트를 유지해야 합니다.
 - 미리 띄운 러너도 다른 러너처럼 작업을 최대 하나만 받고 끝나면 제거됩니다. 대기 중에도 메모리를 쓰고 Docker-in-Docker라면 데몬도 실행 중이므로 `warm`은 호스트 용량 안에서 정하세요.
-- 미리 띄운 러너의 이름은 `runquill-warm-…`입니다. 대기 중인 수와 설정한 목표 수는 **호스트** 화면이나 `runquill status --json`의 `warm`, `warm_target` 항목에서 확인할 수 있습니다. `gc --dry-run` 목록과 `gc --remove-orphans` 삭제 대상에서는 대기 중인 웜 러너가 제외됩니다. `docker ps --filter name=runquill-warm-`으로 확인하세요. Podman에서는 아직 시험하지 않았습니다.
+- 미리 띄운 러너의 이름은 `runquill-warm-…`입니다. 대기 중인 수와 현재 목표 수는 **호스트** 화면이나 `runquill status --json`의 `warm`, `warm_target` 항목에서 확인할 수 있고, [일정](#시간대별로-웜-러너-수-바꾸기) 구간이 정한 목표에는 `warm_scheduled`가 붙습니다. `gc --dry-run` 목록과 `gc --remove-orphans` 삭제 대상에서는 대기 중인 웜 러너가 제외됩니다. `docker ps --filter name=runquill-warm-`으로 확인하세요. Podman에서는 아직 시험하지 않았습니다.
+
+### 시간대별로 웜 러너 수 바꾸기
+
+`warm_schedule`은 업무 시간처럼 매주 반복되는 구간 동안 다른 `warm` 수를 씁니다. 어느 구간에도 속하지 않으면 풀의 `warm`을 씁니다. `warm_timezone`은 구간의 IANA 표준 시간대 이름(예: `Asia/Seoul`)이며 기본값은 UTC입니다.
+
+```dotenv
+RUNQUILL_WORKER_POOLS='{"default":{"warm":1,"warm_timezone":"Asia/Seoul","warm_schedule":[{"days":"mon-fri","from":"09:00","to":"18:00","warm":3},{"days":"fri","from":"22:00","to":"06:00","warm":0}]}}'
+```
+
+이 풀은 서울 시각으로 평일 09:00~18:00에는 호스트당 3개, 금요일 22:00부터 토요일 06:00까지는 0개, 그 밖에는 1개를 유지합니다.
+
+- `days`는 구간이 시작하는 요일입니다. `mon`부터 `sun`까지의 이름, `mon-fri`나 `fri-mon` 같은 범위, `sat,sun`처럼 쉼표로 나열한 값을 씁니다. 비우면 매일입니다.
+- `from`과 `to`는 24시간제 `HH:MM`입니다. `to`가 `from`보다 이르면 다음 날까지 이어지고, 같으면 24시간 동안 이어집니다. 끝 시각은 포함하지 않습니다.
+- 구간은 서로 겹칠 수 없으므로 어느 순간이든 수를 정하는 구간은 많아야 하나입니다. 매니저는 겹치는 구간이 있는 일정을 거부하고 처음 겹치는 시각을 알려 줍니다. 풀마다 구간은 최대 32개이고, 각 구간의 `warm`은 `0`부터 `100`까지입니다.
+- 구간은 `warm_timezone`의 벽시계 시각을 따릅니다. 시계가 앞당겨지는 날에는 건너뛴 시간에 시작하는 구간이 바뀐 시각부터 시작하고, 건너뛴 시간 안에만 있는 구간은 그날 적용되지 않습니다. 시계가 늦춰지는 날에는 반복되는 시간 안의 구간이 두 번 모두 적용되고, 그 시간을 가로지르는 구간은 계속 적용됩니다. 매니저에 표준 시간대 데이터가 들어 있으므로 컨테이너의 설정과 관계없습니다.
+- 스케줄러는 패스마다 일정을 확인합니다. 구간이 수를 늘리면 평소처럼 패스마다 호스트당 최대 하나씩 러너를 띄웁니다. 구간이 끝나거나 수를 줄이면 같은 패스에서 남는 대기 러너를 오래된 것부터 제거합니다. 이미 작업을 가져간 러너에는 영향이 없습니다.
+- 어느 구간이나 `warm`이 0보다 크면 `cache: true`와 아웃바운드 워커 제한이 적용됩니다.
+- 패널 **설정**에서 풀마다 구간과 표준 시간대를 편집합니다. **호스트**에는 현재 목표가 나오고 구간이 정한 값이면 표시가 붙으며, `runquill doctor`는 풀마다 일정을 보여 줍니다.
 
 ## 저장소 간 슬롯 공유
 
