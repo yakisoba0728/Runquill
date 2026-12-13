@@ -1,6 +1,6 @@
 // REST for screens (design §5.3): one hook that loads a path, cancels the previous load when the path changes or the
 // screen goes, and can poll. A 401 ends the session elsewhere (api.ts), so it is not shown here.
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { errorText, isSample, request, type ApiError } from "./api";
 
 export interface Loaded<T> {
@@ -110,4 +110,17 @@ export function useOlder<T extends { id: number }>(first: T[] | undefined, pageS
     }
   };
   return { ...state, load: () => void load() };
+}
+
+/**
+ * Orders overlapping reads and writes of one resource (Settings' GET and PUT): call start() as each request begins; its
+ * answer is applied only while latest() says no newer request began, so a slow GET cannot replace what a later PUT
+ * saved.
+ */
+export function useLatest() {
+  const counter = useRef(0);
+  return useCallback(() => {
+    const mine = ++counter.current;
+    return () => mine === counter.current;
+  }, []);
 }

@@ -28,7 +28,10 @@ export function pickTab(param: string | null, id: number | null, lists: ReturnTy
   return holder(lists, id) ?? "history";
 }
 
-/** GET /api/jobs for the history filters; since is computed now, so a refresh moves the window. */
+/**
+ * GET /api/jobs for the history filters; since is computed now, so a refresh moves the window. Older pages use
+ * olderQuery with the first page's query instead, so they cover the same window as the page they continue.
+ */
 export function historyQuery(params: URLSearchParams, before = 0, now = Date.now()) {
   const query = new URLSearchParams({ limit: String(pageSize) });
   const repo = params.get("repo")?.trim();
@@ -38,5 +41,12 @@ export function historyQuery(params: URLSearchParams, before = 0, now = Date.now
   const range = params.get("range");
   if (ranges.includes(range as (typeof ranges)[number])) query.set("since", String(Math.floor(now / 1000) - Number(range)));
   if (before) query.set("before", String(before));
+  return query;
+}
+
+/** The page before `before`, in the window of first (the first page's query, its since included). */
+export function olderQuery(first: URLSearchParams, before: number) {
+  const query = new URLSearchParams(first);
+  query.set("before", String(before));
   return query;
 }

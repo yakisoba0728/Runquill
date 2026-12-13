@@ -62,6 +62,12 @@ export const runnerStatus = (runner: Runner) =>
 export type RunnerRow = Runner & { job?: Job };
 
 /** runner_inventory joined with the jobs the runners hold. */
+/**
+ * A runner row's table key. Names are unique per host, not across hosts: a container left behind on one host can share
+ * its name with a lease on another, and two rows with one key make the table drop or mix them up.
+ */
+export const runnerKey = (runner: { name: string; host?: string }) => (runner.host ?? "") + "\n" + runner.name;
+
 export function runnerRows(snapshot: Snapshot | null): RunnerRow[] {
   const jobs = new Map((snapshot?.fleet?.jobs ?? []).map((job) => [job.id, job]));
   return (snapshot?.runner_inventory ?? []).map((runner) => ({ ...runner, job: runner.job_id ? jobs.get(runner.job_id) : undefined }));

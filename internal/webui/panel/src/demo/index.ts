@@ -23,7 +23,7 @@ type SampleJob = Job & Record<string, unknown>;
 export function sample(name: Scenario) {
   const at = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
   const host = (name: string, limit: number, occupied: number, reserved = 0, extra = {}) => ({
-    name, pool: name === "local" ? "default" : "build", status: reserved ? "OFFLINE" : "UP", slot_limit: limit,
+    name, pool: name === "local" ? "default" : "build", status: reserved ? "OFFLINE" : "UP", cordoned: false, slot_limit: limit,
     occupied_slots: occupied, reserved_slots: reserved, image_status: reserved ? undefined : "ready", last_seen: reserved ? at(1260) : undefined, ...extra,
   });
   const runnerImage = "ghcr.io/yakisoba0728/runquill-runner:v0.3.3";
@@ -34,13 +34,14 @@ export function sample(name: Scenario) {
     url: "https://github.com/garden-lab/" + repository + "/actions/runs/18062/job/" + id,
     ...extra,
   });
+  // The server omits a moment that has not happened yet (statusJobTiming, omitempty), rather than sending null.
   const timing = (source: string, created: number, found: number, provisioned?: number, started?: number) => ({
     discovery_source: source, github_created_at: at(created), discovered_at: at(found),
-    provisioned_at: provisioned === undefined ? null : at(provisioned),
-    github_started_at: started === undefined ? null : at(started),
+    ...(provisioned === undefined ? {} : { provisioned_at: at(provisioned) }),
+    ...(started === undefined ? {} : { github_started_at: at(started) }),
     creation_to_discovery_seconds: created - found,
     runquill_queue_seconds: found - (provisioned ?? 0),
-    provision_to_start_seconds: started === undefined || provisioned === undefined ? null : provisioned - started,
+    ...(started === undefined || provisioned === undefined ? {} : { provision_to_start_seconds: provisioned - started }),
   });
 
   // builder-east is still pulling its pool's runner image. The default pool keeps one warm runner per host, the build pool two.
@@ -71,13 +72,13 @@ export function sample(name: Scenario) {
     id: 4817, repository: "garden-lab/first-workflow", runner_host: "local",
     timing: timing("webhook", 510, 506, 500, 494), finished_at: at(479), cleaned_at: at(475),
   };
-  let firstClean: typeof cleaned | null = cleaned;
+  let firstClean: typeof cleaned | undefined = cleaned;
   if (name === "missed") {
     hosts = [host("local", 2, 1), host("builder-west", 2, 0)];
     jobs = [job(4831, "papertrail", "RUNNING", "local", { timing: timing("poll", 61, 31, 25, 18) })];
     match = at(490);
     firstSeen = false;
-    firstClean = null;
+    firstClean = undefined;
   }
   if (name === "offline") {
     hosts = [host("local", 2, 2), host("builder-west", 2, 0, 1)];
@@ -95,8 +96,9 @@ export function sample(name: Scenario) {
     firstClean = cleaned;
   }
   const snapshot: Snapshot = {
-    webhook: true, polling: true, last_webhook: match, last_poll: at(3), sampled_at: at(0),
-    first_job_seen: firstSeen, first_job_clean: firstClean,
+    webhook: true, polling: true, poll_failed: false, last_webhook: match, last_poll: at(3), sampled_at: at(0),
+    // Omitted, not null, until a first job is cleaned up (panelSnapshot first_job_clean omitempty).
+    first_job_seen: firstSeen, ...(firstClean ? { first_job_clean: firstClean } : {}),
     recent: firstClean ? [{ ...cleaned, pool: "default", url: "https://github.com/garden-lab/first-workflow/actions/runs/17990/job/4817" }] : [],
     runner_inventory: jobs.filter((job) => job.runner).map((job) => ({
       name: job.runner!, job_id: job.id, host: job.runner_host, pool: job.pool,
@@ -104,11 +106,14 @@ export function sample(name: Scenario) {
       runner_os: job.runner_os, runner_image: job.runner_image,
     })),
     fleet: {
-      slot_limit: 4, repository_scope: "selected", hosts, jobs,
+      schema_version: 1, backend: "docker", slot_limit: 4, repository_scope: "selected", hosts, jobs,
       runners: {
         known_running: hosts.reduce((n, h) => n + h.occupied_slots, 0),
         occupied_slots: hosts.reduce((n, h) => n + h.occupied_slots, 0),
         reserved_slots: hosts.reduce((n, h) => n + h.reserved_slots, 0),
+        // The offline host's reserved slot belongs to job 4835, so none is unassigned.
+        unassigned_reserved_slots: 0,
+        offline_hosts: hosts.filter((h) => h.status === "OFFLINE").length,
       },
     },
   };

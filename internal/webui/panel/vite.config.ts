@@ -1,5 +1,7 @@
 import { defineConfig, type Plugin } from "vitest/config";
 import react from "@vitejs/plugin-react";
+import { fileURLToPath } from "node:url";
+import { purgeStratum, usedWords } from "./scripts/stratum-css.ts";
 
 // Dev server only: a local manager panel to proxy to, e.g. http://127.0.0.1:8081.
 const target = process.env.RUNQUILL_PANEL_DEV_TARGET;
@@ -11,9 +13,19 @@ const liveMode = (): Plugin => ({
   transformIndexHtml: (html) => (target ? html.replace('data-mode="demo"', 'data-mode="live"') : html),
 });
 
+// Build only: stratum.css without the rules of components and landing blocks the panel does not use (design §6.8).
+const stratumCss = (): Plugin => ({
+  name: "runquill-stratum-css",
+  apply: "build",
+  transform(code, id) {
+    if (!/[\\/]stratum-ui[\\/]dist[\\/]stratum\.css$/.test(id.split("?")[0])) return;
+    return { code: purgeStratum(code, usedWords(fileURLToPath(new URL(".", import.meta.url)))), map: null };
+  },
+});
+
 export default defineConfig({
   base: "./", // GitHub Pages sub-path and the manager root alike
-  plugins: [react(), liveMode()],
+  plugins: [react(), liveMode(), stratumCss()],
   build: {
     // Phase 1-5 output; panelweb/ is the v1 panel and must survive emptyOutDir.
     outDir: "../panelv2",

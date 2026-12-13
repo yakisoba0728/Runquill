@@ -88,7 +88,7 @@ The manager cannot read outbound `agent://` workers or Kubernetes nodes. Their c
 
 ## Command palette and themes
 
-Press Cmd+K on macOS or Ctrl+K elsewhere, or `/` outside a text field, to open the command palette. It lists the screens you can open, commands of the current screen, language and theme switches, refresh and sign-out, and matching runners, jobs and hosts once you type. Use the arrow keys, Page Up and Page Down, Enter and Esc.
+Press Cmd+K on macOS or Ctrl+K elsewhere, or `/` outside a text field, to open the command palette. It lists the screens you can open, commands of the current screen, language and theme switches, refresh and sign-out, and matching runners, jobs and hosts once you type. Type a job number such as `4827` or `#4827` to open that job, including a finished one that is only in the history. Use the arrow keys, Page Up and Page Down, Enter and Esc.
 
 The theme follows the system by default. Choose Light or Dark from the user menu or the palette. The choice is stored in the browser under `runquill-theme`. The language follows the browser unless you pick English or 한국어, which is stored under `runquill-language`.
 
@@ -96,7 +96,7 @@ The theme follows the system by default. Choose Light or Dark from the user menu
 
 The panel subscribes to `GET /api/events`, a Server-Sent Events stream of the fleet snapshot. The manager checks for changes every 2 seconds, sends a keep-alive every 15 seconds and closes each stream after 10 minutes so the browser reconnects and is authorized again. Signing out, revoking the API token, the session or token expiring, and changing or disabling the user's role end the affected streams at once, and the reconnect is authorized with the current access. One manager accepts 64 streams for panel sessions and 64 for API tokens, and 4 of each per user.
 
-If the stream does not reopen within 10 seconds, or the server refuses it, the panel polls `GET /snapshot` every 3 seconds and backs off up to 30 seconds while the manager is unreachable. It tries the stream again after 60 seconds. The indicator in the sidebar shows **Live**, **Polling**, **Reconnecting**, **Connection lost** or **Paused while hidden**.
+If the stream does not reopen within 10 seconds, or the server refuses it, the panel polls `GET /snapshot` every 3 seconds and backs off up to 30 seconds while the manager is unreachable. It tries the stream again after 60 seconds. An open stream that delivers nothing for 60 seconds is reopened, because a broken connection can stay open without an error. When the server ends a stream, the panel also reads the signed-in user again, so a changed role takes effect at once. The indicator in the sidebar shows **Live**, **Polling**, **Reconnecting**, **Connection lost** or **Paused while hidden**. Hover or focus it to read its state.
 
 ## Usage statistics
 

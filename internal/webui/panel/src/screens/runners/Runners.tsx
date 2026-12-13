@@ -6,17 +6,16 @@ import { useMemo, useRef, type ReactNode } from "react";
 import { isSample } from "../../api";
 import { useScreenCommands, type ScreenCommand } from "../../commands";
 import { Clip, KeyValue, Notice, Page, StatusBadge } from "../../components";
-import { isGitHubJobURL, poolName, runnerRows, runnerStatus, type RunnerRow } from "../../fleet";
+import { isGitHubJobURL, poolName, runnerKey, runnerRows, runnerStatus, type RunnerRow } from "../../fleet";
 import { date } from "../../format";
 import { t } from "../../i18n";
-import { stratum } from "../../i18n/stratum";
 import { useLive } from "../../live";
+import { phoneColumns, useNarrow } from "../../narrow";
 import { format, navigate, type Route } from "../../router";
 import { can } from "../../session";
 import type { Job } from "../../types";
 import { RunnerLogs, unreadable } from "./RunnerLogs";
 
-const labels = stratum();
 const enc = encodeURIComponent;
 
 function RunnerState({ runner }: { runner: RunnerRow }) {
@@ -47,7 +46,7 @@ const columns: Column<RunnerRow>[] = [
   { key: "pool", header: t("Pool"), cell: (runner) => poolName(runner.pool || runner.job?.pool) },
   { key: "state", header: t("Runtime state"), width: 170, cell: (runner) => <RunnerState runner={runner} /> },
   // A start time, not a running duration, so rows stay unchanged between snapshots.
-  { key: "provisioned", header: t("Provisioned"), align: "end", width: 150, cell: (runner) => <Clip text={date(runner.job?.timing?.provisioned_at)} /> },
+  { key: "provisioned", header: t("Provisioned"), align: "end", width: 170, cell: (runner) => <Clip text={date(runner.job?.timing?.provisioned_at)} /> },
   { key: "job", header: t("GitHub job"), width: "minmax(150px, 2fr)", cell: (runner) => <JobLink runner={runner} /> },
 ];
 
@@ -123,33 +122,41 @@ function RunnerPane({ name, runner, tab, open }: { name: string; runner?: Runner
   );
 }
 
+/** The row a runner address shows: the one tracking a job when its name is on more than one host. */
+export const pick = (rows: RunnerRow[], name: string) =>
+  rows.find((runner) => runner.name === name && runner.job) ?? rows.find((runner) => runner.name === name);
+
 export default function Runners({ route }: { route: Route }) {
   const snapshot = useLive((s) => s.snapshot);
   const rows = useMemo(() => runnerRows(snapshot), [snapshot]);
   const name = route.id ?? null;
   const observed = rows.filter((runner) => runner.runtime_state).length;
   const open = (next: string, replace = false) => navigate(format({ screen: "runners", id: next, params: new URLSearchParams() }), { replace });
-  const navigation = useSplitViewNavigation(rows.map((runner) => runner.name), name, (next) => open(next, true));
+  // The address is the name; a name on two hosts opens its first row, the one tracking a job if any.
+  const names = useMemo(() => [...new Set(rows.map((runner) => runner.name))], [rows]);
+  const navigation = useSplitViewNavigation(names, name, (next) => open(next, true));
   const shown = useRef(name);
   if (name !== null) shown.current = name;
   const fleet = snapshot?.fleet;
   const allowed = logsAllowed();
+  const narrow = useNarrow();
   const commands = useMemo<ScreenCommand[]>(() => (allowed ? rows : [])
-    .filter((runner) => !unreadable(runner) && !(runner.name === name && route.sub === "logs"))
+    .filter((runner, index, all) => !unreadable(runner) && !(runner.name === name && route.sub === "logs")
+      && all.findIndex((other) => other.name === runner.name) === index)
     .map((runner) => ({ id: "logs:" + runner.name, label: "View logs for {runner}", values: { runner: runner.name }, run: () => navigate(logsHref(runner.name)) })),
   [rows, name, route.sub, allowed]);
   useScreenCommands(commands);
   return (
     <Page title={t("Runners")} description={fleet ? t("{observed} observed, {leases} unobserved leases", { observed, leases: rows.length - observed }) : undefined}>
-      <SplitView className="page-split" open={name !== null} onOpenChange={(next) => !next && navigate("#/runners")} navigation={navigation} labels={labels.split}>
+      <SplitView className="page-split" open={name !== null} onOpenChange={(next) => !next && navigate("#/runners")} navigation={navigation}>
         <SplitView.List>
           <div className="tab-content">
             <DataTable
               className="rows-2"
               aria-label={t("Runner inventory")}
-              columns={allowed ? [...columns, logsColumn] : columns}
+              columns={phoneColumns(allowed ? [...columns, logsColumn] : columns, { name: 0, state: 140 }, narrow)}
               rows={rows}
-              getRowId={(runner) => runner.name}
+              getRowId={runnerKey}
               onRowAction={(runner) => open(runner.name)}
               loading={!fleet}
               empty={<EmptyState title={t(fleet?.docker_error ? "Runner observations are unavailable." : "No runners or retained leases.")} />}
@@ -158,7 +165,7 @@ export default function Runners({ route }: { route: Route }) {
         </SplitView.List>
         <SplitView.Pane>
           {shown.current !== null && (
-            <RunnerPane key={shown.current} name={shown.current} runner={rows.find((runner) => runner.name === shown.current)}
+            <RunnerPane key={shown.current} name={shown.current} runner={pick(rows, shown.current)}
               tab={route.sub === "logs" ? "logs" : "details"} open={name !== null} />
           )}
         </SplitView.Pane>

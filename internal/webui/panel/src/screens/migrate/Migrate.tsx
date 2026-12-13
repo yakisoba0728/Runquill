@@ -18,6 +18,14 @@ import { maxRows, readMapping, sentence, totals, type MappingRow, type MigrateRe
 
 // Previews read up to 50 files and opening commits each changed file; the server allows 90 seconds.
 const slow = 95000;
+// The status check asks GitHub for the App's permissions for up to 15 seconds and the server keeps the response open
+// for 20; the default 7 seconds gave up on a slow but working check.
+const statusTimeout = 20000;
+
+/** GET /api/migrate/status with the server's own deadline. */
+export function readStatus() {
+  return request<{ missing?: unknown[] }>("./api/migrate/status", { timeout: statusTimeout });
+}
 const branchPrefix = "runquill/migrate-runs-on-";
 const permissions: [string, string][] = [["contents", "Contents"], ["pull_requests", "Pull requests"], ["workflows", "Workflows"]];
 
@@ -58,9 +66,8 @@ function Permissions({ status, recheck }: { status: Status; recheck: () => void 
         </Notice>
       )}
       {status.state === "error" && (
-        <Notice tone="danger" role="alert">
+        <Notice tone="danger" role="alert" action={<Button variant="secondary" size="sm" onClick={recheck}>{t("Check again")}</Button>}>
           <p>{status.error}</p>
-          <Button variant="secondary" size="sm" onClick={recheck}>{t("Check again")}</Button>
         </Notice>
       )}
     </section>
@@ -156,7 +163,7 @@ export default function Migrate() {
   const loadStatus = async () => {
     setStatus({ state: "loading", missing: [] });
     try {
-      const result = await request<{ missing?: unknown[] }>("./api/migrate/status");
+      const result = await readStatus();
       if (alive.current) setStatus({ state: "ready", missing: Array.isArray(result?.missing) ? result.missing.map(String) : [] });
     } catch (error) {
       if (alive.current && (error as ApiError).status !== 401) setStatus({ state: "error", missing: [], error: failure(error) });
@@ -254,7 +261,7 @@ export default function Migrate() {
       setOpenLine({ tone: "ok", text: fill("Opened pull request {link}. Review and merge it on GitHub when the pools are ready.", {
         link: pullRequestURL(url) ? link(url) : <span className="font-mono">{url || "—"}</span>,
       }) });
-      toast(t("Pull request opened."));
+      toast(t("Pull request opened."), { tone: "success" });
     } catch (error) {
       if (!alive.current) return;
       const code = (error as ApiError).code;

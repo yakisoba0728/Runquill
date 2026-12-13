@@ -3,7 +3,7 @@
 import { Button, Dialog, Field, Input } from "@yakihyuk0728/stratum-ui";
 import { useState } from "react";
 import { errorText, request, type ApiError } from "../../api";
-import { Notice } from "../../components";
+import { LoadError, Notice } from "../../components";
 import { fill, t } from "../../i18n";
 
 type Result = { ok: boolean; report: string } | { error: string } | null;
@@ -40,10 +40,10 @@ export function Diagnose({ open, onOpenChange }: { open: boolean; onOpenChange: 
             <Input data-autofocus value={repository} onChange={(event) => setRepository(event.currentTarget.value)} required maxLength={140}
               placeholder="OWNER/REPO" autoComplete="off" spellCheck={false} />
           </Field>
-          {result && "error" in result && <Notice tone="danger" role="alert"><p>{result.error}</p></Notice>}
+          {result && "error" in result && <LoadError error={result.error} />}
           {result && "report" in result && (
             <>
-              <Notice tone={result.ok ? "info" : "warning"} role="status">
+              <Notice tone={result.ok ? "success" : "warning"} role="status">
                 <p>{t(result.ok ? "Repository check complete." : "Repository check needs attention.")}</p>
               </Notice>
               <pre className="report" tabIndex={0} role="region" aria-label={t("Report")}>{result.report}</pre>

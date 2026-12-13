@@ -4,7 +4,7 @@ import { Badge, Button, DataTable, Field, Input, Select, toast, type Column } fr
 import { useEffect, useRef, useState } from "react";
 import { send } from "../../actions";
 import { errorText, request, type ApiError } from "../../api";
-import { Notice, Page } from "../../components";
+import { LoadError, Page } from "../../components";
 import { confirm } from "../../dialogs";
 import { t } from "../../i18n";
 import { checkUser, currentUser } from "../../session";
@@ -29,7 +29,7 @@ function AddMember({ done }: { done: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   return (
-    <form className="toolbar" aria-label={t("Add a team member")} onSubmit={async (event) => {
+    <form className="filter-bar" aria-label={t("Add a team member")} onSubmit={async (event) => {
       event.preventDefault();
       if (busy) return;
       setBusy(true);
@@ -39,7 +39,7 @@ function AddMember({ done }: { done: () => Promise<void> }) {
         // Digits alone are a numeric account ID; write @1234 for a numeric login.
         if (/^[0-9]+$/.test(name)) await request("./api/team/" + encodeURIComponent(name), { method: "PUT", data: { role, disabled: false } });
         else await request("./api/team", { method: "POST", data: { login: name.replace(/^@/, ""), role }, timeout: 10000 });
-        toast(t("Team member saved."));
+        toast(t("Team member saved."), { tone: "success" });
         setAccount("");
         setRole("viewer");
         await done();
@@ -49,7 +49,7 @@ function AddMember({ done }: { done: () => Promise<void> }) {
         setBusy(false);
       }
     }}>
-      <Field label={t("GitHub login or ID")} required className="toolbar-grow">
+      <Field label={t("GitHub login or ID")} required className="filter-grow">
         <Input value={account} onChange={(event) => setAccount(event.currentTarget.value)} maxLength={40} placeholder="octocat"
           autoComplete="off" spellCheck={false} required />
       </Field>
@@ -57,30 +57,25 @@ function AddMember({ done }: { done: () => Promise<void> }) {
         <Select value={role} onValueChange={(value) => setRole(value as Role)} options={roleOptions()} />
       </Field>
       <Button type="submit" loading={busy}>{t("Save team member")}</Button>
-      {error && <Notice tone="danger" role="alert" className="toolbar-full"><p>{error}</p></Notice>}
+      {error && <LoadError error={error} />}
     </form>
   );
 }
 
-export default function Team() {
+/**
+ * The member pages: cursors lists the `after` cursor of each page up to the current one. An empty page past the
+ * current one keeps the current page and ends paging, so a member count that is a multiple of 100 does not leave
+ * Next page enabled on the last page.
+ */
+export function useMembers() {
   const [cursors, setCursors] = useState([0]);
   const [members, setMembers] = useState<Member[] | null>(null);
   const [next, setNext] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ApiError | null>(null);
-  const [roleChoice, setRoleChoice] = useState<Record<number, Role>>({});
-  const table = useRef<HTMLDivElement>(null);
-  const paged = useRef(false);
   const current = useRef(cursors);
   current.current = cursors;
 
-  // A page button that turned disabled under focus (first or last page) hands focus to the table.
-  useEffect(() => {
-    if (paged.current && document.activeElement === document.body) table.current?.focus({ preventScroll: true });
-    paged.current = false;
-  }, [cursors, next]);
-
-  // Loads a page (the cursor list to it); an empty page past the current one keeps the current page (v1).
   const load = async (page = current.current) => {
     setLoading(true);
     setError(null);
@@ -89,14 +84,36 @@ export default function Team() {
       if (list.length || page.length <= current.current.length) {
         setMembers(list);
         setCursors(page);
-        setRoleChoice({});
         setNext(list.length === pageSize ? list.at(-1)!.github_id : 0);
+      } else {
+        setNext(0);
+        toast(t("There are no more team members."));
       }
+      return true;
     } catch (failure) {
       if ((failure as ApiError).status !== 401) setError(failure as ApiError);
+      return false;
     } finally {
       setLoading(false);
     }
+  };
+  return { cursors, members, next, loading, error, load };
+}
+
+export default function Team() {
+  const { cursors, members, next, loading, error, load: loadPage } = useMembers();
+  const [roleChoice, setRoleChoice] = useState<Record<number, Role>>({});
+  const table = useRef<HTMLDivElement>(null);
+  const paged = useRef(false);
+
+  // A page button that turned disabled under focus (first or last page) hands focus to the table.
+  useEffect(() => {
+    if (paged.current && document.activeElement === document.body) table.current?.focus({ preventScroll: true });
+    paged.current = false;
+  }, [cursors, next]);
+
+  const load = async (page?: number[]) => {
+    if (await loadPage(page)) setRoleChoice({});
   };
   const turn = (page: number[]) => {
     if (loading) return;
@@ -108,7 +125,7 @@ export default function Team() {
   const change = async (member: Member, update: { role: Role; disabled: boolean }, done: string, question?: string, returnFocus?: HTMLElement | null) => {
     if (question && !await confirm({ title: question, confirmLabel: t(update.disabled ? "Disable" : "Change role"), danger: update.disabled, returnFocus })) return false;
     if (await send("PUT", "./api/team/" + encodeURIComponent(member.github_id), update) === undefined) return false;
-    toast(t(done));
+    toast(t(done), { tone: "success" });
     // Your own role: the shell drops the admin screens, this one included, once /api/me says so.
     const me = currentUser();
     if (me && (me.github_id === member.github_id || (!!member.login && member.login.toLowerCase() === me.login.toLowerCase()))) {
@@ -156,10 +173,7 @@ export default function Team() {
     <Page title={t("Team")} description={t("Enroll a teammate by GitHub login or numeric account ID.")}>
       <AddMember done={() => load()} />
       {error && (
-        <Notice tone="danger" role="alert">
-          <p>{error.message}</p>
-          <Button variant="secondary" size="sm" onClick={() => void load()}>{t("Try again")}</Button>
-        </Notice>
+        <LoadError error={error} retry={() => void load()} />
       )}
       <div ref={table} tabIndex={-1}>
         <DataTable aria-label={t("Team")} columns={columns} rows={members ?? []} getRowId={(member) => member.github_id}

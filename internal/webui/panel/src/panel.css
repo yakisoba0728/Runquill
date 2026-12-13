@@ -30,18 +30,7 @@ h2[tabindex]:focus, .page-title[tabindex="-1"]:focus { outline: none; }
 
 .page-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; }
 
-/* G6 Notice */
-.notice {
-  padding: 10px 14px;
-  border-radius: var(--radius-md);
-  border: 1px solid color-mix(in srgb, var(--tone), transparent 60%);
-  background: color-mix(in srgb, var(--tone), var(--color-surface) 90%);
-  --tone: var(--color-warning);
-}
-.notice[data-tone="danger"] { --tone: var(--color-danger); }
-.notice[data-tone="info"] { --tone: var(--color-accent); }
-.notice p { margin: 0; }
-.notice > * + * { margin-top: 8px; }
+/* G6 Notice: Stratum Alert. The bands above the page */
 .notices { display: grid; gap: 8px; padding: 16px 32px 0; }
 
 .demo-band {
@@ -67,30 +56,27 @@ h2[tabindex]:focus, .page-title[tabindex="-1"]:focus { outline: none; }
 .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
 .links { display: flex; flex-wrap: wrap; gap: 16px; margin: 12px 0 0; }
 
-/* G12 StatTile */
+/* G12 StatTile: Stratum Stat on a tile */
 .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-.stat { background: var(--color-surface); display: grid; gap: 4px; align-content: start; }
-.stat-value { font-size: var(--text-display); line-height: var(--text-display--line-height); font-weight: 600; }
+.stat-tile { padding: 16px; border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface); }
+.stat-tile .stat-help { display: grid; gap: 6px; }
 
-/* G1 Meter */
-.meter { width: 100%; height: 8px; appearance: none; border: 0; border-radius: 4px; background: var(--color-surface-2); }
-.meter::-webkit-meter-bar { background: var(--color-surface-2); border: 0; border-radius: 4px; height: 8px; }
-.meter::-webkit-meter-optimum-value,
-.meter::-webkit-meter-suboptimum-value { background: var(--color-accent); border-radius: 4px; }
-.meter::-webkit-meter-even-less-good-value { background: var(--color-warning); border-radius: 4px; }
-.meter::-moz-meter-bar { background: var(--color-accent); border-radius: 4px; }
+/* G1 Meter: Stratum Meter; a capacity meter fills its cell or block */
+.capacity-meter { width: 100%; }
+
+/* Screen loading: the page header and blocks as skeletons */
+.screen-skeleton-head { display: grid; gap: 8px; padding: 20px 32px 16px; box-shadow: inset 0 -1px 0 var(--color-line); }
+.screen-skeleton-title { width: min(12rem, 60%); height: 28px; }
+.screen-skeleton-line { width: min(22rem, 80%); }
+.screen-skeleton .page-content { padding: 24px 32px 40px; }
+.screen-skeleton-block { height: 96px; }
+.screen-skeleton-table { height: 280px; }
 
 /* G5 KeyValue */
 .kv { display: grid; gap: 8px; margin: 0; }
 .kv > div { display: grid; grid-template-columns: minmax(120px, 40%) 1fr; gap: 12px; align-items: baseline; }
 .kv dt { color: var(--color-text-hint); font-size: var(--text-sm); }
 .kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-
-/* G10 Steps */
-.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; counter-reset: step; }
-.steps li { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; align-items: baseline; }
-.steps h3 { margin: 0; font-size: var(--text-base); font-weight: 500; }
-.steps p { grid-column: 2; margin: 0; color: var(--color-text-hint); font-size: var(--text-sm); }
 
 /* Overview */
 .attention { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
@@ -119,11 +105,11 @@ h2[tabindex]:focus, .page-title[tabindex="-1"]:focus { outline: none; }
 .page-split { height: max(28rem, calc(100dvh - 12rem)); border: 1px solid var(--color-line); border-radius: var(--radius-lg); overflow: hidden; background: var(--color-surface); }
 .page-split > .splitview-list { overflow-y: auto; }
 .tab-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px; align-content: start; min-width: 0; }
-.toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }
-.toolbar > * { min-width: 0; flex: 0 1 200px; }
-.toolbar > .toolbar-grow { flex: 1 1 240px; }
-.toolbar > .btn { flex: none; }
-.toolbar > .toolbar-wide { flex: 0 1 auto; max-width: 100%; overflow-x: auto; }
+.filter-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }
+.filter-bar > * { min-width: 0; flex: 0 1 200px; }
+.filter-bar > .filter-grow { flex: 1 1 240px; }
+.filter-bar > .btn { flex: none; }
+.filter-bar > .filter-wide { flex: 0 1 auto; max-width: 100%; overflow-x: auto; }
 .block-flat { display: grid; gap: 12px; min-width: 0; align-content: start; }
 .block-flat h3 { margin: 8px 0 0; font-size: var(--text-sm); font-weight: 600; }
 .usage-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; padding-top: 16px; min-width: 0; }
@@ -136,13 +122,13 @@ h2[tabindex]:focus, .page-title[tabindex="-1"]:focus { outline: none; }
 /* A long reason takes two lines of a two-line row before it is cut. */
 .data-table .clamp-2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; overflow-wrap: anywhere; }
 /* A meter in a cell takes the cell's width on its own line, under any text. */
-.data-table-text:has(.meter) { flex: 1; }
-.data-table .meter { display: block; margin-top: 4px; }
+.data-table-text:has(.capacity-meter) { flex: 1; }
+.data-table .capacity-meter { margin-top: 6px; }
 .summary-line { margin: 0; color: var(--color-text-hint); font-size: var(--text-sm); }
 .pane-sections { display: grid; gap: 20px; }
 .pane-sections h3 { margin: 0 0 8px; font-size: var(--text-sm); font-weight: 600; }
 .pane-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-.pane-list { margin: 0; padding-left: 18px; }
+.pane-list { margin: 0; padding-left: 18px; list-style: disc; }
 
 /* Pane actions (retry, cancel, pause assignments, enroll) and the runner pane's tabs */
 .pane-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
@@ -214,9 +200,10 @@ pre.report {
 .live-age { color: var(--color-text-hint); font-size: var(--text-xs); }
 .live-dot { width: var(--dot); height: var(--dot); border-radius: 50%; margin-inline: 8px; background: var(--color-text-hint); flex: none; }
 .live-dot[data-tone="success"] { background: var(--color-success); }
+.live-dot[data-tone="accent"] { background: var(--color-accent); }
 .live-dot[data-tone="warning"] { background: var(--color-warning); }
 .live-dot[data-tone="danger"] { background: var(--color-danger); }
-.nav-kbd { margin-inline-start: auto; color: var(--color-text-hint); font: inherit; font-size: var(--text-xs); }
+.nav-kbd { margin-inline-start: auto; }
 
 /* Sign-in */
 .signin { min-height: 100dvh; display: grid; place-items: center; padding: 16px; box-sizing: border-box; }
@@ -241,7 +228,7 @@ pre.report {
 .data-table .row-actions { flex-wrap: nowrap; }
 .data-table .row-actions > .select { width: 9rem; }
 .table-pager { justify-content: flex-end; }
-.toolbar > .toolbar-full { flex: 1 1 100%; }
+.filter-bar > .filter-full { flex: 1 1 100%; }
 .status-line { margin: 0; font-size: var(--text-sm); min-height: var(--text-sm--line-height); overflow-wrap: anywhere; }
 .status-line:empty { min-height: 0; }
 .status-line[data-tone="ok"] { color: var(--color-success); }
@@ -254,7 +241,7 @@ pre.report {
 .entry-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .worker-row { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }
 .worker-row > .field { flex: 0 1 200px; min-width: 0; }
-.worker-row > .toolbar-grow { flex: 1 1 260px; }
+.worker-row > .filter-grow { flex: 1 1 260px; }
 .pool-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; padding: 4px 0 16px; border: 0; margin: 0; min-width: 0; }
 .pool-grid > * { grid-column: span 2; }
 .pool-grid > .span-all { grid-column: 1 / -1; }
@@ -284,13 +271,18 @@ pre.report {
 .diff-view [data-change="added"] { background: color-mix(in srgb, var(--color-success), transparent 88%); }
 
 /* Stratum's Menu is a bottom sheet from here down (stratum.css); the log action buttons fold into it. */
+.phone-only { display: none; }
+
 @media (max-width: 520px) {
+  .phone-only { display: block; }
   .log-menu { display: contents; }
   .log-actions { display: none; }
 }
 
 @media (max-width: 900px) {
   .notices { padding: 12px 16px 0; }
+  .screen-skeleton-head { padding: 4px 16px 12px; box-shadow: none; }
+  .screen-skeleton .page-content { padding: 16px 16px 96px; }
   .demo-band { padding: 10px 16px; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .page-split { height: auto; border: 0; border-radius: 0; background: none; overflow: visible; }

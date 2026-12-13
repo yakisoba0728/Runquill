@@ -97,6 +97,7 @@ const words = {
   "Could not create a worker enrollment code.": "워커 등록 코드를 만들지 못했습니다.",
   "worker.enrollment.create": "워커 등록 코드 발급",
   "worker.enrollment.rotate": "워커 토큰 교체 코드 발급",
+  "worker.enrollment.use": "워커 등록 코드 사용",
   "worker.credentials.revoke": "워커 자격 증명 폐기",
   "Runner inventory": "러너 목록",
   "Actions": "관리",

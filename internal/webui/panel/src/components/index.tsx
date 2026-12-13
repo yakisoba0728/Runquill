@@ -1,14 +1,30 @@
-// Small local components for what Stratum 0.1.1 lacks (design §8). Each is a stand-in until Stratum has its own.
-import { Badge, Button, PageHeader } from "@yakihyuk0728/stratum-ui";
-import { Component, useEffect, useLayoutEffect, useRef, type ComponentProps, type ReactNode } from "react";
+// Panel parts on top of Stratum (design §8): thin wrappers that give Stratum components the panel's defaults, and
+// small local components for what Stratum does not have.
+import { Alert, Badge, Button, PageHeader, Skeleton, type AlertProps } from "@yakihyuk0728/stratum-ui";
+import { Component, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import type { ApiError } from "../api";
 import { date, relative, useNow } from "../format";
 import { statusLabel, statusTone } from "../fleet";
 import { language, t } from "../i18n";
 import { takeFocus, useVisit } from "../router";
 
-/** G6: a band that stays (lost connection, server errors, sign-in reasons). Stratum Callout later. */
-export function Notice({ tone = "warning", className = "", children, ...rest }: ComponentProps<"div"> & { tone?: "info" | "warning" | "danger" }) {
-  return <div className={"notice " + className} data-tone={tone} {...rest}>{children}</div>;
+/**
+ * G6: a notice that stays (lost connection, server errors, sign-in reasons), on Stratum's Alert. role "alert" is read
+ * at once and "status" politely; without one it is not announced. Buttons go in action, under the text.
+ */
+export function Notice({ tone = "warning", role, children, ...rest }: Omit<AlertProps, "live" | "role"> & { role?: "alert" | "status" }) {
+  return <Alert tone={tone} live={role === "alert" ? "assertive" : role === "status" ? "polite" : undefined} {...rest}>{children}</Alert>;
+}
+
+/** Every failed load the same way: the server's message (a 403 in plain words), announced, with Try again. */
+export function LoadError({ error, retry, lead }: { error: ApiError | string; retry?: () => void; lead?: string }) {
+  const message = typeof error === "string" ? error : error.status === 403 ? t("You do not have access to this operation.") : error.message;
+  return (
+    <Notice tone="danger" role="alert" title={lead}
+      action={retry && <Button variant="secondary" size="sm" onClick={retry}>{t("Try again")}</Button>}>
+      <p>{message}</p>
+    </Notice>
+  );
 }
 
 /** A polite status line for an action's progress and result (v1 statusLine); an empty one stays in place, silent. */
@@ -25,34 +41,17 @@ export function KeyValue({ rows, label }: { rows: [ReactNode, ReactNode][]; labe
   );
 }
 
-/** G1: a capacity meter on the native <meter>. Stratum Meter later. */
-export function Meter({ value, max, label }: { value: number; max: number; label: string }) {
-  return <meter className="meter" min={0} max={Math.max(1, max)} value={value} high={max * 0.85} optimum={0} aria-label={label} />;
-}
-
-/** G12: a number tile. */
-export function StatTile({ label, value, children }: { label: ReactNode; value: ReactNode; children?: ReactNode }) {
+/** What a screen shows while its code loads: the header and a few blocks in the page's layout. */
+export function ScreenSkeleton() {
   return (
-    <div className="stat rounded-lg border border-line p-4">
-      <div className="text-sm text-text-hint">{label}</div>
-      <div className="stat-value tabular-nums">{value}</div>
-      {children}
+    <div className="screen-skeleton" aria-busy="true">
+      <span className="sr-only" role="status">{t("Loading…")}</span>
+      <div className="screen-skeleton-head"><Skeleton className="screen-skeleton-title" /><Skeleton className="screen-skeleton-line" /></div>
+      <div className="page-content">
+        <Skeleton variant="rect" className="screen-skeleton-block" />
+        <Skeleton variant="rect" className="screen-skeleton-table" />
+      </div>
     </div>
-  );
-}
-
-/** G10: a numbered list of steps with a done marker. */
-export function Steps({ steps }: { steps: { title: ReactNode; done: boolean; note: ReactNode }[] }) {
-  return (
-    <ol className="steps">
-      {steps.map((step, i) => (
-        <li key={i} data-done={step.done || undefined}>
-          <Badge tone={step.done ? "success" : "neutral"} dot>{t(step.done ? "Done" : "Not yet")}</Badge>
-          <h3>{step.title}</h3>
-          <p>{step.note}</p>
-        </li>
-      ))}
-    </ol>
   );
 }
 
@@ -115,9 +114,9 @@ export class ScreenBoundary extends Component<{ children: ReactNode }, { failed:
   render() {
     if (!this.state.failed) return this.props.children;
     return (
-      <Notice tone="danger" role="alert" className="m-6">
+      <Notice tone="danger" role="alert" className="m-6"
+        action={<Button variant="secondary" size="sm" onClick={() => location.reload()}>{t("Reload")}</Button>}>
         <p>{t("This screen could not be loaded. The manager may have been updated.")}</p>
-        <Button variant="secondary" size="sm" onClick={() => location.reload()}>{t("Reload")}</Button>
       </Notice>
     );
   }

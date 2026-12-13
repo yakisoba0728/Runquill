@@ -24,6 +24,24 @@ export function preferredLanguage(href = location.href): Language {
   }
 }
 
+/**
+ * Removes ?lang= from the address once the language is chosen (it is saved), so the address bar, bookmarks and links
+ * copied from it do not carry it. The hash route and any other query stay. Without storage the parameter is the only
+ * record of the choice, so it stays.
+ */
+export function dropLanguageParam(href = location.href) {
+  const url = new URL(href);
+  const requested = url.searchParams.get("lang");
+  if (requested === null) return;
+  try {
+    if (requested !== "" && localStorage.getItem("runquill-language") !== requested) return;
+  } catch {
+    return;
+  }
+  url.searchParams.delete("lang");
+  history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+}
+
 export function compilePattern(key: string) {
   const names: string[] = [];
   const source = key.split(/(\{[a-z]+\})/).map((part) => {

@@ -102,6 +102,7 @@
   "Could not create a worker enrollment code.": "워커 등록 코드를 만들지 못했습니다.",
   "worker.enrollment.create": "워커 등록 코드 발급",
   "worker.enrollment.rotate": "워커 토큰 교체 코드 발급",
+  "worker.enrollment.use": "워커 등록 코드 사용",
   "worker.credentials.revoke": "워커 자격 증명 폐기",
   "Rotate worker token": "워커 토큰 교체",
   "Revoke worker credentials": "워커 자격 증명 폐기",
@@ -1114,5 +1115,9 @@
   "Revoke the token {name} of {owner}?": "{owner}의 {name} 토큰을 폐기할까요?",
   "Revoke the token {name} of {owner}": "{owner}의 {name} 토큰 폐기",
   "Load older tokens": "이전 토큰 더 보기",
-  "Your role changed to {role}.": "내 역할이 {role}(으)로 바뀌었습니다."
+  "Your role changed to {role}.": "내 역할이 {role}(으)로 바뀌었습니다.",
+  "Open job #{id}": "작업 #{id} 열기",
+  "Another action is still running. Try again when it finishes.": "다른 작업이 아직 진행 중입니다. 끝난 뒤 다시 시도하세요.",
+  "Your access changed, so the log stream ended.": "접근 권한이 바뀌어 로그 스트림이 끝났습니다.",
+  "There are no more team members.": "더 이상 팀 구성원이 없습니다."
 }

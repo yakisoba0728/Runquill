@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { historyQuery, jobId, pickTab } from "./jobs/params";
+import { historyQuery, jobId, olderQuery, pickTab } from "./jobs/params";
 import { rightsizingQuery, usageQuery, usageRange } from "./usage/params";
 
 const p = (query: string) => new URLSearchParams(query);
@@ -28,6 +28,12 @@ describe("jobs address", () => {
     expect(historyQuery(p("repo=+garden-lab/x+&outcome=failed&range=3600"), 0, now).toString())
       .toBe("limit=25&repository=garden-lab%2Fx&outcome=failed&since=" + (now / 1000 - 3600));
     expect(historyQuery(p("outcome=nope&range=5"), 4810, now).toString()).toBe("limit=25&before=4810");
+  });
+
+  it("keeps the first page's window for older pages", () => {
+    const first = historyQuery(p("range=3600"), 0, Date.parse("2026-11-28T12:00:00Z"));
+    expect(olderQuery(first, 4810).toString()).toBe(first.toString() + "&before=4810");
+    expect(olderQuery(olderQuery(first, 4810), 4700).get("before")).toBe("4700");
   });
 });
 
