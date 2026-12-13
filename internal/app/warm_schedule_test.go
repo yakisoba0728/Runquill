@@ -87,7 +87,9 @@ func TestWarmScheduleTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 2026-12-14 is a Monday.
-	at := func(day, hour, minute int) time.Time { return time.Date(2026, 12, 14+day, hour, minute, 0, 0, seoul).UTC() }
+	at := func(day, hour, minute int) time.Time {
+		return time.Date(2026, 12, 14+day, hour, minute, 0, 0, seoul).UTC()
+	}
 	for _, test := range []struct {
 		at        time.Time
 		warm      int
@@ -140,7 +142,9 @@ func TestWarmScheduleDaylightSaving(t *testing.T) {
 		}
 		return s
 	}
-	utc := func(month, day, hour, minute int) time.Time { return time.Date(2026, time.Month(month), day, hour, minute, 0, 0, time.UTC) }
+	utc := func(month, day, hour, minute int) time.Time {
+		return time.Date(2026, time.Month(month), day, hour, minute, 0, 0, time.UTC)
+	}
 	for _, test := range []struct {
 		name     string
 		from, to string
