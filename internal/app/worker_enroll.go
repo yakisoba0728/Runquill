@@ -242,6 +242,7 @@ func (a *panelAccess) issueWorkerEnrollment(w http.ResponseWriter, r *http.Reque
 	case err != nil:
 		http.Error(w, "Could not create a worker enrollment code.", http.StatusServiceUnavailable)
 	default:
+		f.failures.trust(sha256.Sum256([]byte(code)))
 		panelJSON(w, http.StatusCreated, workerEnrollmentCommands(f.enrollmentURL, host, code, expiresAt, rotate))
 	}
 }
@@ -368,8 +369,19 @@ func (f *workerFleet) enroll(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	worker := f.hosts[name]
 	code, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	var digest [32]byte
+	if ok && validHex32(code) {
+		digest = sha256.Sum256([]byte(code))
+	}
+	// An address over the limit is refused before the lookup, unless it
+	// presents a code the panel issued recently.
+	if wait, refused := f.failures.refused(r, digest); refused {
+		tooManyFailures(w, wait)
+		w.WriteHeader(http.StatusTooManyRequests)
+		return
+	}
 	if worker == nil || !ok || !validHex32(code) {
-		w.WriteHeader(http.StatusUnauthorized)
+		f.refuseCredentials(w, r, digest)
 		return
 	}
 	if f.db == nil {
@@ -379,17 +391,17 @@ func (f *workerFleet) enroll(w http.ResponseWriter, r *http.Request) {
 	f.enrollmentMu.Lock()
 	defer f.enrollmentMu.Unlock()
 	ctx := r.Context()
-	digest := workerDigest(code)
+	codeDigest := hex.EncodeToString(digest[:])
 	var valid bool
 	if err := f.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM worker_enrollment_codes
-            WHERE host = ? AND code_digest = ? AND expires_at > ?)`, name, digest, time.Now().Unix()).Scan(&valid); err != nil {
+            WHERE host = ? AND code_digest = ? AND expires_at > ?)`, name, codeDigest, time.Now().Unix()).Scan(&valid); err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
 	// A code issued for an enrolled worker rotates its token; a file credential is never replaced from here.
 	current := worker.authority.Load()
 	if !valid || worker.fileCredential {
-		w.WriteHeader(http.StatusUnauthorized)
+		f.refuseCredentials(w, r, digest)
 		return
 	}
 	var request workerAuthority
@@ -440,7 +452,7 @@ func (f *workerFleet) enroll(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	deleted, err := tx.ExecContext(ctx, "DELETE FROM worker_enrollment_codes WHERE host = ? AND code_digest = ? AND expires_at > ?",
-		name, digest, time.Now().Unix())
+		name, codeDigest, time.Now().Unix())
 	if err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return

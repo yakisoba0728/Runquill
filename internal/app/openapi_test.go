@@ -177,7 +177,7 @@ func TestOpenAPIOperationsAreComplete(t *testing.T) {
 			if !slices.Equal(schemes, want) {
 				t.Errorf("%s with permission %s declares security %v, want %v", where, permission, schemes, want)
 			}
-			for _, status := range []string{"401", "403"} {
+			for _, status := range []string{"401", "403", "429"} {
 				if responses.get(status) == nil {
 					t.Errorf("%s lacks the %s response every protected route can return", where, status)
 				}

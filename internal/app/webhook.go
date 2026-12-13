@@ -86,7 +86,26 @@ func webhook(q *queue, api *github, secret []byte, panel *panelState) http.Handl
 	if len(secret) == 0 {
 		return mux
 	}
+	// GitHub does not redeliver a refused webhook, and behind a tunnel its
+	// deliveries share one address with everyone else, so a signature is
+	// always checked: an address over the limit only gets 429 instead of 401
+	// for its failures. A request without a well-formed signature header is
+	// refused before its body is read.
+	failures := newAuthFailures("webhook")
+	refuse := func(w http.ResponseWriter, r *http.Request) {
+		if wait, over := failures.fail(r, [32]byte{}); over {
+			tooManyFailures(w, wait)
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}
 	mux.HandleFunc("POST /webhook", func(w http.ResponseWriter, r *http.Request) {
+		signature := r.Header.Get("X-Hub-Signature-256")
+		if hexDigest, ok := strings.CutPrefix(signature, "sha256="); !ok || !validHex32(hexDigest) {
+			refuse(w, r)
+			return
+		}
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxWebhookBytes))
 		if err != nil {
 			var tooLarge *http.MaxBytesError
@@ -100,8 +119,8 @@ func webhook(q *queue, api *github, secret []byte, panel *panelState) http.Handl
 		mac := hmac.New(sha256.New, secret)
 		mac.Write(body)
 		expected := "sha256=" + hex.EncodeToString(mac.Sum(nil))
-		if !hmac.Equal([]byte(r.Header.Get("X-Hub-Signature-256")), []byte(expected)) {
-			w.WriteHeader(http.StatusUnauthorized)
+		if !hmac.Equal([]byte(signature), []byte(expected)) {
+			refuse(w, r)
 			return
 		}
 		if r.Header.Get("X-GitHub-Event") == "workflow_job" {

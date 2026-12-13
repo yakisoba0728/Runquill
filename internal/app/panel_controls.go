@@ -19,8 +19,26 @@ type panelAction func(http.ResponseWriter, *http.Request, panelIdentity)
 
 func (a *panelAccess) require(scope string, action panelAction) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// A request without a credential costs no lookup and is never counted.
+		// One whose address keeps failing is refused before the lookup, unless
+		// its credential passed recently (see authFailures).
+		digest, token, presented := a.panelCredential(r)
+		if presented {
+			if wait, refused := a.failures.refused(r, digest); refused {
+				tooManyFailures(w, wait)
+				http.Error(w, "Too many failed sign-ins from this address. Try again later.", http.StatusTooManyRequests)
+				return
+			}
+		}
 		user, err := a.identify(r)
 		if errors.Is(err, errPanelUnauthorized) {
+			if presented {
+				a.failures.fail(r, digest)
+			}
+			if presented && !token {
+				// Drop the dead cookie, so the browser stops presenting it.
+				a.setCookie(w, "session", "", -1)
+			}
 			http.Error(w, "Sign in to Runquill.", http.StatusUnauthorized)
 			return
 		}
@@ -28,6 +46,7 @@ func (a *panelAccess) require(scope string, action panelAction) http.HandlerFunc
 			http.Error(w, "Could not check panel access.", http.StatusServiceUnavailable)
 			return
 		}
+		a.failures.trust(digest)
 		if !panelPermission(user, scope) {
 			http.Error(w, "You do not have access to this operation.", http.StatusForbidden)
 			return
@@ -436,6 +455,7 @@ func (a *panelAccess) createToken(w http.ResponseWriter, r *http.Request, user p
 		http.Error(w, "Could not create the token.", http.StatusServiceUnavailable)
 		return
 	}
+	a.failures.trust(digest)
 	panelJSON(w, http.StatusCreated, struct {
 		panelToken
 		Secret string `json:"secret"`
