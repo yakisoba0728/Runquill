@@ -107,7 +107,7 @@ func (a *panelAccess) register(mux *http.ServeMux, panel *panelState) {
 		panelJSON(w, http.StatusOK, snapshot)
 	}))
 	registerEventRoutes(mux, a, panel)
-	registerUsageRoutes(mux, a, panel.usagePools)
+	registerUsageRoutes(mux, a, panel.usagePools, panel.usageCost, panel.operations)
 	registerMigrateRoutes(mux, a, migrateDeps{})
 	registerRunnerLogRoutes(mux, a, panel)
 	registerBackupRoutes(mux, a)

@@ -763,10 +763,37 @@ func runUsageReport(ctx context.Context, c *apiClient, o *remoteOptions, _ []str
 		return err
 	}
 	table := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintf(table, "%s\tJOBS\tFAILED\tGITHUB_SUCCEEDED\tGITHUB_FAILED\tRUNNER_TIME\tWAIT\n", strings.ToUpper(cell(report.Group)))
+	// Cost columns appear only when rates are set, so the table is unchanged otherwise.
+	own, github := report.CostRates.prices()
+	var costHeader, currency string
+	if report.CostRates != nil {
+		currency = cell(report.CostRates.Currency)
+	}
+	if own {
+		costHeader += "\tCOST_" + currency
+	}
+	if github {
+		costHeader += "\tGITHUB_COST_" + currency
+	}
+	if own && github {
+		costHeader += "\tSAVINGS_" + currency
+	}
+	partial := false
+	fmt.Fprintf(table, "%s\tJOBS\tFAILED\tGITHUB_SUCCEEDED\tGITHUB_FAILED\tRUNNER_TIME\tWAIT%s\n", strings.ToUpper(cell(report.Group)), costHeader)
 	row := func(key string, t usageTotals) {
-		fmt.Fprintf(table, "%s\t%d\t%d\t%d\t%d\t%s\t%s\n", key, t.Jobs, t.Failed, t.GitHubSucceeded, t.GitHubFailed,
-			usageRunnerTime(t.RunnerSeconds), usageWait(t))
+		var costs string
+		if own {
+			costs += "\t" + usageMoney(t.Cost, t.CostPartial, currency)
+		}
+		if github {
+			costs += "\t" + usageMoney(t.GitHubCost, t.GitHubCostPartial, currency)
+		}
+		if own && github {
+			costs += "\t" + usageMoney(t.Savings, false, currency)
+		}
+		partial = partial || t.CostPartial || t.GitHubCostPartial
+		fmt.Fprintf(table, "%s\t%d\t%d\t%d\t%d\t%s\t%s%s\n", key, t.Jobs, t.Failed, t.GitHubSucceeded, t.GitHubFailed,
+			usageRunnerTime(t.RunnerSeconds), usageWait(t), costs)
 	}
 	for _, group := range report.Series {
 		key := cell(group.Key)
@@ -782,7 +809,22 @@ func runUsageReport(ctx context.Context, c *apiClient, o *remoteOptions, _ []str
 	if report.Truncated {
 		fmt.Fprintf(o.stderr, "Showing the %d busiest groups; the total covers all of them.\n", len(report.Series))
 	}
+	if partial {
+		fmt.Fprintln(o.stderr, "* Part of this runner time ran in a pool without a rate and is not included.")
+	}
 	return nil
+}
+
+// usageMoney prints a cost cell: - when unknown, * when part of the time has no rate.
+func usageMoney(amount *float64, partial bool, currency string) string {
+	if amount == nil {
+		return "-"
+	}
+	text := formatMoney(*amount, currency)
+	if partial {
+		text += "*"
+	}
+	return text
 }
 
 func runRightsizingReport(ctx context.Context, c *apiClient, o *remoteOptions, out io.Writer) error {

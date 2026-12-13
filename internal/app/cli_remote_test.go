@@ -493,6 +493,23 @@ func TestRemoteUsageAgainstPanel(t *testing.T) {
 	if _, code, _, stderr := runRemote(t, "usage", "--from", "2025-01-01", "--to", "2026-02-04"); code != 0 {
 		t.Errorf("400-day range: code %d, stderr %q", code, stderr)
 	}
+
+	// Cost rates add columns named with the currency; a pool without a rate is marked.
+	f.panel.operations = &operations{}
+	f.panel.operations.current.Store(&operationState{policy: operationPolicy{UsageCost: &usageCost{Currency: "KRW",
+		RunnerHour: rate(1200), GitHubMinute: rate(11)}}})
+	_, code, stdout, stderr = runRemote(t, "usage", "--group", "repository")
+	want = [][]string{
+		{"REPOSITORY", "JOBS", "FAILED", "GITHUB_SUCCEEDED", "GITHUB_FAILED", "RUNNER_TIME", "WAIT", "COST_KRW", "GITHUB_COST_KRW", "SAVINGS_KRW"},
+		{"owner/lib", "1", "1", "0", "0", "0s", "2h", "0", "0", "0"},
+		{"(total)", "1", "1", "0", "0", "0s", "2h", "0", "0", "0"},
+	}
+	if code != 0 || stderr != "" || !slices.EqualFunc(rows(stdout), want, slices.Equal) {
+		t.Fatalf("usage with costs: code %d, stderr %q\n%s", code, stderr, stdout)
+	}
+	if usageMoney(rate(3.5), true, "USD") != "3.50*" || usageMoney(nil, true, "USD") != "-" {
+		t.Error("partial or unknown costs are not marked")
+	}
 }
 
 func TestRemoteElasticAgainstPanel(t *testing.T) {

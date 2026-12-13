@@ -134,7 +134,7 @@ func TestUsageCountsGitHubConclusions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	report, err := readUsage(t.Context(), q.DB, u, nil)
+	report, err := readUsage(t.Context(), q.DB, u, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestUsageCountsGitHubConclusions(t *testing.T) {
 		len(report.Series) != 1 || report.Series[0].GitHubSucceeded != 2 || report.Series[0].GitHubFailed != 2 {
 		t.Fatalf("usage report %+v", report)
 	}
-	summary, err := usageSummary(t.Context(), q, usageNow, 7*24*time.Hour)
+	summary, err := usageSummary(t.Context(), q, usageNow, 7*24*time.Hour, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestGitHubResultColumnsMigrateOldQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	report, err := readUsage(ctx, q.DB, u, nil)
+	report, err := readUsage(ctx, q.DB, u, nil, nil)
 	if err != nil || report.Totals.Jobs != 4 || report.Totals.Failed != 1 || report.Totals.GitHubSucceeded != 0 || report.Totals.GitHubFailed != 0 {
 		t.Fatalf("old usage %+v, %v", report.Totals, err)
 	}

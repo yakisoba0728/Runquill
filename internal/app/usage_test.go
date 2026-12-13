@@ -335,7 +335,7 @@ func usageServer(t *testing.T, q *queue, pools workerPools) (*panelAccess, http.
 	t.Helper()
 	access := panelAccessForTest(t, q)
 	mux := http.NewServeMux()
-	registerUsageRoutes(mux, access, func() workerPools { return pools })
+	registerUsageRoutes(mux, access, func() workerPools { return pools }, func() *usageCost { return nil }, nil)
 	key, err := access.startSession(t.Context(), panelIdentity{GitHubID: 101, Login: "fleet-admin"})
 	if err != nil {
 		t.Fatal(err)
@@ -440,18 +440,18 @@ func TestUsageSummaryWindows(t *testing.T) {
 	if err := rollupUsage(t.Context(), q, nil, usageNow); err != nil {
 		t.Fatal(err)
 	}
-	day, err := usageSummary(t.Context(), q, usageNow, 24*time.Hour)
+	day, err := usageSummary(t.Context(), q, usageNow, 24*time.Hour, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	week, err := usageSummary(t.Context(), q, usageNow, 7*24*time.Hour)
+	week, err := usageSummary(t.Context(), q, usageNow, 7*24*time.Hour, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if day.Jobs != 2 || day.Failed != 1 || day.RunnerSeconds != 60 || week.Jobs != 3 || week.RunnerSeconds != 180 {
 		t.Fatalf("day %+v week %+v", day, week)
 	}
-	if _, err := usageSummary(t.Context(), q, usageNow, 8*24*time.Hour); err == nil {
+	if _, err := usageSummary(t.Context(), q, usageNow, 8*24*time.Hour, nil, nil); err == nil {
 		t.Fatal("a window beyond raw retention was accepted")
 	}
 }

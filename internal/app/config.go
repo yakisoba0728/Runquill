@@ -18,6 +18,7 @@ type config struct {
 	runnerGroupID                              int64
 	limit, maxPerRepository, workers           int
 	pollInterval                               time.Duration
+	usageCost                                  *usageCost
 }
 
 func loadConfig() (config, error) {
@@ -73,6 +74,9 @@ func loadConfig() (config, error) {
 	}
 	if cfg.pollInterval == 0 && cfg.secret == "" {
 		return cfg, errors.New("set RUNQUILL_WEBHOOK_SECRET or enable GitHub polling")
+	}
+	if cfg.usageCost, err = parseUsageCostEnv(os.Getenv(usageCostEnv)); err != nil {
+		return cfg, err
 	}
 	return cfg, nil
 }

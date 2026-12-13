@@ -42,6 +42,8 @@ func (a *panelAccess) saveOperationSettings(w http.ResponseWriter, r *http.Reque
 	}
 	defer ops.updates.Unlock()
 	old := ops.current.Load()
+	// Cost rates have their own route, PUT /api/usage/cost; this form keeps them.
+	policy.UsageCost = old.policy.UsageCost
 	if policy.Revision != old.policy.Revision {
 		http.Error(w, errSettingConflict.Error(), http.StatusConflict)
 		return

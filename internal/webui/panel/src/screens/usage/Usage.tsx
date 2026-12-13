@@ -1,18 +1,22 @@
 // Usage (design §3.10, §4.13): finished-job totals over UTC days from GET /api/usage, grouped by day, repository, pool
 // or host, and CPU and memory right-sizing from GET /api/usage/rightsizing. Ported from panelweb/views/usage.js.
 // Dates are native date inputs: Stratum 0.1.1's DateRangePicker has Korean calendar labels it does not let us replace.
-import { Button, DataTable, EmptyState, Field, Input, SegmentedControl, Select, Skeleton, Tabs, type Column } from "@yakihyuk0728/stratum-ui";
+// Cost (usage_cost.go) shows only when an admin or RUNQUILL_USAGE_COST set rates; otherwise the screen is as before.
+import { AnimatedNumber, Button, DataTable, EmptyState, Field, Input, SegmentedControl, Select, Skeleton, Tabs, type Column } from "@yakihyuk0728/stratum-ui";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useScreenCommands, type ScreenCommand } from "../../commands";
 import { KeyValue, LoadError, Notice, Page, StatusBadge } from "../../components";
-import { Meter } from "../../components/metrics";
+import { Meter, StatTile } from "../../components/metrics";
 import { BarChart } from "../../components/BarChart";
 import { poolName } from "../../fleet";
 import { cpus, day, duration, mib, number, percent } from "../../format";
 import { t } from "../../i18n";
 import { setParams, type Route } from "../../router";
 import { useRequest } from "../../request";
-import type { RightsizingReport, RightsizingResource, UsageReport, UsageTotals } from "../../types";
+import { can } from "../../session";
+import type { RightsizingReport, RightsizingResource, UsageCost, UsageReport, UsageTotals } from "../../types";
+import { costText, money, moneyFormat, priced } from "./cost";
+import { CostRates } from "./CostRates";
 import { groups, presets, rightsizingQuery, usageGroup, usageQuery, usageRange } from "./params";
 
 type Row = UsageTotals & { key: string };
@@ -20,7 +24,9 @@ type Row = UsageTotals & { key: string };
 // Wait fields are 0 when no finished job in the row had a known wait.
 const wait = (row: UsageTotals, seconds: number) => (row.wait_count ? duration(seconds) : "—");
 
-const metrics: Record<string, { label: string; value: (row: Row) => number; text: (row: Row) => string }> = {
+type Metric = { label: string; value: (row: Row) => number; text: (row: Row) => string };
+
+const metrics: Record<string, Metric> = {
   jobs: { label: "Finished jobs", value: (row) => row.jobs, text: (row) => number(row.jobs) },
   failed: { label: "Failed", value: (row) => row.failed, text: (row) => number(row.failed) },
   github_succeeded: { label: "Succeeded on GitHub", value: (row) => row.github_succeeded, text: (row) => number(row.github_succeeded) },
@@ -29,6 +35,50 @@ const metrics: Record<string, { label: string; value: (row: Row) => number; text
   p50: { label: "Median wait", value: (row) => (row.wait_count ? row.wait_p50_seconds : 0), text: (row) => wait(row, row.wait_p50_seconds) },
   p95: { label: "95th percentile wait", value: (row) => (row.wait_count ? row.wait_p95_seconds : 0), text: (row) => wait(row, row.wait_p95_seconds) },
 };
+/** The bar's cost choices, for the kinds of rate that are set. */
+function costMetrics(rates: UsageCost | undefined): Record<string, Metric> {
+  if (!rates) return {};
+  const { own, github } = priced(rates);
+  const currency = rates.currency;
+  return {
+    ...(own ? { cost: { label: "Runner cost", value: (row: Row) => row.cost ?? 0, text: (row: Row) => costText(row.cost, row.cost_partial, currency) } } : {}),
+    ...(github ? { github_cost: { label: "GitHub-hosted estimate", value: (row: Row) => row.github_cost ?? 0,
+      text: (row: Row) => costText(row.github_cost, row.github_cost_partial, currency) } } : {}),
+  };
+}
+
+// Savings need both amounts in full (usage_cost.go finishCost).
+function savingsHelp(totals: UsageTotals) {
+  if (totals.savings === undefined) return t("Needs a rate of both kinds for all runner time.");
+  return totals.savings < 0 ? t("GitHub-hosted runners would have cost less.") : t("Compared with GitHub-hosted runners.");
+}
+
+/** Cost tiles over the totals, in the rates' currency. */
+function CostTiles({ totals, rates }: { totals: UsageTotals; rates: UsageCost }) {
+  const { own, github } = priced(rates);
+  const format = moneyFormat(rates.currency);
+  const amount = (value: number | undefined) => (typeof value === "number" ? <AnimatedNumber value={value} format={format} /> : "—");
+  const pools = Object.keys(rates.pools ?? {}).length;
+  return (
+    <section className="stats cost-stats" aria-label={t("Cost")}>
+      {own && (
+        <StatTile label={t("Runner cost")} value={amount(totals.cost)}>
+          {totals.cost_partial ? t("Some runner time ran in a pool without a rate and is left out.")
+            : rates.runner_hour !== undefined ? t("{rate} per runner-hour", { rate: money(rates.runner_hour, rates.currency) }) : null}
+        </StatTile>
+      )}
+      {github && (
+        <StatTile label={t("GitHub-hosted estimate")} value={amount(totals.github_cost)}>
+          {totals.github_cost_partial ? t("Some runner time ran in a pool without a rate and is left out.")
+            : t("Each job rounded up to a whole minute, as GitHub bills it.")}
+        </StatTile>
+      )}
+      {own && github && <StatTile label={t("Savings")} value={amount(totals.savings)}>{savingsHelp(totals)}</StatTile>}
+      {pools > 0 && <p className="summary-line span-all">{pools === 1 ? t("One pool has its own rates.") : t("{n} pools have their own rates.", { n: number(pools) })}</p>}
+    </section>
+  );
+}
+
 const groupLabels: Record<string, string> = { day: "Day", repository: "Repository", pool: "Pool", host: "Host" };
 const groupCommands: Record<string, string> = { day: "Group usage by day", repository: "Group usage by repository", pool: "Group usage by pool", host: "Group usage by host" };
 const tableLabels: Record<string, string> = { day: "Usage by day", repository: "Usage by repository", pool: "Usage by pool", host: "Usage by host" };
@@ -42,10 +92,15 @@ function keyLabel(group: string, key: string) {
 function UsageTab({ params }: { params: URLSearchParams }) {
   const range = usageRange(params);
   const group = usageGroup(params);
-  const metric = metrics[params.get("metric") ?? ""] ?? metrics.jobs;
   const path = range.problem ? null : "./api/usage?" + usageQuery(params);
   const loaded = useRequest<UsageReport>(path);
   const data = loaded.data;
+  const rates = data?.cost_rates;
+  const { own, github } = priced(rates);
+  const allMetrics = { ...metrics, ...costMetrics(rates) };
+  const metric = allMetrics[params.get("metric") ?? ""] ?? metrics.jobs;
+  const [editing, setEditing] = useState(false);
+  const admin = can("admin");
   const [repo, setRepo] = useState(params.get("repo") ?? "");
   useEffect(() => setRepo(params.get("repo") ?? ""), [params.get("repo")]);
   const totals = data?.totals;
@@ -62,6 +117,10 @@ function UsageTab({ params }: { params: URLSearchParams }) {
     { key: "runner", header: t("Runner time"), align: "end", cell: (row) => duration(row.runner_seconds) },
     { key: "p50", header: t("Median wait"), align: "end", cell: (row) => wait(row, row.wait_p50_seconds) },
     { key: "p95", header: t("95th percentile wait"), align: "end", cell: (row) => wait(row, row.wait_p95_seconds) },
+    ...(rates && own ? [{ key: "cost", header: t("Runner cost"), align: "end", cell: (row) => costText(row.cost, row.cost_partial, rates.currency) } as Column<Row>] : []),
+    ...(rates && github ? [{ key: "github_cost", header: t("GitHub-hosted estimate"), align: "end",
+      cell: (row) => costText(row.github_cost, row.github_cost_partial, rates.currency) } as Column<Row>] : []),
+    ...(rates && own && github ? [{ key: "savings", header: t("Savings"), align: "end", cell: (row) => money(row.savings, rates.currency) } as Column<Row>] : []),
     { key: "bar", header: t("Relative to largest"), width: "minmax(140px, 1fr)", cell: (row) => (
       <Meter value={metric.value(row)} max={top} label={t("{metric} for {key}: {value}", { metric: t(metric.label), key: keyLabel(shownGroup, row.key), value: metric.text(row) })} />
     ) },
@@ -105,7 +164,7 @@ function UsageTab({ params }: { params: URLSearchParams }) {
         </Field>
         <Field label={t("Bar shows")}>
           <Select value={params.get("metric") ?? "jobs"} onValueChange={(value) => setParams({ metric: value === "jobs" ? null : value })}
-            options={Object.entries(metrics).map(([value, m]) => ({ value, label: t(m.label) }))} />
+            options={Object.entries(allMetrics).map(([value, m]) => ({ value, label: t(m.label) }))} />
         </Field>
         <Button type="submit" variant="secondary">{t("Apply filters")}</Button>
       </form>
@@ -117,9 +176,14 @@ function UsageTab({ params }: { params: URLSearchParams }) {
         <div className="block-head">
           <h2 id="usage-totals">{t("Totals")}</h2>
           {data && <span className="text-sm text-text-hint">{t("{from} to {to}, UTC days", { from: day(data.from, true), to: day(data.to, true) })}</span>}
+          {admin && data && (
+            <Button className="block-action" variant="secondary" size="sm" onClick={() => setEditing(true)}>{t(rates ? "Edit cost rates" : "Set cost rates")}</Button>
+          )}
         </div>
+        {totals && rates && <CostTiles totals={totals} rates={rates} />}
         {totals ? <KeyValue label={t("Usage totals")} rows={totalRows} /> : !loaded.error && !range.problem && <Skeleton />}
       </section>
+      {admin && <CostRates open={editing} onOpenChange={setEditing} rates={rates} onSaved={loaded.reload} />}
       <section className="block-flat" aria-labelledby="usage-breakdown">
         <h2 id="usage-breakdown">{t("Breakdown")}</h2>
         {data?.truncated && <Notice role="status"><p>{t("Showing the {n} busiest groups. Totals include every group.", { n: number(data.series.length) })}</p></Notice>}

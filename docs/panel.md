@@ -54,7 +54,7 @@ The panel rewrites old bookmarks when it opens them.
 | View the Operations screens, create a `fleet:read` token | Yes | Yes | Yes |
 | Pause or resume a host, cancel or retry a waiting job, create `hosts:write` and `jobs:write` tokens | | Yes | Yes |
 | Read runner logs (signed-in session only) | | Yes | Yes |
-| Team, Audit, Settings, Migrate, Backups, queue backup download, repository check | | | Yes |
+| Team, Audit, Settings, usage cost rates, Migrate, Backups, queue backup download, repository check | | | Yes |
 
 A token has exactly one scope and reaches only the routes of that scope. A `hosts:write` or `jobs:write` token cannot read the fleet. Tokens never reach browser-only or administrator routes, including runner logs, migration and backups.
 
@@ -108,6 +108,20 @@ Usage counts finished jobs: jobs, failures, runner time and queue wait. Each job
 - **Wait** runs from queueing to provisioning, or to the failure for jobs that never got a runner. Median and 95th percentile are estimated from fixed histogram buckets.
 
 The scheduler folds finished jobs into a daily rollup before the seven-day job history removes them. Rollup rows are kept for 400 UTC days, and one request covers at most 400 days. The rollup lives in the queue database but is not part of queue backups, so a restored queue starts with empty statistics.
+
+### Usage costs
+
+When cost rates are set, **Usage** also turns runner time into money. Runner time is the only unit the statistics keep, so rates are per runner-hour:
+
+- **Runner cost** is runner time at your own rate. Give each worker pool its own rate when its machines cost more or less; a pool without a rate uses the default rate. The default pool is named `default`.
+- **GitHub-hosted estimate** is what the same runner time would have cost on GitHub-hosted runners, at a per-minute price you enter. Like GitHub's billing, each job is rounded up to a whole minute. Days rolled up before an upgrade that records whole minutes count exact runner time instead.
+- **Savings** is the GitHub-hosted estimate minus the runner cost. It is shown only when both rates cover all of the runner time, and is negative when GitHub-hosted runners would have cost less.
+
+Runquill ships no prices, because they change. Copy the per-minute price of the GitHub-hosted runner your jobs would otherwise use from [GitHub's runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing), and set your own runner-hour cost from your infrastructure bill.
+
+Administrators choose **Set cost rates** (or **Edit cost rates**) on **Usage**. The currency is a three-letter ISO 4217 code such as `USD` or `KRW`, and amounts use its own decimal places. A rate of `0` is free; an empty rate is not set. Time in a pool without a rate is left out of that amount, and the amount reads **At least**. **Turn off costs** removes the rates. Rates apply to every day in the range, including days before they were set. When no rate is set, **Usage**, `GET /api/usage`, `runquill usage` and the MCP `usage_summary` tool show exactly what they showed before.
+
+The rates are saved with the operation settings, so queue backups include them, and each change is audited as `usage_cost.update`. `PUT /api/settings` keeps them as they are; the panel saves them with `PUT /api/usage/cost`. A deployment can set default rates with [`RUNQUILL_USAGE_COST`](operations.md#usage-costs); rates saved in the panel replace them.
 
 ## Right-sizing
 
