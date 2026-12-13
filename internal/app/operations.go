@@ -275,6 +275,9 @@ func (ops *operations) resolve(policy operationPolicy) (*operationState, error) 
 			}
 		}
 		for _, pool := range policy.Pools {
+			if ceilCPU(pool.CPUs) != pool.CPUs {
+				return nil, errors.New("Enter worker pool CPUs with at most two decimal places.")
+			}
 			if pool.Image != "" && !validWorkerImage(pool.Image) {
 				return nil, errors.New("Enter valid runner images for worker pools.")
 			}

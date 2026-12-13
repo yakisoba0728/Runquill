@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"strconv"
@@ -84,8 +85,13 @@ const maxSlotLimit = 1000
 
 func runnerLimit() (int, error) {
 	limit, err := strconv.Atoi(env("RUNQUILL_MAX_RUNNERS", "2"))
-	if err != nil || limit < 1 || limit > maxSlotLimit {
+	if err != nil || limit < 1 {
 		return 0, fmt.Errorf("RUNQUILL_MAX_RUNNERS must be an integer from 1 to %d", maxSlotLimit)
+	}
+	if limit > maxSlotLimit {
+		// Earlier versions took any positive value, so an existing deployment keeps starting.
+		slog.Warn("RUNQUILL_MAX_RUNNERS is above the most Runquill accepts; using the maximum", "value", limit, "limit", maxSlotLimit)
+		limit = maxSlotLimit
 	}
 	return limit, nil
 }

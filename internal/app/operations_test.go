@@ -151,11 +151,28 @@ func TestSavedSettingsFitSlotLimitAndPoolCPUs(t *testing.T) {
 }
 
 func TestRunnerLimitIsBounded(t *testing.T) {
-	for value, ok := range map[string]bool{"1": true, "1000": true, "1001": false, "1000000000000": false, "0": false, "-1": false, "x": false} {
+	// Values above the cap worked before it existed, so they are lowered instead of stopping the manager.
+	for value, want := range map[string]int{"1": 1, "1000": 1000, "1001": 1000, "1000000000000": 1000, "0": 0, "-1": 0, "x": 0} {
 		t.Setenv("RUNQUILL_MAX_RUNNERS", value)
 		limit, err := runnerLimit()
-		if ok != (err == nil) || err != nil && !strings.Contains(err.Error(), "from 1 to 1000") {
-			t.Errorf("RUNQUILL_MAX_RUNNERS=%s: %d, %v", value, limit, err)
+		if limit != want || (want == 0) != (err != nil) || err != nil && !strings.Contains(err.Error(), "from 1 to 1000") {
+			t.Errorf("RUNQUILL_MAX_RUNNERS=%s: %d, %v; want %d", value, limit, err, want)
+		}
+	}
+}
+
+func TestEnvironmentPoolCPUsRoundUp(t *testing.T) {
+	fleet, err := parseDockerFleet("runner:test", "local,ssh://ci@build1,ssh://ci@build2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pools, err := fleet.configurePools(`{"default":{"cpus":1.125},"fine":{"hosts":["ssh://ci@build1"],"cpus":0.0123456789},"even":{"hosts":["ssh://ci@build2"],"cpus":1.5}}`)
+	if err != nil {
+		t.Fatalf("RUNQUILL_WORKER_POOLS with precise cpus stopped the manager: %v", err)
+	}
+	for name, want := range map[string]float64{"default": 1.13, "fine": 0.02, "even": 1.5} {
+		if got := pools[name].CPUs; got != want {
+			t.Errorf("pool %s cpus = %v, want %v", name, got, want)
 		}
 	}
 }
