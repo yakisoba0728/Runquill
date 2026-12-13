@@ -1055,6 +1055,7 @@ const words = {
   "warm_schedule rule {n}: from and to must be times from 00:00 to 23:59": "웜 러너 일정 구간 {n}: 시작과 끝은 00:00~23:59 사이 시각이어야 합니다.",
   "warm_schedule rule {n}: warm must be between 0 and {max}": "웜 러너 일정 구간 {n}: 웜 러너 수는 0~{max} 사이여야 합니다.",
   "warm_schedule rules {first} and {second} overlap on {day} at {time}": "웜 러너 일정 구간 {first}과(와) {second}이(가) {day} {time}에 겹칩니다.",
+  "host.forget": "사라진 호스트 정리",
 };
 
 // Server-originated messages whose dynamic parts are matched by {placeholder}.

@@ -1071,6 +1071,7 @@
   "Add window": "구간 추가",
   "{n} per host by schedule": "일정에 따라 호스트당 {n}개",
   "Set by the pool's warm schedule": "풀의 웜 러너 일정에 따른 값",
+  "host.forget": "사라진 호스트 정리",
   "need attention": "주의 필요",
   "Needs attention": "주의 필요",
   "Needs attention ({n})": "주의 필요 ({n})",

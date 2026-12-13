@@ -329,6 +329,8 @@ func TestPanelServerMessagesHaveTranslations(t *testing.T) {
 		"migrate_github.go": func(*ast.FuncDecl) bool { return false },
 		// Settings show the warm_schedule checks, wrapped as "worker pool %q: %w".
 		"warm_schedule.go": func(fn *ast.FuncDecl) bool { return fn != nil && fn.Name.Name == "compileWarmSchedule" },
+		// runquill host forget prints to the terminal; its audit action shows in the panel.
+		"host_forget.go": func(*ast.FuncDecl) bool { return false },
 	}
 	// Handlers may send a non-literal message only here, and only when its
 	// text is a checked sentinel or a dynamic detail handled by serverPatterns.

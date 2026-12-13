@@ -34,6 +34,21 @@ docker compose exec manager runquill status
 docker compose exec manager runquill host uncordon ssh://builder@worker.example.com
 ```
 
+### 제거한 워커 정리하기
+
+스케줄러는 자신이 운영하는 호스트의 리스만 확인합니다. 서버가 고장 나는 등의 이유로 러너가 슬롯을 차지한 채 워커를 `RUNQUILL_DOCKER_HOSTS`나 **설정**에서 빼면, 그 호스트의 러너 리스와 마지막으로 확인한 미추적 슬롯이 계속 `RUNQUILL_MAX_RUNNERS`에 포함됩니다. `runquill doctor`는 이런 호스트를 경고하고 정리 명령을 알려 줍니다.
+
+```sh
+docker compose exec manager runquill host forget --dry-run ssh://builder@old.example.com
+docker compose exec manager runquill host forget ssh://builder@old.example.com
+```
+
+- 현재 설정(`status`가 보여 주는 것처럼 저장된 설정 우선)에 없는 호스트만 받습니다. 먼저 설정에서 호스트를 빼세요.
+- 리스마다 먼저 러너의 GitHub 등록을 삭제해 러너가 더 이상 작업을 받지 못하게 하고, GitHub의 작업 상태를 기록한 뒤 리스를 해제합니다. 대기 중이던 작업은 다른 호스트에서 다시 시도됩니다. GitHub가 busy로 보고하는 러너는 리스를 유지하고 명령은 종료 코드 1로 끝납니다. 그 작업이 끝난 뒤 다시 실행하세요.
+- 호스트를 가리키는 리스가 남지 않으면 미추적 슬롯과 cordon을 포함한 호스트 저장 상태를 삭제하고, 패널 감사 기록에 매니저를 행위자로 `host.forget`을 남깁니다.
+- `--dry-run`은 GitHub에 러너 상태를 물어보고 아무것도 바꾸지 않은 채 할 일을 출력합니다.
+- `host cordon`처럼 매니저 옆에서 실행합니다. 같은 대기열 데이터베이스를 쓰므로 매니저를 멈출 필요가 없습니다. 연결할 수 없는 서버에서 아직 실행 중인 컨테이너는 지우지 않으므로 그 서버에서 정리하세요.
+
 NAT 뒤에 있는 워커는 HTTPS로 매니저에 연결하는 [아웃바운드 워커](outbound-workers.ko.md)로 추가합니다.
 
 ## 워커 풀로 작업 분리

@@ -34,6 +34,21 @@ docker compose exec manager runquill status
 docker compose exec manager runquill host uncordon ssh://builder@worker.example.com
 ```
 
+### Forget a removed worker
+
+The scheduler only checks leases on the hosts it runs. If a worker leaves `RUNQUILL_DOCKER_HOSTS` or **Settings** while runners still hold slots on it, for example because the machine died, its runner leases and last observed untracked slots keep counting toward `RUNQUILL_MAX_RUNNERS`. `runquill doctor` warns about such a host and names the command that releases it:
+
+```sh
+docker compose exec manager runquill host forget --dry-run ssh://builder@old.example.com
+docker compose exec manager runquill host forget ssh://builder@old.example.com
+```
+
+- It accepts only a host missing from the current configuration (saved settings first, as `status` shows them). Remove the host from the configuration first.
+- For each lease it deletes the runner's GitHub registration first, so the runner cannot take a job afterwards, then records GitHub's job state and releases the lease. A waiting job is retried on another host. A runner that GitHub reports busy keeps its lease, and the command exits with status 1. Run it again once that job ends.
+- Once no lease names the host, it deletes the host's saved state, including its untracked slots and cordon, and records `host.forget` in the panel audit log with the manager as the actor.
+- `--dry-run` asks GitHub for each runner's state and prints what would happen without changing anything.
+- Run it next to the manager, like `host cordon`. It writes the same queue database, so the manager can keep running. Containers still running on an unreachable machine are not removed; clean them up there.
+
 For workers behind NAT, add [outbound Docker workers](outbound-workers.md) that connect over HTTPS.
 
 ## Route jobs to worker pools
