@@ -253,9 +253,14 @@ func workerEnrollmentCommands(manager string, host docker, code string, expiresA
 		return " --name " + quoteWorkerArg(name) + " --manager " + quoteWorkerArg(manager) + " --token-file " + quoteWorkerArg(tokenFile)
 	}
 	start := "RUNQUILL_RUNNER_IMAGE=" + quoteWorkerArg(host.image) + " runquill worker" + args(tokenFile)
+	// The code reaches the enroll command on standard input. printf is a builtin in POSIX shells, so the code is not in
+	// any process's arguments, where another user of the worker could read it and enroll first.
+	enroll := func(tokenFile string) string {
+		return "printf '%s\\n' " + quoteWorkerArg(code) + " | runquill worker enroll" + args(tokenFile) + " --code-file -"
+	}
 	if !rotate {
 		return workerEnrollmentCommand{
-			Command:      "runquill worker enroll" + args(tokenFile) + " --code " + quoteWorkerArg(code) + " && " + start,
+			Command:      enroll(tokenFile) + " && " + start,
 			StartCommand: start,
 			ExpiresAt:    expiresAt,
 		}
@@ -264,8 +269,7 @@ func workerEnrollmentCommands(manager string, host docker, code string, expiresA
 	// it into place; the restart command then starts the worker with the new token.
 	next := tokenFile + ".new"
 	return workerEnrollmentCommand{
-		Command: "runquill worker enroll" + args(next) + " --code " + quoteWorkerArg(code) +
-			" && mv -f " + quoteWorkerArg(next) + " " + quoteWorkerArg(tokenFile),
+		Command:      enroll(next) + " && mv -f " + quoteWorkerArg(next) + " " + quoteWorkerArg(tokenFile),
 		StartCommand: start,
 		ExpiresAt:    expiresAt,
 	}
@@ -461,6 +465,10 @@ func (f *workerFleet) enroll(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusConflict)
 		return
 	}
+	if err := auditWorkerEnrollment(ctx, tx, name, request.Engine, current == nil); err != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
 	if err := tx.Commit(); err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
@@ -474,4 +482,19 @@ func (f *workerFleet) enroll(w http.ResponseWriter, r *http.Request) {
 	worker.mu.Unlock()
 	worker.wakePoll()
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// auditWorkerEnrollment records a used enrollment code as worker.enrollment.use, with the worker, its Docker engine and
+// whether it was the first enrollment or a token rotation. A worker has no panel user, so the actor is 0. A queue
+// without the panel tables, where no code can be issued, records nothing.
+func auditWorkerEnrollment(ctx context.Context, tx *sql.Tx, name, engine string, first bool) error {
+	var panel bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'panel_audit')").Scan(&panel); err != nil || !panel {
+		return err
+	}
+	kind := "rotation"
+	if first {
+		kind = "first enrollment"
+	}
+	return auditPanel(ctx, tx, 0, "worker.enrollment.use", "agent://"+name+" engine "+engine+" ("+kind+")")
 }

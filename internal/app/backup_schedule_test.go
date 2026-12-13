@@ -375,3 +375,53 @@ func TestBackupScheduleWaitsForIntervalAfterRestart(t *testing.T) {
 		t.Fatalf("backup from the future: first wait %s", got)
 	}
 }
+
+// After the clock moves back, backups named in the future must not push out the
+// backup a run just wrote, or the run would report a backup that is gone.
+func TestScheduledBackupKeepsNewBackupAfterClockMovedBack(t *testing.T) {
+	t.Setenv("RUNQUILL_OWNER", "owner")
+	t.Setenv("RUNQUILL_APP_ID", "123")
+	root := t.TempDir()
+	live := filepath.Join(root, "live.sqlite3")
+	q, err := openQueue(live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.close()
+	dir := filepath.Join(root, "backups")
+	cfg, err := loadBackupScheduleConfig(scheduleEnv(dir, "RUNQUILL_BACKUP_KEEP", "2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	future := []string{backupObjectName(clock.Add(48*time.Hour), false), backupObjectName(clock.Add(72*time.Hour), false)}
+	for _, name := range future {
+		os.WriteFile(filepath.Join(dir, name), []byte("x"), 0600)
+	}
+	status := &backupStatus{}
+	logs := captureLogs(t)
+	if err := runScheduledBackup(t.Context(), backupScheduleDeps{config: cfg, database: live, status: status, now: func() time.Time { return clock }}); err != nil {
+		t.Fatal(err)
+	}
+	created := backupObjectName(clock, false)
+	kept, _ := listLocalBackups(dir)
+	if strings.Join(kept, ",") != strings.Join([]string{created, future[1]}, ",") {
+		t.Fatalf("kept %v, want the new backup and the newest future-dated one", kept)
+	}
+	if snapshot := status.Snapshot(); snapshot.Error != "" || snapshot.Name != created {
+		t.Fatalf("status %+v", snapshot)
+	}
+	if !strings.Contains(logs.String(), "clock may have moved back") || !strings.Contains(logs.String(), future[0]) {
+		t.Fatalf("future-dated backups were not reported: %s", logs.String())
+	}
+
+	// The next run removes the remaining future-dated backup before older ones.
+	clock = clock.Add(time.Hour)
+	if err := runScheduledBackup(t.Context(), backupScheduleDeps{config: cfg, database: live, status: status, now: func() time.Time { return clock }}); err != nil {
+		t.Fatal(err)
+	}
+	kept, _ = listLocalBackups(dir)
+	if strings.Join(kept, ",") != strings.Join([]string{created, backupObjectName(clock, false)}, ",") {
+		t.Fatalf("second run kept %v", kept)
+	}
+}

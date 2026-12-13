@@ -449,8 +449,9 @@ func (c *s3Client) delete(ctx context.Context, key string) error {
 	return nil
 }
 
-// pruneRemote deletes the oldest objects named by this feature beyond keep.
-func (c *s3Client) pruneRemote(ctx context.Context, keep int) error {
+// pruneRemote deletes the objects named by this feature beyond keep, in
+// pruneOrder at now.
+func (c *s3Client) pruneRemote(ctx context.Context, keep int, now time.Time) error {
 	if keep == 0 {
 		return nil
 	}
@@ -466,6 +467,10 @@ func (c *s3Client) pruneRemote(ctx context.Context, keep int) error {
 		}
 	}
 	sortBackupNames(names)
+	names, future := pruneOrder(names, now)
+	if len(future) > 0 && len(names) > keep {
+		slog.Warn("backup objects are dated after the current time, so the clock may have moved back; retention removes them first", "names", future)
+	}
 	for len(names) > keep {
 		if err := c.delete(ctx, c.key(names[0])); err != nil {
 			return err
@@ -551,9 +556,10 @@ type remoteSyncResult struct {
 }
 
 // syncRemote uploads kept local backups not yet confirmed in the bucket,
-// oldest first, then applies remote retention. A failure leaves the rest for
+// oldest first, then applies remote retention. now is the schedule's clock,
+// which tells backups dated in the future apart. A failure leaves the rest for
 // the next tick.
-func (c *s3Client) syncRemote(ctx context.Context, dir string, local []string) (remoteSyncResult, error) {
+func (c *s3Client) syncRemote(ctx context.Context, dir string, local []string, now time.Time) (remoteSyncResult, error) {
 	var result remoteSyncResult
 	state := loadBackupRemoteState(dir)
 	for name := range state.Uploaded {
@@ -561,7 +567,7 @@ func (c *s3Client) syncRemote(ctx context.Context, dir string, local []string) (
 			delete(state.Uploaded, name)
 		}
 	}
-	candidates := local
+	candidates, _ := pruneOrder(local, now)
 	if c.cfg.keep > 0 && len(candidates) > c.cfg.keep {
 		// Older files would be pruned from the bucket right after upload.
 		candidates = candidates[len(candidates)-c.cfg.keep:]
@@ -604,7 +610,7 @@ func (c *s3Client) syncRemote(ctx context.Context, dir string, local []string) (
 	if failure != nil {
 		return result, failure
 	}
-	if err := c.pruneRemote(ctx, c.cfg.keep); err != nil {
+	if err := c.pruneRemote(ctx, c.cfg.keep, now); err != nil {
 		return result, fmt.Errorf("prune remote backups: %w", err)
 	}
 	return result, nil
@@ -680,7 +686,7 @@ func uploadStagingDir(database string) (string, error) {
 
 // restoreFromS3Command downloads a backup by key, or by name under the
 // configured prefix, then restores it like a local file.
-func restoreFromS3Command(ctx context.Context, out io.Writer, key, destination, passphraseFile string, allowPlaintext bool) error {
+func restoreFromS3Command(ctx context.Context, out io.Writer, key, destination, passphraseFile string, allowPlaintext, dropWorkers bool) error {
 	cfg, err := loadS3Config(os.Getenv)
 	if err != nil {
 		return err
@@ -718,5 +724,5 @@ func restoreFromS3Command(ctx context.Context, out io.Writer, key, destination, 
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return restoreQueueFrom(ctx, out, file, destination, passphraseFile, allowPlaintext)
+	return restoreQueueFrom(ctx, out, file, destination, passphraseFile, allowPlaintext, dropWorkers)
 }

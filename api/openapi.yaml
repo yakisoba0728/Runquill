@@ -141,7 +141,9 @@ components:
           enum: [viewer, operator, admin]
     TeamMemberUpdate:
       type: object
+      required: [role, disabled]
       additionalProperties: false
+      description: Send both fields. The server refuses a missing role, and a missing disabled is read as false, which enables a disabled member.
       properties:
         role:
           type: string
@@ -243,7 +245,7 @@ components:
           description: How Runquill handled the job. GitHub's own result is github_conclusion.
         failure:
           type: string
-          description: 'Why Runquill failed the job. For an API token, the last error that an expired job quotes after "; last error: " is one of host_unreachable, auth_failed, timeout, github_api or unknown (runner_image_pending, runner_image_rejected or waiting_for_github_queue for Runquill's own waits); signed-in panel sessions get the text.'
+          description: 'Why Runquill failed the job. For an API token, the last error that an expired job quotes after "; last error: " is one of host_unreachable, auth_failed, timeout, github_api or unknown (runner_image_pending, runner_image_rejected or waiting_for_github_queue for Runquill''s own waits); signed-in panel sessions get the text.'
         github_conclusion:
           type: string
           description: GitHub's conclusion for the completed job, as GitHub reports it (for example success, failure, cancelled, skipped or timed_out). Absent until GitHub reports one, and for jobs finished before Runquill recorded it.
@@ -255,7 +257,7 @@ components:
           description: Branch the workflow run is for, as GitHub reports it.
         retry_reason:
           type: string
-          description: 'For an API token, one of host_unreachable, auth_failed, timeout, github_api or unknown (runner_image_pending, runner_image_rejected or waiting_for_github_queue for Runquill's own waits) instead of the raw error text; signed-in panel sessions get the text.'
+          description: 'For an API token, one of host_unreachable, auth_failed, timeout, github_api or unknown (runner_image_pending, runner_image_rejected or waiting_for_github_queue for Runquill''s own waits) instead of the raw error text; signed-in panel sessions get the text.'
         retry_at:
           type: string
           format: date-time
@@ -451,7 +453,7 @@ components:
             $ref: '#/components/schemas/StatusJob'
         docker_error:
           type: string
-          description: 'For an API token, one of host_unreachable, auth_failed, timeout, github_api or unknown (runner_image_pending, runner_image_rejected or waiting_for_github_queue for Runquill's own waits) instead of the raw error text; signed-in panel sessions get the text.'
+          description: 'For an API token, one of host_unreachable, auth_failed, timeout, github_api or unknown (runner_image_pending, runner_image_rejected or waiting_for_github_queue for Runquill''s own waits) instead of the raw error text; signed-in panel sessions get the text.'
     StatusRunners:
       type: object
       required: [known_running, occupied_slots, reserved_slots, unassigned_reserved_slots, offline_hosts]
@@ -487,7 +489,7 @@ components:
           type: integer
         error:
           type: string
-          description: 'For an API token, one of host_unreachable, auth_failed, timeout, github_api or unknown (runner_image_pending, runner_image_rejected or waiting_for_github_queue for Runquill's own waits) instead of the raw error text; signed-in panel sessions get the text.'
+          description: 'For an API token, one of host_unreachable, auth_failed, timeout, github_api or unknown (runner_image_pending, runner_image_rejected or waiting_for_github_queue for Runquill''s own waits) instead of the raw error text; signed-in panel sessions get the text.'
         image_status:
           type: string
           enum: [ready, pulling, missing, failed]
@@ -528,7 +530,7 @@ components:
           format: date-time
         retry_reason:
           type: string
-          description: 'For an API token, one of host_unreachable, auth_failed, timeout, github_api or unknown (runner_image_pending, runner_image_rejected or waiting_for_github_queue for Runquill's own waits) instead of the raw error text; signed-in panel sessions get the text.'
+          description: 'For an API token, one of host_unreachable, auth_failed, timeout, github_api or unknown (runner_image_pending, runner_image_rejected or waiting_for_github_queue for Runquill''s own waits) instead of the raw error text; signed-in panel sessions get the text.'
         runner:
           type: string
         runner_label:
@@ -541,7 +543,7 @@ components:
           type: string
         pool_error:
           type: string
-          description: 'For an API token, one of host_unreachable, auth_failed, timeout, github_api or unknown (runner_image_pending, runner_image_rejected or waiting_for_github_queue for Runquill's own waits) instead of the raw error text; signed-in panel sessions get the text.'
+          description: 'For an API token, one of host_unreachable, auth_failed, timeout, github_api or unknown (runner_image_pending, runner_image_rejected or waiting_for_github_queue for Runquill''s own waits) instead of the raw error text; signed-in panel sessions get the text.'
         runner_os:
           type: string
           description: OS NAME the runner label selects with os__NAME__ (for example ubuntu2204), when it selects one.
@@ -616,7 +618,7 @@ components:
           type: string
         message:
           type: string
-          description: 'For an API token, a message that quotes a retry or validation error (codes retry_scheduled, runner_image_pending, runner_image_rejected, waiting_for_github_queue and pool_rejected) is one of host_unreachable, auth_failed, timeout, github_api or unknown (runner_image_pending, runner_image_rejected or waiting_for_github_queue for Runquill's own waits); signed-in panel sessions get the text.'
+          description: 'For an API token, a message that quotes a retry or validation error (codes retry_scheduled, runner_image_pending, runner_image_rejected, waiting_for_github_queue and pool_rejected) is one of host_unreachable, auth_failed, timeout, github_api or unknown (runner_image_pending, runner_image_rejected or waiting_for_github_queue for Runquill''s own waits); signed-in panel sessions get the text.'
     Runner:
       type: object
       required: [name]
@@ -762,6 +764,7 @@ components:
         pids_limit:
           type: integer
           format: int64
+          minimum: -1
           maximum: 4194304
           description: Processes and threads each runner may hold, 1 to 4194304; absent or 0 uses 16384 and -1 leaves the engine's default.
         image:
@@ -2289,7 +2292,7 @@ paths:
                 properties:
                   command:
                     type: string
-                    description: One-line shell command containing a single-use code.
+                    description: One-line shell command that pipes a single-use code to runquill worker enroll --code-file -, so the code is not a process argument. The worker's use of the code is audited as worker.enrollment.use.
                   start_command:
                     type: string
                     description: Command to start the worker again using its saved token file.
@@ -2337,7 +2340,7 @@ paths:
                 properties:
                   command:
                     type: string
-                    description: One-line shell command containing a single-use code.
+                    description: One-line shell command that pipes a single-use code to runquill worker enroll --code-file -, so the code is not a process argument. The worker's use of the code is audited as worker.enrollment.use.
                   start_command:
                     type: string
                     description: Command to restart the worker with its new token file.

@@ -51,7 +51,7 @@ systemctl is-active cloudflared.service
 
 ## Configure Runquill and its GitHub App
 
-For a new install, run the [browser wizard](install.md#install-a-public-release) with `--no-tailscale`. Under **Advanced**, set **Panel URL** to `https://runner-ci.example.com` and **Public webhook URL** to `https://runner-ci.example.com/webhook`. Complete the GitHub App creation and installation through the wizard.
+For a new install, run the [browser wizard](install.md#install-a-public-release) with `--no-tailscale`. Under **Advanced**, set **Panel origin (optional)** to `https://runner-ci.example.com` and **Public webhook URL (optional)** to `https://runner-ci.example.com/webhook`. Complete the GitHub App creation and installation through the wizard.
 
 For an existing installation, keep the same App and queue. Add `https://runner-ci.example.com/auth/github/callback` as a callback on the App used for panel sign-in. On the runner App, enable the webhook, set its URL with `/webhook`, and subscribe to **Workflow job**. Use the same webhook secret in GitHub and the manager. If you already configured one, reuse it.
 

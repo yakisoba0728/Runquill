@@ -15,9 +15,11 @@ RUNQUILL_SSH_DIR=/path/to/runquill-ssh
 
 Put the dedicated SSH key, `known_hosts`, and an SSH `config` in that directory. Configure the worker with `IdentityFile /root/.ssh/id_ed25519` (or its actual key path), `BatchMode yes` and `StrictHostKeyChecking yes`.
 
+Append the SSH overlay to the `COMPOSE_FILE` line in `.env`, after the files already listed, so every plain `docker compose` command, including [upgrades](operations.md#upgrade), keeps it. An install without that line adds it as described in [Operate Runquill](operations.md), for example `COMPOSE_FILE=compose.yaml:compose.panel.yaml:compose.ssh.yaml` with the panel. Leave out `--no-build` if you build the manager from source.
+
 ```sh
-docker compose -f compose.yaml -f compose.ssh.yaml up -d
-docker compose -f compose.yaml -f compose.ssh.yaml exec manager runquill doctor
+docker compose up -d --no-build
+docker compose exec manager runquill doctor
 ```
 
 The manager picks the eligible engine with the fewest occupied slots. `RUNQUILL_MAX_RUNNERS` caps the group and `RUNQUILL_DOCKER_HOST_LIMITS` optionally caps individual engines. Each entry uses the exact host name from `RUNQUILL_DOCKER_HOSTS`.
@@ -27,9 +29,9 @@ If a worker disconnects, its runner leases and last observed untracked runner sl
 Use `cordon` before maintenance to stop new assignments to a worker while existing jobs finish. `status` shows the worker's connectivity, mode, and slot usage. Wait for its slots to clear before removing it from the fleet. Run `uncordon` to resume assignments. The queue volume preserves this setting across manager restarts.
 
 ```sh
-docker compose -f compose.yaml -f compose.ssh.yaml exec manager runquill host cordon ssh://builder@worker.example.com
-docker compose -f compose.yaml -f compose.ssh.yaml exec manager runquill status
-docker compose -f compose.yaml -f compose.ssh.yaml exec manager runquill host uncordon ssh://builder@worker.example.com
+docker compose exec manager runquill host cordon ssh://builder@worker.example.com
+docker compose exec manager runquill status
+docker compose exec manager runquill host uncordon ssh://builder@worker.example.com
 ```
 
 For workers behind NAT, add [outbound Docker workers](outbound-workers.md) that connect over HTTPS.

@@ -18,11 +18,13 @@ For Compose, apply `compose.yaml` and `compose.panel.yaml`, plus any overlays us
 
 As a panel administrator, open **Hosts**, choose **Enroll worker** on the slot, and run the displayed command on the worker. The command registers its Docker engine, creates a private token file in the current directory, and starts the worker using the image configured for that host. Preload that image before starting. The code expires after ten minutes, works once, and is replaced if you issue a new one. Share it only with the operator of the selected machine.
 
-The displayed command passes the code with `--code`, which older worker binaries also accept, so the code briefly appears in `ps` and stays in shell history. With a current worker binary, prefer `--code-file`: replace `--code 'CODE'` with `--code-file -` and paste the code when the command waits for input, or save it to a private file and pass that path.
+The displayed command pipes the code from the shell's built-in `printf` to `--code-file -`, so other users of the worker cannot read it from the process list and enroll first. The code still stays in your shell history. To keep it out, run the enroll part alone and paste the code when the command waits for input, or save it to a private file and pass that path.
 
 ```sh
 runquill worker enroll --name worker-a --manager https://workers.example.com --token-file runquill-worker-a.token --code-file -
 ```
+
+`--code-file` needs a v0.7.0 or later worker binary. Only for an older binary, pass the code as `--code 'CODE'` instead, which exposes it in `ps` while the command runs. When the worker uses the code, the manager audits it as `worker.enrollment.use` with the worker, its Docker engine ID and whether it was a first enrollment or a rotation.
 
 Keep the token file and use the displayed restart command from the same directory in your service manager. If the enrollment request loses its reply, the restart command can still connect with the saved token if the manager accepted the code. A configured slot awaiting its first credentials stays unavailable without reserving unused capacity.
 
@@ -57,10 +59,10 @@ RUNQUILL_DOCKER_HOST_LIMITS=agent://worker-a=1
 RUNQUILL_WORKER_AUTH_FILE=./workers.json
 ```
 
-For Compose, enable the outbound-worker overlay.
+For Compose, append the outbound-worker overlay to the `COMPOSE_FILE` line in `.env`, after the files already listed, for example `COMPOSE_FILE=compose.yaml:compose.panel.yaml:compose.worker.yaml`, so later plain `docker compose` commands and [upgrades](operations.md#upgrade) keep it. Then apply it. Leave out `--no-build` if you build the manager from source.
 
 ```sh
-docker compose -f compose.yaml -f compose.worker.yaml up -d
+docker compose up -d --no-build
 ```
 
 ## Connect

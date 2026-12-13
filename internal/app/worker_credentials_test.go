@@ -24,8 +24,7 @@ func issueTestWorkerCode(t *testing.T, fixture *panelFixture, path string) (work
 	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
-	_, arguments, _ := strings.Cut(result.Command, " --code '")
-	code, _, _ := strings.Cut(arguments, "'")
+	code, _ := enrollmentCommandCode(result.Command)
 	if !validHex32(code) || strings.Contains(result.StartCommand, code) || rec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("administrator did not receive a private, single enrollment code")
 	}
@@ -180,9 +179,16 @@ func TestWorkerCredentialRotationKeepsTheOldTokenUntilTheWorkerEnrolls(t *testin
 	if err := fixture.q.QueryRow("SELECT token_digest FROM worker_authorities WHERE host = 'builder'").Scan(&saved); err != nil || saved != workerDigest(newToken) {
 		t.Fatal("the rotated token was not saved", err)
 	}
-	want := []string{"worker.enrollment.create agent://builder", "worker.enrollment.create agent://other", "worker.enrollment.rotate agent://builder"}
+	// Each used code is audited with its engine and kind; refused attempts are not.
+	want := []string{"worker.enrollment.create agent://builder", "worker.enrollment.use agent://builder engine engine (first enrollment)",
+		"worker.enrollment.create agent://other", "worker.enrollment.use agent://other engine other-engine (first enrollment)",
+		"worker.enrollment.rotate agent://builder", "worker.enrollment.use agent://builder engine engine (rotation)"}
 	if got := auditedWorkerActions(t, fixture); !slices.Equal(got, want) {
 		t.Fatalf("audit = %q, want %q", got, want)
+	}
+	var workerActors int
+	if err := fixture.q.QueryRow("SELECT count(*) FROM panel_audit WHERE action = 'worker.enrollment.use' AND actor = 0").Scan(&workerActors); err != nil || workerActors != 3 {
+		t.Fatalf("enrollment uses with no panel actor: %d, %v", workerActors, err)
 	}
 }
 
@@ -257,8 +263,9 @@ func TestWorkerCredentialRevocationWaitsForRunnersAndStopsTheToken(t *testing.T)
 	if status := worker.enroll(testWorkerName, code, "new-engine", workerDigest(workerSecret())); status != http.StatusNoContent {
 		t.Fatalf("enrollment after revocation: HTTP %d", status)
 	}
-	want := []string{"worker.enrollment.create " + testWorkerHost, "worker.enrollment.rotate " + testWorkerHost,
-		"worker.credentials.revoke " + testWorkerHost, "worker.enrollment.create " + testWorkerHost}
+	want := []string{"worker.enrollment.create " + testWorkerHost, "worker.enrollment.use " + testWorkerHost + " engine engine (first enrollment)",
+		"worker.enrollment.rotate " + testWorkerHost, "worker.credentials.revoke " + testWorkerHost, "worker.enrollment.create " + testWorkerHost,
+		"worker.enrollment.use " + testWorkerHost + " engine new-engine (first enrollment)"}
 	if got := auditedWorkerActions(t, fixture); !slices.Equal(got, want) {
 		t.Fatalf("audit = %q, want %q", got, want)
 	}

@@ -282,14 +282,14 @@ func TestS3CatchUpAndRemoteRetention(t *testing.T) {
 	fake.objects["fleet/b/runquill-queue-20200101T000000Z.sqlite3.sealed"] = []byte("other prefix")
 	fake.failPuts = 1
 
-	result, err := client.syncRemote(t.Context(), dir, names)
+	result, err := client.syncRemote(t.Context(), dir, names, time.Now())
 	if err == nil || result.pending != 2 || len(result.uploaded) != 0 {
 		t.Fatalf("failed upload: %+v, %v", result, err)
 	}
 	if !strings.Contains(err.Error(), "HTTP 503 SlowDown") {
 		t.Fatalf("error lacks the S3 code: %v", err)
 	}
-	result, err = client.syncRemote(t.Context(), dir, names)
+	result, err = client.syncRemote(t.Context(), dir, names, time.Now())
 	if err != nil || len(result.uploaded) != 2 || result.pending != 0 {
 		t.Fatalf("catch-up: %+v, %v", result, err)
 	}
@@ -299,7 +299,7 @@ func TestS3CatchUpAndRemoteRetention(t *testing.T) {
 		t.Fatalf("remote keys after retention:\n%v\nwant\n%v", got, want)
 	}
 	puts := 0
-	result, err = client.syncRemote(t.Context(), dir, names)
+	result, err = client.syncRemote(t.Context(), dir, names, time.Now())
 	for _, method := range fake.methods {
 		if method == http.MethodPut {
 			puts++
@@ -309,7 +309,7 @@ func TestS3CatchUpAndRemoteRetention(t *testing.T) {
 		t.Fatalf("re-uploaded confirmed backups: %+v, %d puts, %v", result, puts, err)
 	}
 	os.WriteFile(filepath.Join(dir, backupStateName), []byte("{corrupt"), 0600)
-	if result, err := client.syncRemote(t.Context(), dir, names); err != nil || len(result.uploaded) != 2 {
+	if result, err := client.syncRemote(t.Context(), dir, names, time.Now()); err != nil || len(result.uploaded) != 2 {
 		t.Fatalf("corrupt state was not tolerated: %+v, %v", result, err)
 	}
 }
@@ -432,7 +432,7 @@ func TestS3ErrorsAndLogsNeverContainSecrets(t *testing.T) {
 	if snapshot.Remote != "failed" || snapshot.RemoteError == "" || snapshot.Error != "" || !snapshot.Sealed {
 		t.Fatalf("status %+v", snapshot)
 	}
-	_, putErr := client.syncRemote(t.Context(), backups, []string{snapshot.Name})
+	_, putErr := client.syncRemote(t.Context(), backups, []string{snapshot.Name}, time.Now())
 	everything := logs.String() + snapshot.RemoteError + fmt.Sprint(putErr)
 	for _, secret := range []string{testAccessKey, testSecretKey, testPassphrase} {
 		if strings.Contains(everything, secret) {
@@ -640,7 +640,7 @@ func TestLiveS3BackupRestore(t *testing.T) {
 		t.Fatalf("sealed S3 backup did not complete: %+v", snapshot)
 	}
 	recovered := filepath.Join(dir, "recovered.sqlite3")
-	if err := restoreFromS3Command(ctx, io.Discard, name, recovered, "", false); err != nil {
+	if err := restoreFromS3Command(ctx, io.Discard, name, recovered, "", false, false); err != nil {
 		t.Fatalf("restore from S3: %s", redactSecrets(err.Error(), cfg.secrets()...))
 	}
 	if err := checkQueueReady(recovered); err == nil || !strings.Contains(err.Error(), "fenced") {
@@ -684,4 +684,27 @@ func captureLogs(t *testing.T) *lockedBuffer {
 	slog.SetDefault(slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	return logs
+}
+
+func TestS3RetentionKeepsNewBackupAfterClockMovedBack(t *testing.T) {
+	fake, client, _ := newTestS3(t, false)
+	now := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	future := []string{backupObjectName(now.Add(24*time.Hour), true), backupObjectName(now.Add(48*time.Hour), true)}
+	for _, name := range future {
+		fake.objects["fleet/a/"+name] = []byte("future")
+	}
+	dir := t.TempDir()
+	created := backupObjectName(now, true)
+	writeSealedStub(t, dir, created, "new")
+	logs := captureLogs(t)
+	if result, err := client.syncRemote(t.Context(), dir, []string{created}, now); err != nil || len(result.uploaded) != 1 {
+		t.Fatalf("sync: %+v, %v", result, err)
+	}
+	want := []string{"fleet/a/" + created, "fleet/a/" + future[1]}
+	if got := fake.keys(); strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("remote keys %v, want %v", got, want)
+	}
+	if !strings.Contains(logs.String(), "clock may have moved back") {
+		t.Fatalf("future-dated objects were not reported: %s", logs.String())
+	}
 }

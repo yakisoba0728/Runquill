@@ -197,7 +197,10 @@ func notifyConfigFromEnv(getenv func(string) string) (notifyConfig, bool, error)
 	return cfg, true, nil
 }
 
-var errNotifyRedirect = errors.New("webhook redirect to a different host refused")
+var (
+	errNotifyRedirect       = errors.New("webhook redirect to a different host refused")
+	errNotifyMethodRedirect = errors.New("webhook redirect refused because it would resend the POST as a GET without its body; only 307 and 308 redirects are followed")
+)
 
 type notifyItem struct {
 	ev    notifyEvent
@@ -298,6 +301,12 @@ func notifyIsLoopback(host string) bool {
 func notifyCheckRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= 3 {
 		return errNotifyRedirect
+	}
+	// For 301, 302 and 303, the client would turn the POST into a GET without
+	// the event, and a 2xx reply would then count as delivered.
+	if req.Response != nil && req.Response.StatusCode != http.StatusTemporaryRedirect && req.Response.StatusCode != http.StatusPermanentRedirect ||
+		req.Method != via[0].Method {
+		return errNotifyMethodRedirect
 	}
 	first := via[0].URL
 	if !strings.EqualFold(req.URL.Host, first.Host) || (first.Scheme == "https" && req.URL.Scheme != "https") {
@@ -488,8 +497,10 @@ func (n *notifier) post(body []byte) (retry bool, err error) {
 	req.Header.Set("User-Agent", notifyUserAgent)
 	res, err := n.client.Do(req)
 	if err != nil {
-		if errors.Is(err, errNotifyRedirect) {
-			return false, errors.New("notify webhook: " + errNotifyRedirect.Error())
+		for _, refused := range []error{errNotifyRedirect, errNotifyMethodRedirect} {
+			if errors.Is(err, refused) {
+				return false, errors.New("notify webhook: " + refused.Error())
+			}
 		}
 		return n.ctx.Err() == nil, n.redact(err)
 	}

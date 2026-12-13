@@ -18,11 +18,13 @@ Compose에서는 `compose.yaml`과 `compose.panel.yaml`, 그리고 현재 설치
 
 패널 관리자로 **호스트**을 열고 해당 슬롯에서 **워커 등록**을 누른 뒤, 표시된 명령을 워커에서 실행합니다. 이 명령은 워커의 Docker 엔진을 등록하고, 현재 디렉터리에 비공개 토큰 파일을 만들고, 그 호스트에 설정된 이미지로 워커를 시작합니다. 시작하기 전에 그 이미지를 미리 받아 둡니다. 코드는 10분 뒤 만료되고 한 번만 쓸 수 있으며, 새 코드를 발급하면 대체됩니다. 선택한 머신의 운영자에게만 공유하세요.
 
-표시된 명령은 이전 워커 실행 파일도 받아들이는 `--code`로 코드를 넘기므로, 코드가 잠시 `ps`에 보이고 셸 기록에 남습니다. 최신 워커 실행 파일에서는 `--code-file`을 권장합니다. `--code 'CODE'`를 `--code-file -`로 바꾸고 명령이 입력을 기다릴 때 코드를 붙여 넣거나, 코드를 비공개 파일에 저장하고 그 경로를 넘깁니다.
+표시된 명령은 셸 내장 `printf`로 코드를 `--code-file -`에 파이프로 넘기므로, 워커의 다른 사용자가 프로세스 목록에서 코드를 읽어 먼저 등록할 수 없습니다. 다만 코드는 셸 기록에 남습니다. 기록에도 남기지 않으려면 등록 부분만 실행하고 명령이 입력을 기다릴 때 코드를 붙여 넣거나, 코드를 비공개 파일에 저장하고 그 경로를 넘깁니다.
 
 ```sh
 runquill worker enroll --name worker-a --manager https://workers.example.com --token-file runquill-worker-a.token --code-file -
 ```
+
+`--code-file`은 v0.7.0 이상의 워커 실행 파일이 필요합니다. 그보다 오래된 실행 파일에서만 코드를 `--code 'CODE'`로 넘기세요. 이 방식은 명령이 실행되는 동안 코드가 `ps`에 보입니다. 워커가 코드를 쓰면 매니저는 워커, Docker 엔진 ID, 첫 등록인지 토큰 교체인지를 `worker.enrollment.use`로 감사 기록에 남깁니다.
 
 토큰 파일을 보관하고, 서비스 관리자에서는 같은 디렉터리에서 표시된 재시작 명령을 사용합니다. 등록 요청의 응답을 받지 못했더라도 매니저가 코드를 받아들였다면 재시작 명령이 저장된 토큰으로 연결할 수 있습니다. 첫 인증 정보를 기다리는 설정된 슬롯은 사용할 수 없는 상태로 남지만, 쓰지 않는 용량을 예약하지는 않습니다.
 
@@ -57,10 +59,10 @@ RUNQUILL_DOCKER_HOST_LIMITS=agent://worker-a=1
 RUNQUILL_WORKER_AUTH_FILE=./workers.json
 ```
 
-Compose에서는 아웃바운드 워커 오버레이를 켭니다.
+Compose에서는 `.env`의 `COMPOSE_FILE` 줄에서 이미 나열된 파일 뒤에 아웃바운드 워커 오버레이를 추가합니다. 예를 들어 `COMPOSE_FILE=compose.yaml:compose.panel.yaml:compose.worker.yaml`처럼 두면 이후의 일반 `docker compose` 명령과 [업그레이드](operations.ko.md#업그레이드)도 이 오버레이를 씁니다. 그다음 적용합니다. 매니저를 소스에서 빌드한다면 `--no-build`를 뺍니다.
 
 ```sh
-docker compose -f compose.yaml -f compose.worker.yaml up -d
+docker compose up -d --no-build
 ```
 
 ## 연결

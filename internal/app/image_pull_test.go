@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -519,16 +520,34 @@ func TestImageMessagesHaveTranslations(t *testing.T) {
 }
 
 // TestImagePullOnRealDocker removes busybox:1.36, lets the puller fetch it, and records a failure for a tag
-// that does not exist, while a present local-only tag keeps working. It runs only with RUNQUILL_TEST_DOCKER_PULL=1.
+// that does not exist, while a present local-only tag keeps working. It runs only with RUNQUILL_TEST_DOCKER_PULL=1
+// and leaves busybox:1.36 as the machine had it.
 func TestImagePullOnRealDocker(t *testing.T) {
 	if os.Getenv("RUNQUILL_TEST_DOCKER_PULL") != "1" {
 		t.Skip("set RUNQUILL_TEST_DOCKER_PULL=1 to pull from Docker Hub")
 	}
 	t.Setenv("RUNQUILL_CONTAINER_ENGINE", "docker")
 	const image, absent, local = "busybox:1.36", "busybox:runquill-no-such-tag", "runquill-pull-test:local"
+	keep := "runquill-pull-test-keep:" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	// Keep a busybox:1.36 the machine already had: a second tag holds its image while the test removes the
+	// tag, and restores it afterwards. Otherwise the pulled copy goes again.
+	hadImage := exec.Command("docker", "image", "inspect", image).Run() == nil
+	if hadImage {
+		if out, err := exec.Command("docker", "tag", image, keep).CombinedOutput(); err != nil {
+			t.Fatalf("keep %s: %v %s", image, err, out)
+		}
+	}
+	t.Cleanup(func() {
+		exec.Command("docker", "image", "rm", local).Run()
+		if hadImage {
+			exec.Command("docker", "tag", keep, image).Run()
+			exec.Command("docker", "image", "rm", keep).Run()
+		} else {
+			exec.Command("docker", "image", "rm", image).Run()
+		}
+	})
 	exec.Command("docker", "image", "rm", image).Run()
 	exec.Command("docker", "image", "rm", local).Run()
-	t.Cleanup(func() { exec.Command("docker", "image", "rm", local).Run() })
 	target := docker{image: image}
 	if _, err := target.command(t.Context(), nil, "image", "inspect", image); err == nil || !imageMissing(err) {
 		t.Fatalf("%s is still present: %v", image, err)
