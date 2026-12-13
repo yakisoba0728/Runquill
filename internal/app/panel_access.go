@@ -63,6 +63,9 @@ type panelAccess struct {
 	used  map[[32]byte]time.Time
 	// streams ends long-lived responses when their access is revoked.
 	streams panelStreams
+	// failures refuses addresses that keep presenting sessions, tokens or
+	// sign-in callbacks that fail.
+	failures *authFailures
 }
 
 const panelAccessSchema = `
@@ -258,7 +261,7 @@ func newPanelAccess(ctx context.Context, db *sql.DB, cfg panelOAuthConfig) (*pan
 	if err != nil {
 		return nil, err
 	}
-	return &panelAccess{db: db, cfg: cfg, login: login, used: make(map[[32]byte]time.Time), oauth: &http.Client{
+	return &panelAccess{db: db, cfg: cfg, login: login, used: make(map[[32]byte]time.Time), failures: newAuthFailures("panel"), oauth: &http.Client{
 		Timeout: 8 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			return http.ErrUseLastResponse
@@ -351,12 +354,17 @@ func (a *panelAccess) githubCallback(w http.ResponseWriter, r *http.Request) {
 	state, code := r.URL.Query().Get("state"), r.URL.Query().Get("code")
 	cookie, err := r.Cookie(a.cookieName("oauth"))
 	a.setCookie(w, "oauth", "", -1)
+	// A failed state check counts toward the address's limit on the panel API.
+	// The check is cheap and the answer is the same redirect, so a callback
+	// is never refused: a sign-in in progress always finishes.
 	if err != nil || len(state) != panelSecretLength {
+		a.failures.fail(r, [32]byte{})
 		signInFailed(w, r, "expired")
 		return
 	}
 	sealed, verifier, ok := a.openLogin(cookie.Value, now)
 	if !ok || subtle.ConstantTimeCompare([]byte(sealed), []byte(state)) != 1 {
+		a.failures.fail(r, [32]byte{})
 		signInFailed(w, r, "expired")
 		return
 	}
@@ -379,6 +387,7 @@ func (a *panelAccess) githubCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.spend(state, now)
+	a.failures.trust(panelDigest(key))
 	a.setCookie(w, "session", key, int(panelSessionLifetime.Seconds()))
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
@@ -469,38 +478,49 @@ func (a *panelAccess) startSession(ctx context.Context, user panelIdentity) (str
 	return key, tx.Commit()
 }
 
+// panelCredential reads the credential a request presents. Only a Bearer
+// header is a token. Another scheme, such as Basic auth added by a proxy in
+// front of the panel, leaves the session cookie in charge. presented is false
+// when the request carries neither; digest is zero when the credential is
+// malformed.
+func (a *panelAccess) panelCredential(r *http.Request) (digest [32]byte, token, presented bool) {
+	scheme, credentials, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+	if strings.EqualFold(scheme, "Bearer") {
+		if key, ok := strings.CutPrefix(credentials, "rqk_"); ok && len(key) == 43 {
+			digest = panelDigest(key)
+		}
+		return digest, true, true
+	}
+	cookie, err := r.Cookie(a.cookieName("session"))
+	if err != nil {
+		return digest, false, false
+	}
+	if len(cookie.Value) == 43 {
+		digest = panelDigest(cookie.Value)
+	}
+	return digest, false, true
+}
+
 func (a *panelAccess) identify(r *http.Request) (panelIdentity, error) {
 	var identity panelIdentity
 	now := time.Now().Unix()
-	// Only a Bearer header is a token. Another scheme, such as Basic auth
-	// added by a proxy in front of the panel, leaves the session cookie in charge.
-	scheme, credentials, _ := strings.Cut(r.Header.Get("Authorization"), " ")
-	if strings.EqualFold(scheme, "Bearer") {
-		key, ok := strings.CutPrefix(credentials, "rqk_")
-		if !ok || len(key) != 43 {
-			return identity, errPanelUnauthorized
-		}
-		digest := panelDigest(key)
-		identity.credential = digest
-		err := a.db.QueryRowContext(r.Context(), `SELECT github_id, login, role, scope, expires_at
+	digest, token, _ := a.panelCredential(r)
+	if digest == ([32]byte{}) {
+		return identity, errPanelUnauthorized
+	}
+	identity.credential = digest
+	var err error
+	if token {
+		err = a.db.QueryRowContext(r.Context(), `SELECT github_id, login, role, scope, expires_at
             FROM panel_tokens JOIN panel_users ON user_id = github_id
             WHERE digest = ? AND expires_at > ? AND disabled = 0`, digest[:], now).
 			Scan(&identity.GitHubID, &identity.Login, &identity.Role, &identity.Scope, &identity.expires)
-		if errors.Is(err, sql.ErrNoRows) {
-			return identity, errPanelUnauthorized
-		}
-		return identity, err
+	} else {
+		err = a.db.QueryRowContext(r.Context(), `SELECT github_id,login,role,expires_at
+            FROM panel_sessions JOIN panel_users ON user_id = github_id
+            WHERE digest = ? AND expires_at > ? AND disabled = 0`, digest[:], now).
+			Scan(&identity.GitHubID, &identity.Login, &identity.Role, &identity.expires)
 	}
-	cookie, err := r.Cookie(a.cookieName("session"))
-	if err != nil || len(cookie.Value) != 43 {
-		return identity, errPanelUnauthorized
-	}
-	digest := panelDigest(cookie.Value)
-	identity.credential = digest
-	err = a.db.QueryRowContext(r.Context(), `SELECT github_id,login,role,expires_at
-        FROM panel_sessions JOIN panel_users ON user_id = github_id
-        WHERE digest = ? AND expires_at > ? AND disabled = 0`, digest[:], now).
-		Scan(&identity.GitHubID, &identity.Login, &identity.Role, &identity.expires)
 	if errors.Is(err, sql.ErrNoRows) {
 		return identity, errPanelUnauthorized
 	}

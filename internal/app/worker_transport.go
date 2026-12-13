@@ -115,6 +115,10 @@ type workerFleet struct {
 	enrollmentMu  sync.Mutex
 	operations    *operations
 	configured    []docker
+
+	// failures refuses addresses that keep presenting worker tokens or
+	// enrollment codes that fail.
+	failures *authFailures
 }
 
 func loadWorkerFleet(hosts []docker, authFile string) (*workerFleet, error) {
@@ -145,7 +149,7 @@ func loadWorkerFleet(hosts []docker, authFile string) (*workerFleet, error) {
 			return nil, errors.New("worker auth file must be a JSON object mapping names to engine_id and token_sha256")
 		}
 	}
-	fleet := &workerFleet{hosts: make(map[string]*remoteWorker, len(want)), configured: hosts}
+	fleet := &workerFleet{hosts: make(map[string]*remoteWorker, len(want)), configured: hosts, failures: newAuthFailures("worker")}
 	if raw := os.Getenv("RUNQUILL_WORKER_ENROLLMENT_URL"); raw != "" {
 		if _, err := workerEndpoint(raw, "validate"); err != nil {
 			return nil, fmt.Errorf("RUNQUILL_WORKER_ENROLLMENT_URL: %w", err)
@@ -253,14 +257,16 @@ func (f *workerFleet) poll(w http.ResponseWriter, r *http.Request) {
 	}
 	name := r.PathValue("name")
 	host := f.hosts[name]
+	// Checking a token costs one hash and no lookup, so the check comes first
+	// and a valid worker is never refused for other clients' failures.
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if host == nil || !ok || !validHex32(token) {
-		w.WriteHeader(http.StatusUnauthorized)
+		f.refuseCredentials(w, r, [32]byte{})
 		return
 	}
 	authority := host.authority.Load()
 	if authority == nil || subtle.ConstantTimeCompare([]byte(workerDigest(token)), []byte(authority.Digest)) != 1 {
-		w.WriteHeader(http.StatusUnauthorized)
+		f.refuseCredentials(w, r, [32]byte{})
 		return
 	}
 	var report workerReport
@@ -336,6 +342,17 @@ func (f *workerFleet) poll(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+}
+
+// refuseCredentials answers a request whose worker token or enrollment code
+// failed: 401, or 429 with Retry-After once its address is over the limit.
+func (f *workerFleet) refuseCredentials(w http.ResponseWriter, r *http.Request, digest [32]byte) {
+	if wait, over := f.failures.fail(r, digest); over {
+		tooManyFailures(w, wait)
+		w.WriteHeader(http.StatusTooManyRequests)
+		return
+	}
+	w.WriteHeader(http.StatusUnauthorized)
 }
 
 func workerAcceptsTTL(header http.Header) bool {

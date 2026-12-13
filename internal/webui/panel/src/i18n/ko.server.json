@@ -152,6 +152,7 @@
   "Panel page unavailable": "패널 페이지를 열 수 없습니다.",
   "Use the configured panel address.": "설정된 패널 주소로 접속하세요.",
   "Sign in to Runquill.": "Runquill에 로그인하세요.",
+  "Too many failed sign-ins from this address. Try again later.": "이 주소에서 로그인 실패가 너무 많습니다. 나중에 다시 시도하세요.",
   "Could not check panel access.": "패널 접근 권한을 확인하지 못했습니다.",
   "The request must come from the panel origin.": "패널 주소에서 보낸 요청만 처리할 수 있습니다.",
   "Send application/json.": "application/json 형식으로 보내세요.",

@@ -43,6 +43,7 @@ curl -fsS -o /dev/null -w '%{http_code}\n' https://runner-ci.example.com/
 | GitHub에서 작업이 대기 중인데 Runquill에서 보이지 않음 | `runquill doctor --repo OWNER/REPO`와 `runquill diagnose OWNER/REPO`로 App 접근 범위, 저장소 소유자, 작업 라벨, 최근 폴링 상태를 확인합니다. |
 | Runquill에 작업이 보이지만 러너가 시작되지 않음 | 패널의 대기열과 호스트 화면에서 남은 슬롯, 풀 및 OS 설정과 마지막 재시도 사유를 확인합니다. |
 | 웹훅 응답이 `401` | 실제 GitHub 전달 요청이면 App과 매니저의 웹훅 시크릿이 같은지 확인합니다. 서명 없는 직접 테스트의 `401`은 정상입니다. |
+| 패널, CLI, MCP, 웹훅, 워커가 `Retry-After`와 함께 `429`를 받음 | 한 주소가 보낸 인증 정보가 1분 안에 30번 실패했습니다. 매니저 로그에서 `refusing a client that keeps failing authentication`을 찾습니다. `surface`는 `panel`, `webhook`, `worker` 중 하나이고 `client`는 주소입니다. 프록시나 터널 뒤에서는 프록시의 주소입니다. 그곳에서 폐기된 토큰, 예전 워커 토큰, 잘못된 웹훅 시크릿을 찾으세요. 거부는 그 1분이 끝나면 풀립니다. 웹훅 서명은 항상 확인하므로 GitHub의 전달은 계속 통과합니다. [실패한 로그인](panel.ko.md#실패한-로그인)과 [워커 인증 정보](outbound-workers.ko.md#실패한-인증-정보)를 참고하세요. |
 | 터널에서 `502` 또는 서비스 연결 오류 | `systemctl status cloudflared`, `curl -fsS http://127.0.0.1:8080/readyz`, Compose 컨테이너 상태와 패널의 8081 포트 라우팅을 확인합니다. |
 | 로그인 후 콜백 오류 | 실제 브라우저 주소, `RUNQUILL_PANEL_URL`, App의 `/auth/github/callback` 등록 주소에서 스킴과 호스트, 포트가 일치하는지 확인합니다. |
 
