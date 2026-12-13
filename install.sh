@@ -85,6 +85,21 @@ quote() {
     printf "'%s'" "${quoted%.}"
 }
 
+# image_repository prints an image reference from .env without its quotes,
+# digest or tag, so a registry port such as registry:5000/runquill stays.
+image_repository() {
+    image_ref=$1
+    case $image_ref in
+    \"*\") image_ref=${image_ref#\"}; image_ref=${image_ref%\"} ;;
+    \'*\') image_ref=${image_ref#\'}; image_ref=${image_ref%\'} ;;
+    esac
+    image_ref=${image_ref%%@*}
+    case ${image_ref##*/} in
+    *:*) image_ref=${image_ref%:*} ;;
+    esac
+    printf '%s' "$image_ref"
+}
+
 original_args=
 for argument in "$@"; do original_args="$original_args $(quote "$argument")"; done
 case $0 in
@@ -1109,14 +1124,14 @@ if [ "$upgrade" = true ]; then
         printf '%s\n' 'Apply the new manifest to K3s: kubectl apply -f runquill-k3s.yaml'
     elif [ -n "$manager_image" ] || [ -n "$runner_image" ]; then
         printf '%s\n' 'Point the images in .env at the new release:'
-        if [ -n "$manager_image" ]; then printf '  RUNQUILL_MANAGER_IMAGE=%s:%s\n' "${manager_image%:*}" "$tag"; fi
-        if [ -n "$runner_image" ]; then printf '  RUNQUILL_RUNNER_IMAGE=%s:%s\n' "${runner_image%:*}" "$tag"; fi
+        if [ -n "$manager_image" ]; then printf '  RUNQUILL_MANAGER_IMAGE=%s:%s\n' "$(image_repository "$manager_image")" "$tag"; fi
+        if [ -n "$runner_image" ]; then printf '  RUNQUILL_RUNNER_IMAGE=%s:%s\n' "$(image_repository "$runner_image")" "$tag"; fi
         if [ -n "$compose_file" ]; then
             printf '%s\n' 'Then restart Compose from this directory. It uses the Compose files listed in COMPOSE_FILE in .env:'
         else
             printf '%s\n' 'Then restart Compose from this directory (add -f compose.yaml -f compose.panel.yaml, or your other overlays, if you started it with them):'
         fi
-        if [ -n "$runner_image" ]; then printf '  docker pull %s:%s\n' "${runner_image%:*}" "$tag"; fi
+        if [ -n "$runner_image" ]; then printf '  docker pull %s:%s\n' "$(image_repository "$runner_image")" "$tag"; fi
         printf '%s\n' '  docker compose pull manager' '  docker compose up -d --no-build' '  docker compose exec -T manager runquill doctor'
     fi
     if [ -z "$backend" ] && [ -z "$compose_file" ] && [ -f runquill-k3s.yaml ]; then

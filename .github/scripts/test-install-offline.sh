@@ -578,6 +578,24 @@ check 'upgrade hint: recorded Compose files need no -f' has_out 'listed in COMPO
 check 'upgrade hint: recorded Compose files use plain commands' has_out '  docker compose up -d --no-build'
 check 'upgrade hint: Compose install gets no K3s line' lacks_out 'kubectl'
 
+digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+host
+release
+existing_install "RUNQUILL_MANAGER_IMAGE=\"ghcr.io/o/runquill:v0.3.1@$digest\"" \
+    "RUNQUILL_RUNNER_IMAGE='registry.example:5000/o/runquill-runner:v0.3.1'" 'COMPOSE_FILE=compose.yaml'
+run -- --upgrade --version v0.3.2
+check 'upgrade hint: drops a pinned digest and quotes' has_out '  RUNQUILL_MANAGER_IMAGE=ghcr.io/o/runquill:v0.3.2'
+check 'upgrade hint: keeps a registry port' has_out '  RUNQUILL_RUNNER_IMAGE=registry.example:5000/o/runquill-runner:v0.3.2'
+check 'upgrade hint: pulls the runner without quotes' has_out '  docker pull registry.example:5000/o/runquill-runner:v0.3.2'
+check 'upgrade hint: never prints the old digest' lacks_out "$digest"
+
+host
+release
+existing_install "RUNQUILL_MANAGER_IMAGE=ghcr.io/o/runquill@$digest" 'RUNQUILL_RUNNER_IMAGE=registry.example:5000/runner' 'COMPOSE_FILE=compose.yaml'
+run -- --upgrade --version v0.3.2
+check 'upgrade hint: digest without a tag' has_out '  RUNQUILL_MANAGER_IMAGE=ghcr.io/o/runquill:v0.3.2'
+check 'upgrade hint: untagged image behind a registry port' has_out '  RUNQUILL_RUNNER_IMAGE=registry.example:5000/runner:v0.3.2'
+
 host
 release
 existing_install "$images"
