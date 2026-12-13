@@ -78,6 +78,7 @@ func runQueueBackup(ctx context.Context, out io.Writer, command string, args []s
 	remote := flags.String("from-s3", "", "prepare a recovery queue from this backup in the configured S3-compatible bucket")
 	activate := flags.Bool("activate", false, "lift the recovery fence after stopping the previous fleet and checking its runners")
 	allowPlaintext := flags.Bool("allow-plaintext", false, "restore an unsealed backup although a backup passphrase is configured")
+	dropWorkers := flags.Bool("drop-worker-credentials", false, "leave out enrolled outbound worker credentials, so every panel-enrolled worker must enroll again")
 	flags.Parse(args)
 	chosen := 0
 	for _, set := range []bool{*source != "", *remote != "", *activate} {
@@ -85,16 +86,16 @@ func runQueueBackup(ctx context.Context, out io.Writer, command string, args []s
 			chosen++
 		}
 	}
-	if flags.NArg() != 0 || chosen != 1 || (*activate && (*passphraseFile != "" || *allowPlaintext)) {
-		return errors.New("usage: runquill restore --from FILE [--passphrase-file FILE] [--allow-plaintext], runquill restore --from-s3 KEY [--passphrase-file FILE] [--allow-plaintext] or runquill restore --activate")
+	if flags.NArg() != 0 || chosen != 1 || (*activate && (*passphraseFile != "" || *allowPlaintext || *dropWorkers)) {
+		return errors.New("usage: runquill restore --from FILE [--passphrase-file FILE] [--allow-plaintext] [--drop-worker-credentials], runquill restore --from-s3 KEY [--passphrase-file FILE] [--allow-plaintext] [--drop-worker-credentials] or runquill restore --activate")
 	}
 	if *activate {
 		return activateQueue(ctx, out, path)
 	}
 	if *remote != "" {
-		return restoreFromS3Command(ctx, out, *remote, path, *passphraseFile, *allowPlaintext)
+		return restoreFromS3Command(ctx, out, *remote, path, *passphraseFile, *allowPlaintext, *dropWorkers)
 	}
-	return restoreQueueFrom(ctx, out, *source, path, *passphraseFile, *allowPlaintext)
+	return restoreQueueFrom(ctx, out, *source, path, *passphraseFile, *allowPlaintext, *dropWorkers)
 }
 
 func sealedBackupCommand(ctx context.Context, out io.Writer, source, destination, passphraseFile string) error {
@@ -126,14 +127,17 @@ func backupQueue(ctx context.Context, out io.Writer, source, destination string)
 }
 
 func restoreQueue(ctx context.Context, out io.Writer, source, destination string) error {
-	return restoreQueueFrom(ctx, out, source, destination, "", false)
+	return restoreQueueFrom(ctx, out, source, destination, "", false, false)
 }
 
 // restoreQueueFrom accepts a plain or sealed backup. A sealed one is fully
 // authenticated into a private temporary file before the restore starts.
 // A plain one is unauthenticated, so it is refused while a passphrase is
 // configured unless allowPlaintext is set, and it never restores worker credentials.
-func restoreQueueFrom(ctx context.Context, out io.Writer, source, destination, passphraseFile string, allowPlaintext bool) error {
+// A sealed one restores them unless dropWorkers is set, and names the workers
+// whose credentials came back, because a worker revoked or rotated after the
+// backup can authenticate with its old token again.
+func restoreQueueFrom(ctx context.Context, out io.Writer, source, destination, passphraseFile string, allowPlaintext, dropWorkers bool) error {
 	identity, err := currentQueueBackupIdentity()
 	if err != nil {
 		return err
@@ -179,14 +183,53 @@ func restoreQueueFrom(ctx context.Context, out io.Writer, source, destination, p
 		// Any configured source counts, even an unreadable or empty one, so the check fails closed.
 		return errPlaintextRestore
 	}
-	if err := publishQueueCopy(ctx, source, path, identity, queueFencedID, !sealed); err != nil {
+	dropWorkers = dropWorkers || !sealed
+	if err := publishQueueCopy(ctx, source, path, identity, queueFencedID, dropWorkers); err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(out, "Prepared recovery queue %s. Stop the prior manager, check for outstanding runners, then run restore --activate with RUNQUILL_DB set to this queue.\n", path); err != nil || sealed {
+	if _, err := fmt.Fprintf(out, "Prepared recovery queue %s. Stop the prior manager, check for outstanding runners, then run restore --activate with RUNQUILL_DB set to this queue.\n", path); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintln(out, "Enrolled outbound worker credentials were not restored from this unsealed backup. After activation, issue a new enrollment code for each panel-enrolled worker, stop that worker, and run the enroll command with its existing token file.")
+	if dropWorkers {
+		reason := "this unsealed backup"
+		if sealed {
+			reason = "this backup because of --drop-worker-credentials"
+		}
+		_, err = fmt.Fprintf(out, "Enrolled outbound worker credentials were not restored from %s. After activation, issue a new enrollment code for each panel-enrolled worker, stop that worker, and run the enroll command with its existing token file.\n", reason)
+		return err
+	}
+	hosts, err := restoredWorkerHosts(ctx, path)
+	if err != nil || len(hosts) == 0 {
+		return err
+	}
+	_, err = fmt.Fprintf(out, "WARNING: restored enrolled outbound worker credentials for %s as they were at the backup. "+
+		"A worker whose credentials you rotated or revoked after this backup can use its old token again. "+
+		"After activation, revoke such a worker on Hosts or enroll it again, or restore with --drop-worker-credentials to enroll every worker again.\n",
+		strings.Join(hosts, ", "))
 	return err
+}
+
+// restoredWorkerHosts lists the workers whose credentials a prepared queue holds.
+func restoredWorkerHosts(ctx context.Context, path string) ([]string, error) {
+	db, err := openQueueDB(path, "ro")
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	rows, err := db.QueryContext(ctx, "SELECT host FROM worker_authorities ORDER BY host")
+	if err != nil {
+		return nil, fmt.Errorf("list restored worker credentials: %w", err)
+	}
+	defer rows.Close()
+	var hosts []string
+	for rows.Next() {
+		var host string
+		if err := rows.Scan(&host); err != nil {
+			return nil, err
+		}
+		hosts = append(hosts, host)
+	}
+	return hosts, rows.Err()
 }
 
 func publishQueueCopy(ctx context.Context, source, destination string, identity queueBackupIdentity, artifactID int, dropWorkers bool) error {

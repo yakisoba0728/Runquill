@@ -394,3 +394,78 @@ func runQueueBackupWithDB(t *testing.T, db string, args ...string) error {
 	t.Setenv("RUNQUILL_DB", db)
 	return runQueueBackup(t.Context(), io.Discard, args[0], args[1:])
 }
+
+// A sealed restore brings back worker credentials as they were at the backup,
+// including ones revoked or rotated since, so it names those workers and can
+// leave the credentials out.
+func TestSealedRestoreReportsOrDropsWorkerCredentials(t *testing.T) {
+	ctx := t.Context()
+	t.Setenv("RUNQUILL_OWNER", "owner")
+	t.Setenv("RUNQUILL_APP_ID", "123")
+	t.Setenv("RUNQUILL_BACKUP_PASSPHRASE", testPassphrase)
+	t.Setenv("RUNQUILL_BACKUP_PASSPHRASE_FILE", "")
+	dir := t.TempDir()
+	live := filepath.Join(dir, "live.sqlite3")
+	q, err := openQueue(live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.close()
+	for _, host := range []string{"worker-b", "worker-a"} {
+		if _, err := q.Exec("INSERT INTO worker_authorities (host, engine, token_digest) VALUES (?, 'engine-'||?, ?)", host, host, strings.Repeat(host[len(host)-1:], 64)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sealed := filepath.Join(dir, "backup.sealed")
+	if err := sealedBackupCommand(ctx, io.Discard, live, sealed, ""); err != nil {
+		t.Fatal(err)
+	}
+	authorities := func(path string) int {
+		t.Helper()
+		db, err := openQueue(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.close()
+		var count int
+		if err := db.QueryRow("SELECT count(*) FROM worker_authorities").Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		return count
+	}
+
+	var out strings.Builder
+	kept := filepath.Join(dir, "kept.sqlite3")
+	if err := restoreQueueFrom(ctx, &out, sealed, kept, "", false, false); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "WARNING: restored enrolled outbound worker credentials for worker-a, worker-b") ||
+		!strings.Contains(out.String(), "--drop-worker-credentials") {
+		t.Fatalf("restore did not name the restored workers:\n%s", out.String())
+	}
+	if err := activateQueue(ctx, io.Discard, kept); err != nil {
+		t.Fatal(err)
+	}
+	if got := authorities(kept); got != 2 {
+		t.Fatalf("sealed restore kept %d worker authorities, want 2", got)
+	}
+
+	out.Reset()
+	dropped := filepath.Join(dir, "dropped.sqlite3")
+	t.Setenv("RUNQUILL_DB", dropped)
+	if err := runQueueBackup(ctx, &out, "restore", []string{"--from", sealed, "--drop-worker-credentials"}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "WARNING") || !strings.Contains(out.String(), "were not restored from this backup because of --drop-worker-credentials") {
+		t.Fatalf("restore without credentials printed:\n%s", out.String())
+	}
+	if err := activateQueue(ctx, io.Discard, dropped); err != nil {
+		t.Fatal(err)
+	}
+	if got := authorities(dropped); got != 0 {
+		t.Fatalf("restore with --drop-worker-credentials kept %d worker authorities", got)
+	}
+	if err := runQueueBackup(ctx, io.Discard, "restore", []string{"--activate", "--drop-worker-credentials"}); err == nil || !strings.Contains(err.Error(), "usage") {
+		t.Fatalf("--activate accepted --drop-worker-credentials: %v", err)
+	}
+}

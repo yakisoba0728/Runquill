@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -229,8 +230,7 @@ func latestLocalBackupTime(dir string) (time.Time, bool) {
 	if err != nil || len(names) == 0 {
 		return time.Time{}, false
 	}
-	at, err := time.Parse("20060102T150405Z", backupFileName.FindStringSubmatch(names[len(names)-1])[1])
-	return at, err == nil
+	return backupNameTime(names[len(names)-1])
 }
 
 // runScheduledBackup returns the error of the local backup, if any.
@@ -276,7 +276,7 @@ func runScheduledBackup(ctx context.Context, deps backupScheduleDeps) (backupErr
 	}
 	// Catch-up runs even when this tick's backup failed.
 	local, listErr := listLocalBackups(deps.config.dir)
-	result, err := deps.s3.syncRemote(ctx, deps.config.dir, local)
+	result, err := deps.s3.syncRemote(ctx, deps.config.dir, local, deps.now())
 	err = errors.Join(listErr, err)
 	if ctx.Err() != nil {
 		return backupErr
@@ -335,7 +335,7 @@ func takeScheduledBackup(ctx context.Context, deps backupScheduleDeps, at time.T
 	if err := publishFile(artifact, filepath.Join(cfg.dir, name)); err != nil {
 		return "", 0, err
 	}
-	if err := pruneLocalBackups(cfg.dir, cfg.keep); err != nil {
+	if err := pruneLocalBackups(cfg.dir, cfg.keep, at, name); err != nil {
 		return name, info.Size(), fmt.Errorf("prune local backups: %w", err)
 	}
 	return name, info.Size(), nil
@@ -370,17 +370,59 @@ func listLocalBackups(dir string) ([]string, error) {
 	return names, nil
 }
 
-func pruneLocalBackups(dir string, keep int) error {
+// pruneLocalBackups deletes the backups beyond keep in pruneOrder, never the
+// one this run just published, so a backup is not reported as created after
+// retention removed it.
+func pruneLocalBackups(dir string, keep int, now time.Time, published string) error {
 	names, err := listLocalBackups(dir)
 	if err != nil {
 		return err
 	}
+	names, future := pruneOrder(names, now)
+	if len(future) > 0 {
+		slog.Warn("local backups are dated after the current time, so the clock may have moved back; retention removes them first",
+			"names", future, "now", now.UTC().Format(time.RFC3339))
+	}
 	var failures []error
 	for len(names) > keep {
-		if err := os.Remove(filepath.Join(dir, names[0])); err != nil && !errors.Is(err, os.ErrNotExist) {
+		victim := names[0]
+		names = names[1:]
+		if victim == published {
+			// Keep it at the end, the newest place.
+			names = append(names, victim)
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, victim)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			failures = append(failures, err)
 		}
-		names = names[1:]
 	}
 	return errors.Join(failures...)
+}
+
+// pruneOrder returns names, sorted oldest first, in the order retention
+// removes them, and the names dated after now. Such a name means the clock
+// moved back since that backup: its time cannot be compared with backups taken
+// under the current clock, so those names, oldest first, go before all others.
+// Otherwise a set of them at the keep limit would make retention delete each
+// new backup as soon as it was written.
+func pruneOrder(names []string, now time.Time) (ordered, future []string) {
+	var past []string
+	for _, name := range names {
+		if at, ok := backupNameTime(name); ok && at.After(now) {
+			future = append(future, name)
+		} else {
+			past = append(past, name)
+		}
+	}
+	return append(slices.Clone(future), past...), future
+}
+
+// backupNameTime reads the UTC time in a backup name.
+func backupNameTime(name string) (time.Time, bool) {
+	match := backupFileName.FindStringSubmatch(name)
+	if match == nil {
+		return time.Time{}, false
+	}
+	at, err := time.Parse("20060102T150405Z", match[1])
+	return at, err == nil
 }
