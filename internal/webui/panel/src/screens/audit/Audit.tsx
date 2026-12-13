@@ -62,7 +62,9 @@ export default function Audit({ route }: { route: Route }) {
     // The translated action, then its code (English has no wording of its own for the codes, so it shows the code once).
     { key: "action", header: t("Action"), cell: (entry) => t(entry.action) === entry.action ? <span className="font-mono">{entry.action}</span>
       : <>{t(entry.action)}<span className="block-sub font-mono">{entry.action}</span></> },
-    { key: "actor", header: t("Actor"), cell: (entry) => (entry.actor_login ? "@" + entry.actor_login : t("GitHub ID {id}", { id: entry.actor })) },
+    { key: "actor", header: t("Actor"), cell: (entry) => (entry.actor_login ? "@" + entry.actor_login
+      // Actor 0 is the manager itself, such as an outbound worker consuming its enrollment code.
+      : entry.actor === 0 ? t("System") : t("GitHub ID {id}", { id: entry.actor })) },
     { key: "target", header: t("Target"), width: "minmax(160px, 1.5fr)", cell: (entry) => entry.target || "—" },
   ];
 
