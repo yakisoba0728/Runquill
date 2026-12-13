@@ -62,6 +62,19 @@ func loadOperations(ctx context.Context, db *sql.DB, cfg config, base runnerConf
 		// row stays as it is: read-only commands load it too, and the panel saves a fix.
 		// Settings that still do not resolve stop the start rather than drop saved restrictions.
 		policy, adjusted := ops.reconcileSaved(policy)
+		if policy.Limit > maxSlotLimit {
+			// A limit saved before the cap existed must not stop the manager; the panel saves a fix.
+			adjusted = append(adjusted, fmt.Sprintf("lowered slot_limit from %d to %d, the most Runquill accepts", policy.Limit, maxSlotLimit))
+			policy.Limit = maxSlotLimit
+		}
+		for _, name := range slices.Sorted(maps.Keys(policy.Pools)) {
+			// Pools saved before cpus took at most two decimal places round up, keeping each runner's share.
+			if pool := policy.Pools[name]; ceilCPU(pool.CPUs) != pool.CPUs {
+				adjusted = append(adjusted, fmt.Sprintf("rounded worker_pools[%s].cpus from %v up to %v", name, pool.CPUs, ceilCPU(pool.CPUs)))
+				pool.CPUs = ceilCPU(pool.CPUs)
+				policy.Pools[name] = pool
+			}
+		}
 		state, err = ops.resolve(policy)
 		if err != nil {
 			return nil, fmt.Errorf("load saved operation settings: %w", err)
@@ -233,6 +246,9 @@ func (ops *operations) encodeOverrides(policy operationPolicy) ([]byte, error) {
 func (ops *operations) resolve(policy operationPolicy) (*operationState, error) {
 	if policy.Limit < 1 || !validWorkerImage(policy.Image) {
 		return nil, errors.New("Enter a positive slot limit and a valid runner image.")
+	}
+	if policy.Limit > maxSlotLimit {
+		return nil, fmt.Errorf("Enter a slot limit of at most %d.", maxSlotLimit)
 	}
 	interval, err := time.ParseDuration(policy.PollInterval)
 	if err != nil || interval < 0 {

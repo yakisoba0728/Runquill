@@ -109,3 +109,53 @@ func TestUnusableSavedSettingsStillStopTheManager(t *testing.T) {
 		t.Fatalf("unusable saved settings were accepted: %v", err)
 	}
 }
+
+// A slot limit or pool CPU share saved before their bounds existed must not stop the manager: it
+// starts with the value fitted, reports it, and the panel refuses to save it again.
+func TestSavedSettingsFitSlotLimitAndPoolCPUs(t *testing.T) {
+	const saved = `{"slot_limit":1000000000000,"worker_pools":{"fine":{"hosts":["local"],"cpus":0.0123456789}}}`
+	q, cfg, base := savedSettingsFixture(t, "local", "", "", saved)
+	ops, err := loadOperations(t.Context(), q.DB, cfg, base)
+	if err != nil {
+		t.Fatalf("saved settings stopped the manager: %v", err)
+	}
+	state := ops.current.Load()
+	if state.policy.Limit != maxSlotLimit || state.runners.pools["fine"].CPUs != 0.02 {
+		t.Fatalf("saved settings were not fitted: limit %d, pools %+v", state.policy.Limit, state.runners.pools)
+	}
+	adjusted := strings.Join(state.adjusted, "; ")
+	if !strings.Contains(adjusted, "lowered slot_limit from 1000000000000 to 1000") ||
+		!strings.Contains(adjusted, "rounded worker_pools[fine].cpus from 0.0123456789 up to 0.02") {
+		t.Fatalf("adjustments not reported: %q", adjusted)
+	}
+	for _, test := range []struct {
+		limit int
+		cpus  float64
+		want  string
+	}{
+		{maxSlotLimit + 1, 1, "Enter a slot limit of at most 1000."},
+		{1 << 40, 1, "Enter a slot limit of at most 1000."},
+		{maxSlotLimit, 0.0123456789, "with at most two decimal places"},
+		{maxSlotLimit, 1.125, "with at most two decimal places"},
+		{maxSlotLimit, 1.25, ""},
+		{maxSlotLimit, 0.29, ""},
+	} {
+		policy := state.policy
+		policy.Limit = test.limit
+		policy.Pools = workerPools{"fine": {Hosts: []string{"local"}, CPUs: test.cpus}}
+		_, err := ops.resolve(policy)
+		if test.want == "" && err != nil || test.want != "" && (err == nil || !strings.Contains(err.Error(), test.want)) {
+			t.Errorf("limit %d cpus %v: %v, want %q", test.limit, test.cpus, err, test.want)
+		}
+	}
+}
+
+func TestRunnerLimitIsBounded(t *testing.T) {
+	for value, ok := range map[string]bool{"1": true, "1000": true, "1001": false, "1000000000000": false, "0": false, "-1": false, "x": false} {
+		t.Setenv("RUNQUILL_MAX_RUNNERS", value)
+		limit, err := runnerLimit()
+		if ok != (err == nil) || err != nil && !strings.Contains(err.Error(), "from 1 to 1000") {
+			t.Errorf("RUNQUILL_MAX_RUNNERS=%s: %d, %v", value, limit, err)
+		}
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -312,5 +313,22 @@ func TestElasticApplyOnRealDocker(t *testing.T) {
 	got := run("inspect", name, "--format", "{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}")
 	if got != fmt.Sprint(int64(0.75e9), " ", 128<<20, " ", 128<<20) {
 		t.Fatalf("limits after apply: %s", got)
+	}
+}
+
+// Returning lent CPU sets the guarantee itself: rounding it to the nearest hundredth would put
+// 1.125 at 1.12, below the guarantee, and the runner would no longer count as managed.
+func TestElasticUpdateNeverRoundsBelowTheLimit(t *testing.T) {
+	for cpus, want := range map[float64]string{1.125: "1.13", 1.12: "1.12", 0.0123456789: "0.02", 2: "2.00", 0.29: "0.29", 1.5: "1.50"} {
+		args := elasticUpdateArgs("id", cpus, 0)
+		if len(args) != 4 || args[2] != want {
+			t.Errorf("elasticUpdateArgs(%v) = %v, want --cpus %s", cpus, args, want)
+		}
+		if got, err := strconv.ParseFloat(args[2], 64); err != nil || got < cpus {
+			t.Errorf("docker update --cpus %s is below %v", args[2], cpus)
+		}
+		if !cpuManaged(elasticRunner{GuaranteeCPUs: cpus, CPULimit: ceilCPU(cpus)}) {
+			t.Errorf("a runner returned to %v CPUs no longer counts as managed", cpus)
+		}
 	}
 }

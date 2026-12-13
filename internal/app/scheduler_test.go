@@ -219,11 +219,16 @@ func TestSchedulerReconcilesLeaseOnRecordedHost(t *testing.T) {
 		other     map[string]string
 		wantOwner string
 		removed   bool
+		// released is a lease cleaned up without removing a container: the owner does not have it.
+		released bool
 	}{
-		{"owner offline", "local", nil, map[string]string{}, "local", false},
-		{"runner seen only elsewhere", "local", map[string]string{}, map[string]string{runner: "running"}, "local", false},
-		{"legacy lease adopts observed host", "", map[string]string{runner: "running"}, nil, "local", false},
-		{"duplicate on another host", "local", map[string]string{runner: "exited"}, map[string]string{runner: "running"}, "", true},
+		{"owner offline", "local", nil, map[string]string{}, "local", false, false},
+		// Only the owner's report counts once the owner is observed: a compromised agent:// worker that
+		// reports another host's runner name must not keep that lease from being cleaned up.
+		{"runner reported only by another host", "local", map[string]string{}, map[string]string{runner: "running"}, "", false, true},
+		{"legacy lease adopts observed host", "", map[string]string{runner: "running"}, nil, "local", false, false},
+		{"legacy lease reported by two hosts", "", map[string]string{runner: "running"}, map[string]string{runner: "running"}, "", false, false},
+		{"duplicate on another host", "local", map[string]string{runner: "exited"}, map[string]string{runner: "running"}, "", true, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			q := testQueue(t)
@@ -258,9 +263,13 @@ func TestSchedulerReconcilesLeaseOnRecordedHost(t *testing.T) {
 			if got.runnerHost != tt.wantOwner || got.phase != completed {
 				t.Fatalf("reconciled job = %+v, want host %q and completed phase", got, tt.wantOwner)
 			}
-			if tt.removed {
+			if tt.removed || tt.released {
+				removed := 0
+				if tt.removed {
+					removed = 1
+				}
 				if got.runnerName != "" || got.runnerID != 0 || got.launchedAt != 0 || deleted.Load() != 1 ||
-					len(runtime.removed) != 1 || tt.local[runner] != "" || tt.other[runner] != "running" {
+					len(runtime.removed) != removed || tt.local[runner] != "" || tt.other[runner] != "running" {
 					t.Fatalf("cleanup left job %+v, removed %v and deleted %d registrations", got, runtime.removed, deleted.Load())
 				}
 			} else if got.runnerName != runner || got.runnerID != 55 || deleted.Load() != 0 || len(runtime.removed) != 0 {
@@ -940,5 +949,79 @@ func TestSchedulerClearsBusyRunnerReason(t *testing.T) {
 				t.Fatalf("job after reconcile: %+v", got)
 			}
 		})
+	}
+}
+
+// GitHub answers 404 for a job whose workflow run or repository was deleted. As in reconcile, the
+// launch treats it as a job that no longer exists instead of retrying it for 24 hours.
+func TestSchedulerFailsJobsGitHubNoLongerHas(t *testing.T) {
+	for _, gone := range []string{"GET /repos/owner/repo/actions/jobs/9", "GET /repos/owner/repo"} {
+		var calls atomic.Int32
+		gh := testGitHub(t, func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			request := r.Method + " " + r.URL.Path
+			switch {
+			case request == gone:
+				w.WriteHeader(http.StatusNotFound)
+				fmt.Fprint(w, `{"message":"Not Found"}`)
+			case request == "POST /app/installations/1/access_tokens":
+				fmt.Fprint(w, `{"token":"stub"}`)
+			case request == "GET /repos/owner/repo":
+				fmt.Fprint(w, `{"id":2,"private":true,"owner":{"login":"owner"}}`)
+			default:
+				t.Errorf("unexpected API request: %s", request)
+				w.WriteHeader(http.StatusInternalServerError)
+			}
+		})
+		q := testQueue(t)
+		now := time.Now()
+		recordTestJob(t, q, 9, "runquill-1-1-ci", now)
+		runtime := &testRuntime{hosts: []dockerHostSnapshot{{Name: "local", Containers: map[string]string{}}}}
+		s := &scheduler{queue: q, github: gh, runtime: runtime, limit: 1}
+		if err := s.tick(t.Context(), now); err != nil {
+			t.Fatal(err)
+		}
+		got := readJob(t, q, 9)
+		if got.phase != completed || !strings.HasPrefix(got.failure, jobGoneReason) || got.runnerName != "" || got.launchFailures != 0 {
+			t.Fatalf("%s: a job GitHub no longer has must fail once: %+v", gone, got)
+		}
+		before := calls.Load()
+		if err := s.tick(t.Context(), now.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		if calls.Load() != before || len(runtime.started) != 0 {
+			t.Errorf("%s: the failed job was retried: %d more GitHub calls", gone, calls.Load()-before)
+		}
+	}
+}
+
+// The tick buffers one result per launch it can attempt, not per slot of the configured limit, so
+// a very large limit does not allocate or panic.
+func TestSchedulerHugeSlotLimitStartsRunners(t *testing.T) {
+	gh := testGitHub(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "POST /app/installations/1/access_tokens":
+			fmt.Fprint(w, `{"token":"stub"}`)
+		case "GET /repos/owner/repo":
+			fmt.Fprint(w, `{"id":2,"private":true,"owner":{"login":"owner"}}`)
+		case "GET /repos/owner/repo/actions/jobs/9":
+			fmt.Fprint(w, `{"status":"queued"}`)
+		case "POST /repos/owner/repo/actions/runners/generate-jitconfig":
+			fmt.Fprint(w, `{"runner":{"id":55},"encoded_jit_config":"test-config"}`)
+		default:
+			t.Errorf("unexpected API request: %s %s", r.Method, r.URL)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	q := testQueue(t)
+	now := time.Now()
+	recordTestJob(t, q, 9, "runquill-1-1-ci", now)
+	runtime := &testRuntime{hosts: []dockerHostSnapshot{{Name: "local", Containers: map[string]string{}}}}
+	s := &scheduler{queue: q, github: gh, runtime: runtime, limit: 1 << 50, hostLimits: map[string]int{"local": 1 << 50}}
+	if err := s.tick(t.Context(), now); err != nil {
+		t.Fatal(err)
+	}
+	if len(runtime.started) != 1 {
+		t.Fatalf("started %v", runtime.started)
 	}
 }

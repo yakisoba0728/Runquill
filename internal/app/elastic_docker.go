@@ -341,7 +341,9 @@ func parseDockerSize(value string) (float64, error) {
 func elasticUpdateArgs(id string, cpus float64, memoryMiB int64) []string {
 	args := []string{"update"}
 	if cpus > 0 {
-		args = append(args, "--cpus", strconv.FormatFloat(cpus, 'f', 2, 64))
+		// Rounding to nearest would set 1.125 to 1.12, below a 1.125 guarantee, and the runner would
+		// no longer count as managed; round up instead.
+		args = append(args, "--cpus", strconv.FormatFloat(ceilCPU(cpus), 'f', 2, 64))
 	}
 	if memoryMiB > 0 {
 		memory := strconv.FormatInt(memoryMiB, 10) + "m"

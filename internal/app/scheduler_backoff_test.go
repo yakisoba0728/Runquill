@@ -365,3 +365,59 @@ func TestSchedulerRateLimitIsNoLaunchFailure(t *testing.T) {
 		t.Errorf("second launch was not held back locally: %q", j.retryReason)
 	}
 }
+
+// A JIT registration refused for a rate limit, or held back by the rate gate after another launch in
+// the same tick hit it, leaves no runner behind: the lease is given back at once and the job waits
+// for the reset without a launch failure.
+func TestSchedulerReleasesLeaseOnRateLimitedRegistration(t *testing.T) {
+	reset := time.Now().Add(10 * time.Minute).Unix()
+	var gh *github
+	var registrations atomic.Int32
+	gh = testGitHub(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "POST /app/installations/1/access_tokens":
+			fmt.Fprintf(w, `{"token":"stub","expires_at":%q}`, time.Now().Add(time.Hour).Format(time.RFC3339))
+		case "GET /repos/owner/repo":
+			fmt.Fprint(w, `{"id":2,"private":true,"owner":{"login":"owner"}}`)
+		case "GET /repos/owner/repo/actions/jobs/9":
+			fmt.Fprint(w, `{"status":"queued"}`)
+		case "GET /repos/owner/repo/actions/jobs/10":
+			// The second launch reaches its registration only after the first hit the rate limit.
+			for deadline := time.Now().Add(5 * time.Second); gh.backoffUntil(time.Now()).IsZero(); {
+				if time.Now().After(deadline) {
+					t.Error("the first registration never hit the rate limit")
+					break
+				}
+				time.Sleep(time.Millisecond)
+			}
+			fmt.Fprint(w, `{"status":"queued"}`)
+		case "POST /repos/owner/repo/actions/runners/generate-jitconfig":
+			registrations.Add(1)
+			w.Header().Set("X-RateLimit-Remaining", "0")
+			w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(reset, 10))
+			w.WriteHeader(http.StatusForbidden)
+		default:
+			t.Errorf("unexpected API request: %s %s", r.Method, r.URL)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	q := testQueue(t)
+	now := time.Now()
+	recordTestJob(t, q, 9, "runquill-1-1-ci", now)
+	recordTestJob(t, q, 10, "runquill-1-2-ci", now)
+	runtime := &testRuntime{hosts: []dockerHostSnapshot{{Name: "local", Containers: map[string]string{}}}}
+	s := &scheduler{queue: q, github: gh, runtime: runtime, limit: 2, workers: 2}
+	if err := s.tick(t.Context(), now); err != nil {
+		t.Fatal(err)
+	}
+	if registrations.Load() != 1 || len(runtime.started) != 0 {
+		t.Fatalf("registrations %d, started %v; want one refused registration and no runner", registrations.Load(), runtime.started)
+	}
+	for _, id := range []int64{9, 10} {
+		j := readJob(t, q, id)
+		if j.runnerName != "" || j.runnerHost != "" || j.launchedAt != 0 || j.launchFailures != 0 || j.retryAt != reset+1 ||
+			!strings.Contains(j.retryReason, "provision runner") {
+			t.Errorf("rate-limited registration of job %d: %+v, want no lease, no launch failure and a retry at %d", id, j, reset+1)
+		}
+	}
+}

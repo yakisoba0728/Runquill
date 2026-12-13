@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -147,5 +149,33 @@ func TestInstallationTokenExpiryFollowsGitHubClock(t *testing.T) {
 				t.Fatalf("minted %d tokens, want %d", mints.Load(), test.mints)
 			}
 		})
+	}
+}
+
+// X-RateLimit-Reset is an epoch time by GitHub's clock, so the pause it asks for is converted to the
+// local clock like JWT times and token expiry.
+func TestRateLimitResetFollowsGitHubClock(t *testing.T) {
+	for _, ahead := range []time.Duration{0, 20 * time.Minute, -20 * time.Minute} {
+		var reset int64
+		gh := testGitHub(t, func(w http.ResponseWriter, r *http.Request) {
+			github := time.Now().Add(ahead)
+			reset = github.Add(5 * time.Minute).Unix()
+			w.Header().Set("Date", github.UTC().Format(http.TimeFormat))
+			w.Header().Set("X-RateLimit-Remaining", "0")
+			w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(reset, 10))
+			w.WriteHeader(http.StatusForbidden)
+		})
+		err := gh.request(t.Context(), http.MethodGet, "/repos/owner/repo", "stub", nil, nil)
+		var apiErr *githubError
+		if !errors.As(err, &apiErr) {
+			t.Fatalf("ahead %s: %v", ahead, err)
+		}
+		// GitHub resets in five minutes by its own clock, which is five minutes from now locally.
+		if wait := time.Until(apiErr.retryAt); wait < 4*time.Minute || wait > 6*time.Minute+2*time.Second {
+			t.Errorf("ahead %s: rate limit lifts in %s locally, want about 5m (reset %d)", ahead, wait, reset)
+		}
+		if until := gh.backoffUntil(time.Now()); !until.Equal(apiErr.retryAt) {
+			t.Errorf("ahead %s: backoff until %s, want %s", ahead, until, apiErr.retryAt)
+		}
 	}
 }

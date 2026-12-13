@@ -67,8 +67,8 @@ func (f *dockerFleet) configurePools(raw string) (workerPools, error) {
 		if !route.ValidPoolName(name) || name != defaultWorkerPool && len(pool.Hosts) == 0 {
 			return nil, fmt.Errorf("invalid worker pool %q: named pools require at least one Docker host", name)
 		}
-		if pool.CPUs < 0 || pool.CPUs > 1_000_000 || pool.CPUs > 0 && pool.CPUs < 0.01 {
-			return nil, fmt.Errorf("worker pool %q: cpus must be zero or between 0.01 and 1000000", name)
+		if pool.CPUs < 0 || pool.CPUs > 1_000_000 || pool.CPUs > 0 && pool.CPUs < 0.01 || ceilCPU(pool.CPUs) != pool.CPUs {
+			return nil, fmt.Errorf("worker pool %q: cpus must be zero or between 0.01 and 1000000, with at most two decimal places", name)
 		}
 		if pool.MemoryMiB < 0 || pool.MemoryMiB > (1<<63-1)>>20 || pool.MemoryMiB > 0 && pool.MemoryMiB < 6 {
 			return nil, fmt.Errorf("worker pool %q: memory_mib must be zero or at least 6 MiB, within a 64-bit byte count", name)
