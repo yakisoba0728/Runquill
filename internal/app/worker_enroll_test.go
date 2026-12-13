@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -36,6 +37,29 @@ func enrollmentTestFleet(t *testing.T, fixture *panelFixture, hosts string) *doc
 	return f
 }
 
+// enrollmentCommandCode reads the code the displayed command pipes to --code-file -.
+func enrollmentCommandCode(command string) (string, bool) {
+	rest, ok := strings.CutPrefix(command, `printf '%s\n' '`)
+	code, rest, end := strings.Cut(rest, "' | runquill worker enroll ")
+	return code, ok && end && strings.Contains(rest, " --code-file -")
+}
+
+// The displayed command must pass the code on standard input, never as an argument other users can read.
+func TestWorkerEnrollmentCommandPipesTheCode(t *testing.T) {
+	code := workerSecret()
+	for _, rotate := range []bool{false, true} {
+		result := workerEnrollmentCommands("https://workers.example.test", docker{worker: "builder", image: "runner:tag"}, code, time.Now(), rotate)
+		pipe, rest, ok := strings.Cut(result.Command, " | ")
+		if !ok || strings.Contains(rest, code) || strings.Contains(result.StartCommand, code) || !strings.Contains(rest, "runquill worker enroll ") {
+			t.Fatalf("rotate %t: the code is an argument of the enroll command: %s", rotate, result.Command)
+		}
+		out, err := exec.Command("sh", "-c", pipe).Output()
+		if err != nil || string(out) != code+"\n" {
+			t.Fatalf("rotate %t: %q wrote %q, %v", rotate, pipe, out, err)
+		}
+	}
+}
+
 func createTestWorkerEnrollment(t *testing.T, fixture *panelFixture, name string) (workerEnrollmentCommand, string) {
 	t.Helper()
 	rec := fixture.call(http.MethodPost, "/api/hosts/"+name+"/enrollment", "", "admin", true)
@@ -44,8 +68,8 @@ func createTestWorkerEnrollment(t *testing.T, fixture *panelFixture, name string
 	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
-	_, arguments, ok := strings.Cut(result.Command, " --code '")
-	code, _, end := strings.Cut(arguments, "' && ")
+	code, ok := enrollmentCommandCode(result.Command)
+	end := strings.Contains(result.Command, " --code-file - && ") && !strings.Contains(result.Command, "--code ")
 	if !ok || !end || !validHex32(code) || !result.ExpiresAt.After(time.Now()) || rec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("administrator did not receive a private, expiring enrollment command")
 	}

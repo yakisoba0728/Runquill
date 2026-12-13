@@ -2289,7 +2289,7 @@ paths:
                 properties:
                   command:
                     type: string
-                    description: One-line shell command containing a single-use code.
+                    description: One-line shell command that pipes a single-use code to runquill worker enroll --code-file -, so the code is not a process argument. The worker's use of the code is audited as worker.enrollment.use.
                   start_command:
                     type: string
                     description: Command to start the worker again using its saved token file.
@@ -2337,7 +2337,7 @@ paths:
                 properties:
                   command:
                     type: string
-                    description: One-line shell command containing a single-use code.
+                    description: One-line shell command that pipes a single-use code to runquill worker enroll --code-file -, so the code is not a process argument. The worker's use of the code is audited as worker.enrollment.use.
                   start_command:
                     type: string
                     description: Command to restart the worker with its new token file.
