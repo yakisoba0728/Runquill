@@ -16,7 +16,27 @@ export interface WorkerPool {
   images?: string[];
   warm?: number;
   warm_max_idle_minutes?: number;
+  /** Weekly windows with another warm count, in warm_timezone (UTC when absent); warm applies outside them. */
+  warm_schedule?: WarmWindow[] | null;
+  warm_timezone?: string;
   [field: string]: unknown;
+}
+
+/** One warm_schedule window (warm_schedule.go): days such as mon-fri, HH:MM times, the warm count per host. */
+export interface WarmWindow {
+  days?: string;
+  from: string;
+  to: string;
+  warm: number;
+}
+
+/** A warm_schedule window as typed. */
+export interface WindowRow {
+  key: string;
+  days: string;
+  from: string;
+  to: string;
+  warm: string;
 }
 
 export interface Policy {
@@ -51,6 +71,9 @@ export interface Pool {
   pids: string;
   warm: string;
   warmIdle: string;
+  /** The warm_schedule time zone as typed: empty means UTC. */
+  timezone: string;
+  schedule: WindowRow[];
   image: string;
   /** Comma-separated, as typed. */
   images: string;
@@ -96,6 +119,10 @@ export function draftOf({ policy }: Settings): Draft {
       pids: text(pool.pids_limit),
       warm: text(pool.warm),
       warmIdle: text(pool.warm_max_idle_minutes),
+      timezone: pool.warm_timezone ?? "",
+      schedule: (pool.warm_schedule ?? []).map((window, j) => ({
+        key: "s" + j, days: window.days ?? "", from: window.from, to: window.to, warm: String(window.warm ?? 0),
+      })),
       image: pool.image ?? "",
       images: (pool.images ?? []).join(", "),
       hosts: (pool.hosts ?? []).join("\n"),
@@ -149,6 +176,15 @@ function pidsLimit(row: Pool) {
   return limit;
 }
 
+/** The pool's warm_schedule; absent when it has no window. The server checks days, times, counts and overlaps. */
+function warmSchedule(row: Pool): WarmWindow[] | undefined {
+  if (!row.schedule.length) return undefined;
+  return row.schedule.map((window) => {
+    const days = window.days.trim().toLowerCase();
+    return { ...(days ? { days } : {}), from: window.from, to: window.to, warm: Number(window.warm) };
+  });
+}
+
 /** The PUT /api/settings body (v1 settings.js); throws an Error with a translated message for a problem it can see. */
 export function settingsBody({ revision, fleet, workers, pools }: Draft) {
   const rows = pools.map((pool) => ({ ...pool, name: pool.name.trim() }));
@@ -174,6 +210,8 @@ export function settingsBody({ revision, fleet, workers, pools }: Draft) {
       cache: row.cache,
       warm: Number(row.warm) || undefined,
       warm_max_idle_minutes: Number(row.warmIdle) || undefined,
+      warm_schedule: warmSchedule(row),
+      warm_timezone: row.timezone.trim() || undefined,
       images: poolImages(row.images, row.name),
     }])),
   };

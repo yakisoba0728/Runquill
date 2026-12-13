@@ -41,7 +41,8 @@ function HostState({ host }: { host: Host }) {
       <StatusBadge status={workerState(host)} />
       {imageStates[host.image_status ?? ""] && <span className="block-sub">{t(imageStates[host.image_status!])}</span>}
       {host.last_seen && <span className="block-sub">{t("Last seen")} <Ago at={host.last_seen} /></span>}
-      {(host.warm || host.warm_target) ? <span className="block-sub">{t("{n} of {target} warm runners idle", { n: host.warm ?? 0, target: host.warm_target ?? 0 })}</span> : null}
+      {(host.warm || host.warm_target || host.warm_scheduled)
+        ? <span className="block-sub">{t("{n} of {target} warm runners idle", { n: host.warm ?? 0, target: host.warm_target ?? 0 })}</span> : null}
     </>
   );
 }
@@ -66,8 +67,9 @@ const poolColumns: Column<PoolRow>[] = [
   { key: "reserved", header: t("Reserved"), align: "end", cell: (pool) => number(pool.reserved) },
   { key: "free", header: t("Available"), align: "end", cell: (pool) => number(pool.free) },
   { key: "limit", header: t("Slot limit"), align: "end", cell: (pool) => number(pool.limit) },
-  { key: "warm", header: t("Warm runners"), align: "end", cell: (pool) => pool.warmTarget
-    ? <>{t("{n} idle", { n: number(pool.warm) })}<span className="block-sub">{t("{n} per host", { n: number(pool.warmTarget) })}</span></>
+  { key: "warm", header: t("Warm runners"), align: "end", cell: (pool) => pool.warmTarget || pool.warmScheduled
+    ? <>{t("{n} idle", { n: number(pool.warm) })}<span className="block-sub">
+      {t(pool.warmScheduled ? "{n} per host by schedule" : "{n} per host", { n: number(pool.warmTarget) })}</span></>
     : pool.warm ? t("{n} idle", { n: number(pool.warm) }) : <span className="text-text-hint">{t("Off")}</span> },
   { key: "usage", header: t("Usage"), width: "minmax(140px, 1fr)", cell: (pool) => (
     <Meter value={Math.min(pool.limit, pool.occupied + pool.reserved)} max={pool.limit} label={t("{host} capacity", { host: poolName(pool.name) })} />
@@ -333,7 +335,10 @@ function HostPane({ name, host, cordon, enrollment }: {
       [t("Slots"), <>{t("{used} of {limit}", { used: number(host.occupied_slots + host.reserved_slots), limit: number(host.slot_limit) })}
         <Meter value={Math.min(host.slot_limit, host.occupied_slots + host.reserved_slots)} max={host.slot_limit} label={t("{host} capacity", { host: name })} />
         <span className="block-sub">{[t("{n} free", { n: availableSlots(host) }), t("{n} reserved", { n: host.reserved_slots })].join(", ")}</span></>],
-      [t("Warm runners"), host.warm_target ? t("{n} of {target} warm runners idle", { n: host.warm ?? 0, target: host.warm_target }) : t("Off")],
+      [t("Warm runners"), host.warm_target || host.warm_scheduled
+        ? <>{t("{n} of {target} warm runners idle", { n: host.warm ?? 0, target: host.warm_target ?? 0 })}
+          {host.warm_scheduled && <span className="block-sub">{t("Set by the pool's warm schedule")}</span>}</>
+        : t("Off")],
     ];
     if (entry && !entry.unavailable) {
       rows.push([t("Capacity"), entry.cpus ? <>{cpus(entry.cpus)}<span className="block-sub">{bytes(entry.memory_bytes)}</span></> : notAvailable()],

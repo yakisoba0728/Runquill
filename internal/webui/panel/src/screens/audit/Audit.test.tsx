@@ -15,7 +15,7 @@ const serverActions = [
   "session.login", "session.logout", "session.logout_others", "user.bootstrap", "user.set.viewer", "user.set.operator",
   "user.set.admin", "user.disable", "token.create", "token.revoke", "host.cordon", "host.uncordon", "job.cancel", "job.retry",
   "settings.update", "queue.backup", "queue.backup.verify", "migrate.request", "migrate.open", "migrate.failed", "runner.logs",
-  "worker.enrollment.create", "worker.enrollment.rotate", "worker.enrollment.use", "worker.credentials.revoke",
+  "worker.enrollment.create", "worker.enrollment.rotate", "worker.enrollment.use", "worker.credentials.revoke", "host.forget",
 ];
 
 // The server's rule (panel_controls.go audit): exact, or a prefix when the filter ends with a dot.

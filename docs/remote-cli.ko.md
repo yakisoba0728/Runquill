@@ -34,9 +34,9 @@ runquill jobs list --token-file ~/.config/runquill/token --outcome failed --sinc
 | `elastic` | `fleet:read` | [탄력적 한도](elastic-limits.ko.md)의 모드, 호스트별 여유분, 러너 한도, 최근 크기 조정 결정 20개입니다. |
 | `hosts cordon HOST`, `hosts uncordon HOST` | `hosts:write` | `hosts list`에 나온 호스트의 새 작업 배정을 멈추거나 재개합니다. |
 | `jobs cancel JOB_ID`, `jobs retry JOB_ID` | `jobs:write` | 러너 없이 대기 중인 작업을 실패 처리하거나 재시도 대기 시간을 없앱니다. |
-| `audit tail [--limit 1-200]` | 없음 | 항상 거부합니다. 감사 기록에는 관리자 세션이 필요하고, 어떤 토큰 범위로도 얻을 수 없습니다. 패널을 사용하세요. |
+| `audit tail [--limit 1-200]` | `audit:read` | 최신 감사 기록 항목을 오래된 것부터 보여 줍니다. 시각, 행위자, 동작, 대상이 나옵니다. |
 
-`hosts:write`와 `jobs:write` 토큰은 소유자가 Operator나 Admin이어야 합니다. 토큰에는 범위가 하나뿐이므로 운영 현황을 조회하고 변경하려면 토큰 두 개가 필요합니다.
+`hosts:write`와 `jobs:write` 토큰은 소유자가 Operator나 Admin이어야 하고, `audit:read` 토큰은 소유자가 Admin이어야 합니다. 토큰에는 범위가 하나뿐이므로 운영 현황을 조회하고 변경하려면 토큰 두 개가 필요합니다.
 
 패널은 API 토큰에 오류 원문 대신 오류 코드를 돌려주므로, 호스트 오류, 재시도 이유, `fleet status`의 문제에는 `host_unreachable`, `auth_failed`, `timeout`, `github_api`, `unknown` 중 하나가 표시됩니다. [역할과 토큰](panel.ko.md#역할과-토큰)을 참고하세요.
 

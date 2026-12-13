@@ -1049,6 +1049,14 @@ const words = {
   "warm must be between 0 and {n}": "웜 러너 수는 0~{n} 사이여야 합니다.",
   "warm_max_idle_minutes must be between 0 and {n}": "웜 러너 교체 주기는 0~{n}분 사이여야 합니다.",
   "warm runners are not supported on outbound worker {host}": "아웃바운드 워커 {host}에서는 웜 러너를 쓸 수 없습니다.",
+  "warm_timezone {zone} is not an IANA time zone name such as Asia/Seoul": "warm_timezone {zone}은(는) Asia/Seoul 같은 IANA 표준 시간대 이름이 아닙니다.",
+  "warm_schedule may list at most {n} rules": "웜 러너 일정 구간은 최대 {n}개까지 둘 수 있습니다.",
+  "warm_schedule rule {n}: days must be day names such as mon-fri or sat,sun": "웜 러너 일정 구간 {n}: 요일은 mon-fri나 sat,sun 같은 요일 이름이어야 합니다.",
+  "warm_schedule rule {n}: from and to must be times from 00:00 to 23:59": "웜 러너 일정 구간 {n}: 시작과 끝은 00:00~23:59 사이 시각이어야 합니다.",
+  "warm_schedule rule {n}: warm must be between 0 and {max}": "웜 러너 일정 구간 {n}: 웜 러너 수는 0~{max} 사이여야 합니다.",
+  "warm_schedule rules {first} and {second} overlap on {day} at {time}": "웜 러너 일정 구간 {first}과(와) {second}이(가) {day} {time}에 겹칩니다.",
+  "Read the audit log": "감사 로그 읽기",
+  "host.forget": "사라진 호스트 정리",
 };
 
 // Server-originated messages whose dynamic parts are matched by {placeholder}.
@@ -1084,6 +1092,12 @@ const serverPatterns = [
   "warm must be between 0 and {n}",
   "warm_max_idle_minutes must be between 0 and {n}",
   "warm runners are not supported on outbound worker {host}",
+  "warm_timezone {zone} is not an IANA time zone name such as Asia/Seoul",
+  "warm_schedule may list at most {n} rules",
+  "warm_schedule rule {n}: days must be day names such as mon-fri or sat,sun",
+  "warm_schedule rule {n}: from and to must be times from 00:00 to 23:59",
+  "warm_schedule rule {n}: warm must be between 0 and {max}",
+  "warm_schedule rules {first} and {second} overlap on {day} at {time}",
   "worker pool {name}: {detail}",
   // Elastic limit decisions (elastic.go).
   "host surplus is {surplus} CPUs but {lent} are lent; returning {amount} borrowed CPUs",

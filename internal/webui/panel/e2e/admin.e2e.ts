@@ -148,6 +148,41 @@ test.describe("settings", () => {
   });
 });
 
+test.describe("warm schedule", () => {
+  test("a window is added, saved with its time zone, refused with the server's reason and removed by keyboard", async ({ page }) => {
+    await startLive(page, "admin");
+    const bodies: Record<string, unknown>[] = [];
+    await page.route("**/api/settings", (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ json: settings() });
+      bodies.push(route.request().postDataJSON());
+      return text(route, 400, 'worker pool "build": warm_schedule rules 1 and 2 overlap on mon at 09:00');
+    });
+    await page.goto("./#/settings");
+    const schedule = page.getByRole("group", { name: "Warm schedule" });
+    await schedule.getByRole("button", { name: "Add window" }).click();
+    const days = schedule.getByRole("textbox", { name: "Days" });
+    await expect(days).toBeFocused();
+    await expect(days).toHaveValue("mon-fri");
+    await days.fill("sat,sun");
+    await schedule.getByLabel("From").fill("08:30");
+    await schedule.getByLabel("To").fill("02:00"); // ends the next day
+    await schedule.getByRole("spinbutton", { name: "Warm runners" }).fill("4");
+    await schedule.getByRole("textbox", { name: "Time zone" }).fill("Asia/Seoul");
+    await expect(saveBar(page)).toContainText("Unsaved changes: 1");
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(saveBar(page)).toContainText('Not saved: worker pool "build": warm_schedule rules 1 and 2 overlap on mon at 09:00');
+    expect((bodies[0].worker_pools as Record<string, unknown>).build).toMatchObject({
+      warm_schedule: [{ days: "sat,sun", from: "08:30", to: "02:00", warm: 4 }], warm_timezone: "Asia/Seoul",
+    });
+
+    const remove = schedule.getByRole("button", { name: "Remove warm schedule window 1 of build" });
+    await remove.focus();
+    await page.keyboard.press("Enter");
+    await expect(days).toHaveCount(0);
+    await expect(schedule.getByRole("button", { name: "Add window" })).toBeFocused();
+  });
+});
+
 test.describe("settings keyboard", () => {
   test("an invalid field in a closed pool opens it and takes focus", async ({ page }) => {
     const live = await startLive(page, "admin");

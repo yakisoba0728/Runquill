@@ -75,6 +75,7 @@ export function runnerRows(snapshot: Snapshot | null): RunnerRow[] {
 
 export interface PoolRow {
   name: string; hosts: number; ready: number; occupied: number; reserved: number; free: number; limit: number; warm: number; warmTarget: number;
+  warmScheduled: boolean;
 }
 
 /** Host capacity summed per worker pool, before the fleet slot limit applies. */
@@ -82,7 +83,7 @@ export function pools(hosts: Host[]): PoolRow[] {
   const result = new Map<string, PoolRow>();
   for (const host of hosts) {
     const name = host.pool || "default";
-    const pool = result.get(name) ?? { name, hosts: 0, ready: 0, occupied: 0, reserved: 0, free: 0, limit: 0, warm: 0, warmTarget: 0 };
+    const pool = result.get(name) ?? { name, hosts: 0, ready: 0, occupied: 0, reserved: 0, free: 0, limit: 0, warm: 0, warmTarget: 0, warmScheduled: false };
     result.set(name, pool);
     pool.hosts++;
     pool.ready += Number(workerState(host) === "UP");
@@ -92,6 +93,7 @@ export function pools(hosts: Host[]): PoolRow[] {
     pool.free += availableSlots(host);
     pool.warm += host.warm ?? 0;
     pool.warmTarget = Math.max(pool.warmTarget, host.warm_target ?? 0);
+    pool.warmScheduled ||= !!host.warm_scheduled;
   }
   return [...result.values()].sort((a, b) => a.name.localeCompare(b.name));
 }

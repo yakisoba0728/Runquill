@@ -257,6 +257,9 @@ pre.report {
 .pool-grid > .span-half { grid-column: span 3; }
 .pool-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
 .pool-foot > .btn { margin-inline-start: auto; }
+.warm-zone { max-width: 320px; }
+.window-row > .field { flex: 1 1 128px; }
+.window-row > .field:nth-child(4) { flex: 0 1 112px; }
 
 /* Migrate */
 .migrate-form { display: grid; gap: 12px; }

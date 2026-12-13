@@ -1,5 +1,5 @@
 // API tokens (design §3.7, §4.9), every role, with the browser session only. GET/POST /api/tokens, DELETE
-// /api/tokens/{id}. Viewers can issue fleet:read only (the server checks too). A new secret shows once in a copy field;
+// /api/tokens/{id}. Viewers can issue fleet:read only, and only admins audit:read (the server checks too). A new secret shows once in a copy field;
 // Hide token, revoking it or leaving the screen drops it. Ported from the tokens block of v1 team.js. Admins see every
 // member's tokens, 100 a page with a `before` cursor, with an Owner column read from GET /api/team.
 import { Button, DataTable, Field, Input, Select, toast, type Column } from "@yakihyuk0728/stratum-ui";
@@ -52,7 +52,10 @@ const scopes: [string, string][] = [
   ["fleet:read", "Read fleet status"],
   ["hosts:write", "Manage host maintenance"],
   ["jobs:write", "Cancel and retry jobs"],
+  ["audit:read", "Read the audit log"],
 ];
+/** The role a scope needs (panel_controls.go panelPermission). */
+export const scopeRole = (scope: string) => (scope === "audit:read" ? "admin" : scope === "fleet:read" ? "viewer" : "operator");
 const scopeLabel = (scope: string) => t(scopes.find(([value]) => value === scope)?.[1] ?? scope);
 
 export default function Tokens() {
@@ -85,6 +88,7 @@ export default function Tokens() {
   const secretBox = useRef<HTMLElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const operator = can("operator");
+  const permitted = (value: string) => ({ viewer: true, operator, admin }[scopeRole(value)]);
 
   useEffect(() => {
     if (!issued) return;
@@ -148,9 +152,10 @@ export default function Tokens() {
         <Field label={t("Token name")} required className="filter-grow">
           <Input value={name} onChange={(event) => setName(event.currentTarget.value)} maxLength={80} required placeholder={t("Metrics collector")} />
         </Field>
-        <Field label={t("Scope")} description={operator ? undefined : t("Viewers can create read-only tokens.")}>
+        <Field label={t("Scope")} description={t(admin ? "An audit log token reads GET /api/audit only, for runquill audit tail."
+          : operator ? "Only administrators can create audit log tokens." : "Viewers can create read-only tokens.")}>
           <Select value={scope} onValueChange={setScope}
-            options={scopes.map(([value, label]) => ({ value, label: t(label), disabled: value !== "fleet:read" && !operator }))} />
+            options={scopes.map(([value, label]) => ({ value, label: t(label), disabled: !permitted(value) }))} />
         </Field>
         <Field label={t("Valid for days")} required>
           <Input type="number" value={days} onChange={(event) => setDays(event.currentTarget.value)} min={1} max={90} required />

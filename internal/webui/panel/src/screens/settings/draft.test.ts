@@ -45,6 +45,30 @@ describe("settings draft", () => {
     });
   });
 
+  it("round-trips a warm schedule and its time zone, and drops an empty one", () => {
+    const loaded = settings();
+    loaded.policy.worker_pools!.build.warm_schedule = [{ days: "mon-fri", from: "09:00", to: "18:00", warm: 3 }, { from: "22:00", to: "06:00", warm: 0 }];
+    loaded.policy.worker_pools!.build.warm_timezone = "Asia/Seoul";
+    const draft = draftOf(loaded);
+    expect(draft.pools[0].schedule.map(({ days, from, to, warm }) => [days, from, to, warm])).toEqual([
+      ["mon-fri", "09:00", "18:00", "3"], ["", "22:00", "06:00", "0"],
+    ]);
+    expect(listChanges(draft.pools, draftOf(loaded).pools)).toBe(0);
+    let pool = JSON.parse(JSON.stringify(settingsBody(draft).worker_pools.build));
+    expect(pool.warm_schedule).toEqual([{ days: "mon-fri", from: "09:00", to: "18:00", warm: 3 }, { from: "22:00", to: "06:00", warm: 0 }]);
+    expect(pool.warm_timezone).toBe("Asia/Seoul");
+
+    const edited = draftOf(loaded);
+    edited.pools[0].schedule[0] = { ...edited.pools[0].schedule[0], days: " SAT,Sun ", warm: "5" };
+    expect(listChanges(draft.pools, edited.pools)).toBe(1);
+    expect(settingsBody(edited).worker_pools.build.warm_schedule?.[0]).toEqual({ days: "sat,sun", from: "09:00", to: "18:00", warm: 5 });
+
+    Object.assign(edited.pools[0], { schedule: [], timezone: " " });
+    pool = JSON.parse(JSON.stringify(settingsBody(edited).worker_pools.build));
+    expect(pool).not.toHaveProperty("warm_schedule");
+    expect(pool).not.toHaveProperty("warm_timezone");
+  });
+
   it("keeps the privileged default absent and writes a change", () => {
     const draft = draftOf(settings());
     draft.pools[0].privileged = false;

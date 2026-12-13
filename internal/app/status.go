@@ -170,9 +170,11 @@ type statusHost struct {
 	EnrollmentAvailable bool   `json:"enrollment_available,omitempty"`
 	// WorkerCredential is enrolled or file for a registered outbound worker; only enrolled ones can be rotated or revoked.
 	WorkerCredential string `json:"worker_credential,omitempty"`
-	// Warm counts idle warm runners on the host; WarmTarget is its pool's warm setting.
-	Warm       int `json:"warm,omitempty"`
-	WarmTarget int `json:"warm_target,omitempty"`
+	// Warm counts idle warm runners on the host; WarmTarget is its pool's warm count now, which
+	// WarmScheduled marks as set by a warm_schedule window rather than the pool's warm setting.
+	Warm          int  `json:"warm,omitempty"`
+	WarmTarget    int  `json:"warm_target,omitempty"`
+	WarmScheduled bool `json:"warm_scheduled,omitempty"`
 	// LastSeen is when the panel last reached an offline host; only the panel snapshot sets it.
 	LastSeen *time.Time `json:"last_seen,omitempty"`
 }

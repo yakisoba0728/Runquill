@@ -97,6 +97,7 @@ func doctor(ctx context.Context, out io.Writer, repo string, asJSON bool) error 
 	}
 	checkRunnerImageCatalogue(ctx, saved, cfg.runnerImage, report)
 	checkQueueIntegrity(ctx, report)
+	checkStrayHosts(ctx, report, warn)
 	checkManagerSettings(ctx, report, info)
 	if err == nil {
 		api, err := cfg.github()
@@ -169,6 +170,42 @@ func checkQueueIntegrity(ctx context.Context, report func(string, error)) {
 		err = fmt.Errorf("SQLite quick_check found damage: %s. Restore a backup", strings.Join(problems, "; "))
 	}
 	report("queue database integrity", err)
+}
+
+// checkStrayHosts warns about runner hosts that left the configuration but still hold runner
+// leases or untracked slots. The scheduler never reconciles them, so they keep their share of
+// RUNQUILL_MAX_RUNNERS until runquill host forget releases them.
+func checkStrayHosts(ctx context.Context, report func(string, error), warn func(string)) {
+	path := env("RUNQUILL_DB", "runquill.sqlite3")
+	if _, err := os.Stat(path); err != nil {
+		return
+	}
+	db, err := openQueueDB(path, "ro")
+	if err != nil {
+		return // checkQueueIntegrity reports it
+	}
+	defer db.Close()
+	var initialized bool
+	if err := db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='jobs')").Scan(&initialized); err != nil || !initialized {
+		return
+	}
+	configured, err := configuredRunnerHosts(ctx, db)
+	if err != nil {
+		return // the runner backend checks report the configuration
+	}
+	stray, err := strayHosts(ctx, db, configured)
+	if err != nil {
+		report("runner hosts outside the configuration", err)
+		return
+	}
+	for _, name := range slices.Sorted(maps.Keys(stray)) {
+		host := stray[name]
+		if host.leases == 0 && host.untrackedSlots == 0 {
+			continue
+		}
+		warn(fmt.Sprintf("runner host %s is not configured but holds %d runner leases and %d untracked slots that count toward the runner limit; once it is gone for good, run: runquill host forget %s",
+			name, host.leases, host.untrackedSlots, name))
+	}
 }
 
 // checkManagerSettings loads the optional settings that stop the manager at start, using the manager's own
@@ -302,7 +339,7 @@ func reportDoctorPools(pools workerPools, info func(string)) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(pools)) {
 		pool := pools[name]
-		info(fmt.Sprintf("worker pool %q: cache=%t, warm=%d per host", name, pool.Cache, pool.Warm))
+		info(fmt.Sprintf("worker pool %q: cache=%t, %s", name, pool.Cache, describeWarmSchedule(pool)))
 	}
 }
 

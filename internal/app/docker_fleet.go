@@ -303,7 +303,8 @@ func (f *dockerFleet) startOn(ctx context.Context, target, name, jit string) err
 	if err != nil {
 		return err
 	}
-	if host.warm > 0 {
+	// Warm runners may still be waiting while a schedule window sets the target to 0.
+	if host.warm > 0 || host.warmSchedule != nil {
 		image := runnerImageFrom(ctx)
 		if handed, err := f.handoff(ctx, host, name, jit, image != "" && image != host.image); handed || err != nil {
 			return err

@@ -38,8 +38,14 @@ type workerPool struct {
 	Warm int `json:"warm,omitempty"`
 	// WarmMaxIdleMinutes replaces a warm runner no job took; 0 uses defaultWarmMaxIdle.
 	WarmMaxIdleMinutes int `json:"warm_max_idle_minutes,omitempty"`
+	// WarmSchedule sets another warm count during weekly windows in WarmTimezone; see warm_schedule.go.
+	WarmSchedule []warmScheduleRule `json:"warm_schedule,omitempty"`
+	// WarmTimezone is the IANA zone of WarmSchedule's times; empty means UTC.
+	WarmTimezone string `json:"warm_timezone,omitempty"`
 	// PidsLimit caps each runner's processes and threads; 0 uses defaultRunnerPidsLimit and -1 the engine's default.
 	PidsLimit int64 `json:"pids_limit,omitempty"`
+
+	schedule *warmSchedule // WarmSchedule once configurePools has checked it
 }
 
 type workerPools map[string]workerPool
@@ -119,9 +125,15 @@ func (f *dockerFleet) configurePools(raw string) (workerPools, error) {
 		pools[defaultWorkerPool] = workerPool{}
 	}
 	for name, pool := range pools {
-		if err := checkWarmPool(pool); err != nil {
+		schedule, err := compileWarmSchedule(pool)
+		if err == nil {
+			err = checkWarmPool(pool)
+		}
+		if err != nil {
 			return nil, invalidWarmPoolError{fmt.Errorf("worker pool %q: %w", name, err)}
 		}
+		pool.schedule = schedule
+		pools[name] = pool
 	}
 	for i := range f.hosts {
 		host := &f.hosts[i]
@@ -135,10 +147,10 @@ func (f *dockerFleet) configurePools(raw string) (workerPools, error) {
 		if pool.Image != "" {
 			host.image = pool.Image
 		}
-		if pool.Warm > 0 && host.agentName() != "" {
+		if pool.maxWarm() > 0 && host.agentName() != "" {
 			return nil, invalidWarmPoolError{fmt.Errorf("worker pool %q: warm runners are not supported on outbound worker %s", host.pool, host.label())}
 		}
-		host.warm, host.warmMaxIdle = pool.Warm, warmMaxIdle(pool)
+		host.warm, host.warmSchedule, host.warmMaxIdle = pool.Warm, pool.schedule, warmMaxIdle(pool)
 	}
 	return pools, nil
 }

@@ -13,12 +13,12 @@ import { LoadError, Page } from "../../components";
 import { confirm } from "../../dialogs";
 import { fill, t } from "../../i18n";
 import { useLeaveGuard } from "../../router";
-import { draftOf, listChanges, maxPidsLimit, settingsBody, type Draft, type Pool, type Settings, type Worker } from "./draft";
+import { draftOf, listChanges, maxPidsLimit, settingsBody, type Draft, type Pool, type Settings, type WindowRow, type Worker } from "./draft";
 
 let added = 0;
 const newKey = () => "new" + ++added;
 const blankPool = (): Pool => ({
-  key: newKey(), name: "", cpus: "", memory: "", pids: "", warm: "", warmIdle: "", image: "", images: "", hosts: "",
+  key: newKey(), name: "", cpus: "", memory: "", pids: "", warm: "", warmIdle: "", timezone: "", schedule: [], image: "", images: "", hosts: "",
   restrict: false, repositories: "", privileged: true, cache: false, original: {},
 });
 
@@ -115,6 +115,15 @@ export default function SettingsScreen() {
 
   const setWorker = (key: string, patch: Partial<Worker>) => setWorkers((list) => list.map((w) => (w.key === key ? { ...w, ...patch } : w)));
   const setPool = (key: string, patch: Partial<Pool>) => setPools((list) => list.map((p) => (p.key === key ? { ...p, ...patch } : p)));
+  const setWindow = (pool: string, key: string, patch: Partial<WindowRow>) => setPools((list) => list.map((p) => (p.key !== pool ? p
+    : { ...p, schedule: p.schedule.map((w) => (w.key === key ? { ...w, ...patch } : w)) })));
+  // Focus moves to the next window, the previous one, or the add button, as for workers and pools.
+  const removeWindow = (pool: Pool, entry: WindowRow) => {
+    const i = pool.schedule.findIndex((w) => w.key === entry.key);
+    const next = pool.schedule[i + 1] ?? pool.schedule[i - 1];
+    setPool(pool.key, { schedule: pool.schedule.filter((w) => w.key !== entry.key) });
+    focusLater(next ? `[data-entry="s-${next.key}"] input` : `#add-window-${pool.key}`);
+  };
 
   // Removing asks first when the entry has a name, then moves focus to the next entry, the previous one, or the add button.
   const removeEntry = async <T extends { key: string }>(list: T[], entry: T, name: string, question: string, set: (next: T[]) => void,
@@ -240,6 +249,47 @@ export default function SettingsScreen() {
                           <Input type="number" min={0} step={1} placeholder="30" value={pool.warmIdle}
                             onChange={(event) => setPool(pool.key, { warmIdle: event.currentTarget.value })} />
                         </Field>
+                        <Fieldset className="span-all warm-schedule" legend={t("Warm schedule")} description={t(
+                          "Keep another number of warm runners per host during weekly windows. Outside them the pool keeps its warm runners per host. Days take names such as mon-fri or sat,sun, and empty means every day. A window that ends before it starts runs into the next day, and one that ends when it starts lasts 24 hours. Windows may not overlap.")}>
+                          <Field label={t("Time zone")} className="warm-zone" description={t("An IANA name such as Asia/Seoul. Empty uses UTC.")}>
+                            <Input className="font-mono" maxLength={64} placeholder="UTC" spellCheck={false} autoComplete="off" value={pool.timezone}
+                              onChange={(event) => setPool(pool.key, { timezone: event.currentTarget.value })} />
+                          </Field>
+                          {pool.schedule.length > 0 && (
+                            <ul className="entry-list">
+                              {pool.schedule.map((entry, i) => (
+                                <li key={entry.key} className="worker-row window-row" data-entry={"s-" + entry.key}>
+                                  <Field label={t("Days")}>
+                                    <Input className="font-mono" maxLength={64} placeholder={t("Every day")} spellCheck={false} autoComplete="off"
+                                      value={entry.days} onChange={(event) => setWindow(pool.key, entry.key, { days: event.currentTarget.value })} />
+                                  </Field>
+                                  <Field label={t("From")} required>
+                                    <Input type="time" required value={entry.from}
+                                      onChange={(event) => setWindow(pool.key, entry.key, { from: event.currentTarget.value })} />
+                                  </Field>
+                                  <Field label={t("To")} required>
+                                    <Input type="time" required value={entry.to}
+                                      onChange={(event) => setWindow(pool.key, entry.key, { to: event.currentTarget.value })} />
+                                  </Field>
+                                  <Field label={t("Warm runners")} required>
+                                    <Input type="number" inputMode="numeric" min={0} max={100} step={1} required value={entry.warm}
+                                      onChange={(event) => setWindow(pool.key, entry.key, { warm: event.currentTarget.value })} />
+                                  </Field>
+                                  <Button type="button" variant="secondary" size="sm"
+                                    aria-label={t("Remove warm schedule window {n} of {name}", { n: i + 1, name: pool.name || t("New pool") })}
+                                    onClick={() => removeWindow(pool, entry)}>{t("Remove")}</Button>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          <div>
+                            <Button id={"add-window-" + pool.key} type="button" variant="secondary" size="sm" onClick={() => {
+                              const entry = { key: newKey(), days: "mon-fri", from: "09:00", to: "18:00", warm: "1" };
+                              setPool(pool.key, { schedule: [...pool.schedule, entry] });
+                              focusLater(`[data-entry="s-${entry.key}"] input`);
+                            }}>{t("Add window")}</Button>
+                          </div>
+                        </Fieldset>
                         <Field label={t("Pool runner image")} className="span-all">
                           <Input className="font-mono" maxLength={256} placeholder={t("Use default image")} spellCheck={false} value={pool.image}
                             onChange={(event) => setPool(pool.key, { image: event.currentTarget.value })} />

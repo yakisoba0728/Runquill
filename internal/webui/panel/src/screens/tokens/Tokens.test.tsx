@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmHost } from "../../dialogs";
 import { setUser } from "../../session";
 import type { Role } from "../../types";
-import Tokens from "./Tokens";
+import Tokens, { scopeRole } from "./Tokens";
 
 // jsdom has no modal <dialog> or matchMedia.
 HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
@@ -97,5 +97,14 @@ describe("API tokens", () => {
     await screen.findByText("token-200");
     expect(screen.queryByRole("columnheader", { name: "Owner" })).toBeNull();
     expect(requested.some((path) => path.startsWith("./api/team"))).toBe(false);
+  }, 30000);
+
+  it("offers the audit log scope to administrators only, as the server does", async () => {
+    expect(["fleet:read", "hosts:write", "jobs:write", "audit:read"].map(scopeRole)).toEqual(["viewer", "operator", "operator", "admin"]);
+    show("operator");
+    expect(await screen.findByText("Only administrators can create audit log tokens.")).toBeTruthy();
+    cleanup();
+    show("admin");
+    expect(await screen.findByText("An audit log token reads GET /api/audit only, for runquill audit tail.")).toBeTruthy();
   }, 30000);
 });

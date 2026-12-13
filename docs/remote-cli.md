@@ -34,9 +34,9 @@ runquill jobs list --token-file ~/.config/runquill/token --outcome failed --sinc
 | `elastic` | `fleet:read` | The [elastic limits](elastic-limits.md) mode, per-host surplus, runner limits and the newest 20 resize decisions. |
 | `hosts cordon HOST`, `hosts uncordon HOST` | `hosts:write` | Pause or resume new assignments to a host from `hosts list`. |
 | `jobs cancel JOB_ID`, `jobs retry JOB_ID` | `jobs:write` | Fail a job that waits without a runner, or clear its retry delay. |
-| `audit tail [--limit 1-200]` | none | Always refused: the audit log needs an administrator session, which no token scope grants. Use the panel. |
+| `audit tail [--limit 1-200]` | `audit:read` | The newest audit log entries, oldest first: time, actor, action and target. |
 
-`hosts:write` and `jobs:write` tokens need an operator or administrator owner. Because a token has one scope, reading and changing the fleet needs two tokens.
+`hosts:write` and `jobs:write` tokens need an operator or administrator owner, and `audit:read` tokens an administrator owner. Because a token has one scope, reading and changing the fleet needs two tokens.
 
 The panel answers API tokens with error codes instead of raw error text, so host errors, retry reasons and the problems in `fleet status` read `host_unreachable`, `auth_failed`, `timeout`, `github_api` or `unknown`. See [roles and tokens](panel.md#roles-and-tokens).
 
