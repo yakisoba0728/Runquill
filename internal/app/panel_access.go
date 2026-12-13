@@ -83,7 +83,7 @@ CREATE TABLE IF NOT EXISTS panel_tokens (
     digest BLOB NOT NULL UNIQUE,
     user_id INTEGER NOT NULL,
     name TEXT NOT NULL,
-    scope TEXT NOT NULL CHECK (scope IN ('fleet:read','hosts:write','jobs:write')),
+    scope TEXT NOT NULL CHECK (scope IN ('fleet:read','hosts:write','jobs:write','audit:read')),
     expires_at INTEGER NOT NULL,
     created_at INTEGER NOT NULL
 );
@@ -98,11 +98,13 @@ CREATE TABLE IF NOT EXISTS panel_audit (
 `
 
 // widenPanelTokenScopes rebuilds a panel_tokens table created before the
-// jobs:write scope, because SQLite cannot alter a CHECK constraint in place.
+// jobs:write or audit:read scope, because SQLite cannot alter a CHECK
+// constraint in place. An older release reads the rebuilt table unchanged and
+// refuses audit:read tokens as an unknown scope.
 func widenPanelTokenScopes(ctx context.Context, db *sql.DB) error {
 	var definition string
 	err := db.QueryRowContext(ctx, "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'panel_tokens'").Scan(&definition)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && strings.Contains(definition, "'jobs:write'") {
+	if errors.Is(err, sql.ErrNoRows) || err == nil && strings.Contains(definition, "'audit:read'") {
 		return nil
 	}
 	if err != nil {
@@ -120,7 +122,7 @@ CREATE TABLE panel_tokens (
     digest BLOB NOT NULL UNIQUE,
     user_id INTEGER NOT NULL,
     name TEXT NOT NULL,
-    scope TEXT NOT NULL CHECK (scope IN ('fleet:read','hosts:write','jobs:write')),
+    scope TEXT NOT NULL CHECK (scope IN ('fleet:read','hosts:write','jobs:write','audit:read')),
     expires_at INTEGER NOT NULL,
     created_at INTEGER NOT NULL
 );

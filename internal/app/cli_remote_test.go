@@ -290,25 +290,32 @@ func TestRemoteCommandValidatesArguments(t *testing.T) {
 	}
 }
 
-// Tokens cannot read the audit log, so the CLI refuses before sending anything
-// instead of asking the server to grant more.
+// Every remote command maps to a token scope. A command whose permission no
+// scope reaches is refused before anything is sent, instead of asking the
+// server to grant more.
 func TestRemoteCommandsTokensCannotCallExplainWhy(t *testing.T) {
+	for name, spec := range remoteCommands {
+		if !panelTokenCanCall(spec.permission) {
+			t.Errorf("runquill %s needs %q, which no token scope reaches", name, spec.permission)
+		}
+	}
+	previous := remoteTokenCanCall
+	remoteTokenCanCall = func(string) bool { return false }
+	t.Cleanup(func() { remoteTokenCanCall = previous })
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { requests++ }))
 	defer server.Close()
 	t.Setenv("RUNQUILL_URL", server.URL)
 	t.Setenv("RUNQUILL_TOKEN", testAPIToken)
-	for _, args := range [][]string{{"audit", "tail"}} {
-		_, code, stdout, stderr := runRemote(t, args...)
-		if code != 1 || stdout != "" || !strings.Contains(stderr, "not to API tokens") {
-			t.Errorf("%v: code %d, stdout %q, stderr %q", args, code, stdout, stderr)
-		}
+	_, code, stdout, stderr := runRemote(t, "audit", "tail")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "not to API tokens") {
+		t.Errorf("audit tail: code %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	if requests != 0 {
-		t.Fatalf("the CLI sent %d requests for commands tokens cannot call", requests)
+		t.Fatalf("the CLI sent %d requests for a command tokens cannot call", requests)
 	}
-	if panelTokenCanCall("admin") || panelTokenCanCall("browser") ||
-		!panelTokenCanCall("fleet:read") || !panelTokenCanCall("hosts:write") || !panelTokenCanCall("jobs:write") {
+	if panelTokenCanCall("admin") || panelTokenCanCall("browser") || !panelTokenCanCall("fleet:read") ||
+		!panelTokenCanCall("hosts:write") || !panelTokenCanCall("jobs:write") || !panelTokenCanCall("audit:read") {
 		t.Fatal("panelTokenCanCall disagrees with panelPermission")
 	}
 }
@@ -619,11 +626,8 @@ func TestRemoteHostCordonAgainstPanel(t *testing.T) {
 	}
 }
 
-// If the panel ever grants tokens these permissions, the commands already work.
-func TestRemoteAuditAndJobChangesWhenTokensMayCall(t *testing.T) {
-	previous := remoteTokenCanCall
-	remoteTokenCanCall = func(string) bool { return true }
-	t.Cleanup(func() { remoteTokenCanCall = previous })
+// audit tail reads GET /api/audit with an audit:read token; jobs changes use jobs:write.
+func TestRemoteAuditAndJobChanges(t *testing.T) {
 	var calls []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls = append(calls, r.Method+" "+r.URL.RequestURI())

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// A database created before jobs:write keeps its tokens and accepts the new scope.
+// A database created before jobs:write and audit:read keeps its tokens and accepts the new scopes.
 func TestPanelTokenScopeMigrationKeepsTokens(t *testing.T) {
 	db, err := sql.Open("sqlite", "file:"+t.TempDir()+"/panel.sqlite3")
 	if err != nil {
@@ -35,6 +35,9 @@ INSERT INTO panel_tokens (id, digest, user_id, name, scope, expires_at, created_
 	}
 	if id, _ := result.LastInsertId(); id <= 7 {
 		t.Fatalf("token id %d reused", id)
+	}
+	if _, err := db.Exec("INSERT INTO panel_tokens (digest, user_id, name, scope, expires_at, created_at) VALUES (x'04', 3, 'audit', 'audit:read', 9, 1)"); err != nil {
+		t.Fatalf("audit:read rejected after migration: %v", err)
 	}
 	if _, err := db.Exec("INSERT INTO panel_tokens (digest, user_id, name, scope, expires_at, created_at) VALUES (x'03', 3, 'bad', 'admin', 9, 1)"); err == nil {
 		t.Fatal("unknown scope accepted")

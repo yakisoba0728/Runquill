@@ -54,15 +54,18 @@
 | 운영 화면 보기, `fleet:read` 토큰 만들기 | 예 | 예 | 예 |
 | 호스트 일시 중지·재개, 대기 중인 작업 취소·재시도, `hosts:write`와 `jobs:write` 토큰 만들기 | | 예 | 예 |
 | 러너 로그 보기(로그인한 세션만) | | 예 | 예 |
-| 팀, 감사 기록, 설정, 사용량 비용 단가, 마이그레이션, 백업, 대기열 백업 다운로드, 저장소 점검 | | | 예 |
+| 팀, 감사 기록, 설정, 사용량 비용 단가, 마이그레이션, 백업, 대기열 백업 다운로드, 저장소 점검, `audit:read` 토큰 만들기 | | | 예 |
 
-토큰에는 범위가 정확히 하나 있고, 그 범위의 경로만 호출할 수 있습니다. `hosts:write`나 `jobs:write` 토큰으로는 운영 현황을 읽을 수 없습니다. 러너 로그, 워크플로 이전, 백업처럼 브라우저 전용이거나 관리자 전용인 경로에는 어떤 토큰도 쓸 수 없습니다.
+토큰에는 범위가 정확히 하나 있고, 그 범위의 경로만 호출할 수 있습니다. `hosts:write`, `jobs:write`, `audit:read` 토큰으로는 운영 현황을 읽을 수 없습니다. 러너 로그, 팀, 설정, 워크플로 이전, 백업처럼 브라우저 전용 경로나 그 밖의 관리자 경로에는 어떤 토큰도 쓸 수 없습니다.
 
 | 범위 | 경로 |
 | --- | --- |
 | `fleet:read` | `GET /snapshot`, `GET /api/events`, `GET /api/jobs`, `GET /api/jobs/{id}`, `GET /api/elastic`, `GET /api/hosts/resources`, `GET /api/usage`, `GET /api/usage/rightsizing`, `POST /mcp` |
 | `hosts:write` | `POST /api/hosts/cordon` |
 | `jobs:write` | `POST /api/jobs/{id}/cancel`, `POST /api/jobs/{id}/retry` |
+| `audit:read` | `GET /api/audit`. [`runquill audit tail`](remote-cli.ko.md)이나 로그 수집기에 씁니다. |
+
+`audit:read`는 관리자 경로에 닿는 유일한 토큰이며 감사 기록 읽기만 할 수 있습니다. 관리자만 만들 수 있고, 요청할 때마다 소유자가 여전히 관리자여야 하며, 소유자의 역할을 낮추면 새 역할이 허용하지 않는 다른 토큰처럼 삭제됩니다. 감사 기록에는 **감사 기록** 화면과 같은 항목(설정 변경, 호스트 이름 포함)이 있으므로 관리자 자격 증명처럼 다루세요.
 
 API 토큰은 원문 오류 대신 오류 코드를 받습니다. 오류 원문에는 호스트 이름, 경로, 엔진 출력이 들어갈 수 있으므로, `GET /snapshot`, `GET /api/events`, `GET /api/jobs`, `GET /api/jobs/{id}`의 `docker_error`, 호스트 `error`, 작업 `retry_reason`과 `pool_error`, 재시도나 검증 오류를 그대로 옮긴 진단 `message`, 만료된 작업의 `failure`에 인용된 마지막 오류에는 `host_unreachable`, `auth_failed`, `timeout`, `github_api`, `unknown` 중 하나가 들어갑니다. Runquill 자체의 대기 사유는 `runner_image_pending`, `runner_image_rejected`, `waiting_for_github_queue`로 표시됩니다. 로그인한 패널 세션은 원문을 그대로 봅니다. 자세한 내용은 매니저 로그나 패널에서 확인하세요.
 

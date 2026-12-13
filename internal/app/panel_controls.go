@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -49,7 +50,8 @@ func panelPermission(user panelIdentity, required string) bool {
 		return true
 	case "hosts:write", "jobs:write":
 		return user.Role == "operator" || user.Role == "admin"
-	case "admin":
+	case "admin", "audit:read":
+		// audit:read is the one administrator route a token may reach: reading the audit log.
 		return user.Role == "admin"
 	default:
 		return false
@@ -70,7 +72,8 @@ func (a *panelAccess) register(mux *http.ServeMux, panel *panelState) {
 	mux.HandleFunc("GET /api/tokens", a.require("browser", a.tokens))
 	mux.HandleFunc("POST /api/tokens", a.require("browser", a.createToken))
 	mux.HandleFunc("DELETE /api/tokens/{id}", a.require("browser", a.revokeToken))
-	mux.HandleFunc("GET /api/audit", a.require("admin", a.audit))
+	// An admin session passes as well; an audit:read token reaches no other route.
+	mux.HandleFunc("GET /api/audit", a.require("audit:read", a.audit))
 	mux.HandleFunc("POST /api/backup", a.require("admin", a.downloadBackup))
 	mux.HandleFunc("POST /api/diagnose", a.require("admin", panelDiagnose))
 	if panel.operations != nil {
@@ -199,7 +202,7 @@ func (a *panelAccess) logoutOthers(w http.ResponseWriter, r *http.Request, user 
 // dropOutOfScopeTokens deletes a member's API tokens whose scope the role no
 // longer permits, so a later promotion does not bring them back.
 func dropOutOfScopeTokens(ctx context.Context, tx *sql.Tx, id int64, role string) error {
-	for _, scope := range []string{"fleet:read", "hosts:write", "jobs:write"} {
+	for _, scope := range panelTokenScopes {
 		if panelPermission(panelIdentity{Role: role}, scope) {
 			continue
 		}
@@ -391,7 +394,7 @@ func (a *panelAccess) createToken(w http.ResponseWriter, r *http.Request, user p
 		http.Error(w, "Use a token name and an expiry between 1 and 90 days.", http.StatusBadRequest)
 		return
 	}
-	if (input.Scope != "fleet:read" && input.Scope != "hosts:write" && input.Scope != "jobs:write") || !panelPermission(user, input.Scope) {
+	if !slices.Contains(panelTokenScopes, input.Scope) || !panelPermission(user, input.Scope) {
 		http.Error(w, "Choose a token scope that your role permits.", http.StatusForbidden)
 		return
 	}

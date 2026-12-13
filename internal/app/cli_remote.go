@@ -21,7 +21,7 @@ import (
 )
 
 // panelTokenScopes are the scopes POST /api/tokens can grant.
-var panelTokenScopes = []string{"fleet:read", "hosts:write", "jobs:write"}
+var panelTokenScopes = []string{"fleet:read", "hosts:write", "jobs:write", "audit:read"}
 
 // panelTokenCanCall reports whether any token scope reaches a permission, using
 // the same check the panel applies, so the CLI never offers what tokens cannot do.
@@ -109,7 +109,7 @@ var remoteCommands = map[string]remoteCommandSpec{
 	"hosts uncordon": {permission: "hosts:write", args: []string{"HOST"}, validate: validateHost, run: func(ctx context.Context, c *apiClient, o *remoteOptions, args []string, out io.Writer) error {
 		return runHostCordon(ctx, c, o, args[0], false, out)
 	}},
-	"audit tail": {permission: "admin", define: func(f *flag.FlagSet, o *remoteOptions) {
+	"audit tail": {permission: "audit:read", define: func(f *flag.FlagSet, o *remoteOptions) {
 		f.IntVar(&o.limit, "limit", 20, "number of entries to show (1-200)")
 	}, validate: func(o *remoteOptions, _ []string) error {
 		if o.limit < 1 || o.limit > 200 {

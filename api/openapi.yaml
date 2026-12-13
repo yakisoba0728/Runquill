@@ -171,8 +171,8 @@ components:
           description: Token expiration as Unix seconds.
     TokenScope:
       type: string
-      enum: ['fleet:read', 'hosts:write', 'jobs:write']
-      description: 'fleet:read can call GET /snapshot, GET /api/events, GET /api/jobs, GET /api/jobs/{id}, GET /api/elastic, GET /api/hosts/resources, GET /api/usage, GET /api/usage/rightsizing and POST /mcp; hosts:write can call POST /api/hosts/cordon; jobs:write can call POST /api/jobs/{id}/cancel and POST /api/jobs/{id}/retry. A token reaches only its own scope, so a hosts:write or jobs:write token cannot read the fleet. hosts:write and jobs:write need an operator or admin owner.'
+      enum: ['fleet:read', 'hosts:write', 'jobs:write', 'audit:read']
+      description: 'fleet:read can call GET /snapshot, GET /api/events, GET /api/jobs, GET /api/jobs/{id}, GET /api/elastic, GET /api/hosts/resources, GET /api/usage, GET /api/usage/rightsizing and POST /mcp; hosts:write can call POST /api/hosts/cordon; jobs:write can call POST /api/jobs/{id}/cancel and POST /api/jobs/{id}/retry; audit:read can call GET /api/audit. A token reaches only its own scope, so a hosts:write, jobs:write or audit:read token cannot read the fleet. hosts:write and jobs:write need an operator or admin owner, and audit:read an admin owner; lowering the owner''s role deletes tokens the new role does not permit.'
     TokenCreate:
       type: object
       additionalProperties: false
@@ -1946,10 +1946,11 @@ paths:
     get:
       operationId: listAudit
       tags: [operations]
-      summary: Audit log, newest first.
-      x-runquill-permission: admin
+      summary: Audit log, newest first. An administrator session or an audit:read token, which reaches no other route.
+      x-runquill-permission: audit:read
       security:
         - sessionCookie: []
+        - bearerToken: []
       parameters:
         - name: action
           in: query

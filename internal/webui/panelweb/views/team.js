@@ -9,6 +9,7 @@ const scopes = [
   ["fleet:read", "Read fleet status"],
   ["hosts:write", "Manage host maintenance"],
   ["jobs:write", "Cancel and retry jobs"],
+  ["audit:read", "Read the audit log"],
 ];
 const scopeLabel = (scope) => tr(scopes.find(([value]) => value === scope)?.[1] || scope);
 const memberName = (member) => member.login ? "@" + member.login : tr("GitHub ID {id}", { id: member.github_id });
@@ -40,7 +41,9 @@ function tokensBlock(ctx) {
       issued.hidden = true;
     }), copied);
   const scope = select("scope", scopes);
-  for (const option of scope.options) option.disabled = option.value !== "fleet:read" && !ctx.can("operator");
+  for (const option of scope.options) {
+    option.disabled = option.value === "audit:read" ? !ctx.can("admin") : option.value !== "fleet:read" && !ctx.can("operator");
+  }
   const form = h("form", { class: "toolbar", "aria-label": tr("Create an API token") },
     field("Token name", h("input", { name: "name", maxLength: 80, required: true, placeholder: tr("Metrics collector") }), { grow: true }),
     field("Scope", scope),

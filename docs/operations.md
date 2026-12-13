@@ -81,15 +81,16 @@ For release installs, omit the image override and use `--no-build` with the same
 | --- | --- |
 | Viewer | View the overview, queue, job history, runners, hosts and pools, and usage. Create `fleet:read` API tokens. |
 | Operator | Viewer access plus pause and resume host assignments, cancel or retry waiting jobs, read runner logs, and create `hosts:write` and `jobs:write` tokens. |
-| Admin | Operator access plus enroll or disable team users, see and revoke every token, change settings and usage cost rates, migrate workflows, view backup status, download queue backups, check repositories, and read audit history. |
+| Admin | Operator access plus enroll or disable team users, see and revoke every token, change settings and usage cost rates, migrate workflows, view backup status, download queue backups, check repositories, and read audit history. Create `audit:read` API tokens. |
 
-Team users sign in with their enrolled GitHub account. Administrators add a teammate by GitHub login or numeric account ID. The panel resolves a login to its account ID through GitHub's public users API and accepts only user accounts. Tokens expire after 1–90 days, have one scope, and can be revoked from the panel. The secret is shown only when issued. Send it as `Authorization: Bearer <token>`. A token reaches only the routes of its own scope, so reading and changing the fleet needs two tokens. Tokens never reach runner logs, migration, backups or other administrator routes. The [API description](../api/openapi.yaml) documents every route.
+Team users sign in with their enrolled GitHub account. Administrators add a teammate by GitHub login or numeric account ID. The panel resolves a login to its account ID through GitHub's public users API and accepts only user accounts. Tokens expire after 1–90 days, have one scope, and can be revoked from the panel. The secret is shown only when issued. Send it as `Authorization: Bearer <token>`. A token reaches only the routes of its own scope, so reading and changing the fleet needs two tokens. Tokens never reach runner logs, migration, backups or other administrator routes, except that an `audit:read` token reads the audit log. The [API description](../api/openapi.yaml) documents every route.
 
 | Scope | Routes |
 | --- | --- |
 | `fleet:read` | `GET /snapshot`, `GET /api/events`, `GET /api/jobs`, `GET /api/jobs/{id}`, `GET /api/elastic`, `GET /api/hosts/resources`, `GET /api/usage`, `GET /api/usage/rightsizing`, `POST /mcp` |
 | `hosts:write` | `POST /api/hosts/cordon` with `{"host":"local","cordoned":true}`. Pausing a host does not interrupt its active runners. |
 | `jobs:write` | `POST /api/jobs/{id}/cancel`, `POST /api/jobs/{id}/retry` |
+| `audit:read` | `GET /api/audit`. Only administrators can create it, and lowering the owner's role deletes it. |
 
 **Job history** lists jobs newest first with their outcome: waiting, running, finished or failed. Filter it by repository, outcome, and the last hour, 24 hours or 7 days. Runquill keeps finished jobs for seven days, and job logs stay on GitHub. `GET /api/jobs` returns the same rows and accepts `repository`, `outcome`, `since` and `until` (Unix seconds), `limit` (up to 100), and the `next` cursor as `before`. Each row also carries GitHub's own result for the job in `github_conclusion` (such as `success`, `failure` or `cancelled`) once GitHub reports it, with `workflow_name` and `head_branch`. Runquill reads it from the `workflow_job` completed webhook, or asks GitHub for it when a runner exits, so polling-only installations record it too. A running job that no Runquill runner holds, such as one taken by another runner with the same label, is checked on GitHub once it has been unchanged for 5 minutes, then again after as long as it has been unchanged, at most hourly.
 
@@ -125,7 +126,7 @@ Operators and administrators can read or follow the container output of a runner
 
 ## Remote CLI
 
-Run `runquill fleet status`, `jobs list`, `jobs show`, `runners list`, `hosts list`, `pools list`, `usage`, `usage --rightsizing`, `elastic`, `hosts cordon`, `hosts uncordon`, `jobs cancel` and `jobs retry` from any machine against the panel API. Set `RUNQUILL_URL` to the panel origin and pass a token through `RUNQUILL_TOKEN` or `--token-file`, and add `--json` for scripts. Each command needs the matching token scope, and `audit tail` always needs the web panel because no token can read the audit log. [Remote CLI guide](remote-cli.md)
+Run `runquill fleet status`, `jobs list`, `jobs show`, `runners list`, `hosts list`, `pools list`, `usage`, `usage --rightsizing`, `elastic`, `hosts cordon`, `hosts uncordon`, `jobs cancel`, `jobs retry` and `audit tail` from any machine against the panel API. Set `RUNQUILL_URL` to the panel origin and pass a token through `RUNQUILL_TOKEN` or `--token-file`, and add `--json` for scripts. Each command needs the matching token scope; `audit tail` needs an `audit:read` token, which only an administrator can create. [Remote CLI guide](remote-cli.md)
 
 ## MCP for coding agents
 

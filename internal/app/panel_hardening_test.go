@@ -112,6 +112,37 @@ func TestPanelRoleDowngradeDeletesOutOfScopeTokens(t *testing.T) {
 	h.expect(h.do("GET", "/snapshot", "", read, nil), 200)
 }
 
+// audit:read reaches GET /api/audit and nothing else, only administrators can
+// issue it, and lowering an administrator's role deletes it.
+func TestPanelAuditReadTokenStaysInScope(t *testing.T) {
+	h := newPanelHarness(t)
+	admin := h.signIn(101, "admin")
+	second := h.signIn(103, "admin")
+	operator := h.signIn(102, "operator")
+	h.expect(h.do("POST", "/api/tokens", `{"name":"siem","scope":"audit:read","days":7}`, "", operator), 403)
+	audit, read := h.token(second, "audit:read"), h.token(second, "fleet:read")
+
+	rec := h.do("GET", "/api/audit?limit=5", "", audit, nil)
+	h.expect(rec, 200)
+	if !strings.Contains(rec.Body.String(), `"token.create"`) {
+		t.Fatalf("audit:read token read %s", rec.Body)
+	}
+	for _, route := range [][2]string{{"GET", "/snapshot"}, {"GET", "/api/events"}, {"GET", "/api/jobs"}, {"GET", "/api/team"},
+		{"GET", "/api/tokens"}, {"POST", "/api/backup"}, {"POST", "/api/hosts/cordon"}, {"POST", "/api/logout/others"}} {
+		h.expect(h.do(route[0], route[1], "", audit, nil), 403)
+	}
+	h.expect(h.do("GET", "/api/audit", "", read, nil), 403)
+	h.expect(h.do("GET", "/api/audit", "", "", operator), 403)
+	h.expect(h.do("GET", "/api/audit", "", "", admin), 200)
+
+	// A demoted owner loses the token at once, and promotion does not bring it back.
+	h.expect(h.do("PUT", "/api/team/103", `{"role":"operator","disabled":false}`, "", admin), 204)
+	h.expect(h.do("GET", "/api/audit", "", audit, nil), 401)
+	h.expect(h.do("PUT", "/api/team/103", `{"role":"admin","disabled":false}`, "", admin), 204)
+	h.expect(h.do("GET", "/api/audit", "", audit, nil), 401)
+	h.expect(h.do("GET", "/snapshot", "", read, nil), 200)
+}
+
 func TestPanelLogoutOthersKeepsCurrentSession(t *testing.T) {
 	h := newPanelHarness(t)
 	current, other := h.signIn(101, "admin"), h.signIn(101, "admin")
