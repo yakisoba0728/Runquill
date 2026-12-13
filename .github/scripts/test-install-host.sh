@@ -16,7 +16,7 @@ status=0
 container=
 
 cleanup() {
-    if [ -n "$container" ]; then docker rm -f "$container" >/dev/null 2>&1 || true; fi
+    if [ -n "$container" ]; then docker rm -fv "$container" >/dev/null 2>&1 || true; fi
 }
 trap cleanup EXIT
 
