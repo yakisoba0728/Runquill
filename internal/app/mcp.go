@@ -173,13 +173,6 @@ func mcpHeaderValue(raw string) (string, bool) {
 }
 
 func (s *mcpServer) serve(w http.ResponseWriter, r *http.Request, _ panelIdentity) {
-	select {
-	case s.slots <- struct{}{}:
-		defer func() { <-s.slots }()
-	default:
-		mcpWriteError(w, http.StatusTooManyRequests, nil, rpcInternalError, "Too many MCP requests are running. Try again shortly.", nil)
-		return
-	}
 	if mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mediaType != "application/json" {
 		mcpWriteError(w, http.StatusUnsupportedMediaType, nil, rpcInvalidRequest, "Send the JSON-RPC message as application/json.", nil)
 		return
@@ -192,6 +185,15 @@ func (s *mcpServer) serve(w http.ResponseWriter, r *http.Request, _ panelIdentit
 			return
 		}
 		mcpWriteError(w, http.StatusBadRequest, nil, rpcParseError, "Could not read the MCP request.", nil)
+		return
+	}
+	// Take a slot only once the size-limited body is in, so clients that send slowly cannot hold
+	// every slot while they upload.
+	select {
+	case s.slots <- struct{}{}:
+		defer func() { <-s.slots }()
+	default:
+		mcpWriteError(w, http.StatusTooManyRequests, nil, rpcInternalError, "Too many MCP requests are running. Try again shortly.", nil)
 		return
 	}
 	body = bytes.TrimSpace(body)

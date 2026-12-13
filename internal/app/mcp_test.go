@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -599,9 +600,45 @@ func TestMCPAuthOriginAndTransportErrors(t *testing.T) {
 	server := &mcpServer{slots: make(chan struct{}, 1), now: time.Now}
 	server.slots <- struct{}{}
 	rec = httptest.NewRecorder()
-	server.serve(rec, httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(string(discover))), panelIdentity{Scope: "fleet:read"})
+	busy := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(string(discover)))
+	busy.Header.Set("Content-Type", "application/json")
+	server.serve(rec, busy, panelIdentity{Scope: "fleet:read"})
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("busy: %d", rec.Code)
+	}
+}
+
+// A client that sends its body slowly must not hold an in-flight slot while it uploads, or a few
+// such requests would refuse every other MCP call.
+func TestMCPSlowBodyHoldsNoSlot(t *testing.T) {
+	server := &mcpServer{slots: make(chan struct{}, 1), now: time.Now}
+	request := func(body io.Reader) *http.Request {
+		req := httptest.NewRequest(http.MethodPost, "/mcp", body)
+		req.Header.Set("Content-Type", "application/json")
+		return req
+	}
+	slow, upload := io.Pipe()
+	done := make(chan int, 1)
+	go func() {
+		rec := httptest.NewRecorder()
+		server.serve(rec, request(slow), panelIdentity{Scope: "fleet:read"})
+		done <- rec.Code
+	}()
+	// The write returns once the slow request's handler reads it, so that handler is mid-body now.
+	if _, err := upload.Write([]byte(`{"jsonrpc":"2.0",`)); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	server.serve(rec, request(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`)), panelIdentity{Scope: "fleet:read"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("a request with its whole body was refused while another uploaded slowly: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := upload.Write([]byte(`"id":2,"method":"initialize"}`)); err != nil {
+		t.Fatal(err)
+	}
+	upload.Close()
+	if code := <-done; code != http.StatusOK {
+		t.Fatalf("slow request: %d", code)
 	}
 }
 

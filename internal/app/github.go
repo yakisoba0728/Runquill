@@ -324,7 +324,7 @@ func (g *github) send(ctx context.Context, method, path, token string, body any,
 		defer res.Body.Close()
 		apiErr := &githubError{method: method, path: path, status: res.StatusCode}
 		if res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusTooManyRequests {
-			apiErr.retryAt = githubRateLimit(res, time.Now())
+			apiErr.retryAt = githubRateLimit(res, time.Now(), g.clockSkew())
 			g.backoff(apiErr.retryAt)
 		}
 		if res.StatusCode == http.StatusUnauthorized {
@@ -335,13 +335,19 @@ func (g *github) send(ctx context.Context, method, path, token string, body any,
 	return res, nil
 }
 
-func githubRateLimit(res *http.Response, now time.Time) time.Time {
+// githubRateLimit returns when a refused request may be sent again, by the local clock. skew is how
+// far GitHub's clock is ahead of the local one: X-RateLimit-Reset is an epoch time by GitHub's clock.
+// The Date header that skew comes from has whole seconds, so a second either way is rounding.
+func githubRateLimit(res *http.Response, now time.Time, skew time.Duration) time.Time {
+	if skew.Abs() <= time.Second {
+		skew = 0
+	}
 	if seconds, err := strconv.Atoi(res.Header.Get("Retry-After")); err == nil && seconds > 0 {
 		return now.Add(time.Duration(seconds) * time.Second)
 	}
 	if res.Header.Get("X-RateLimit-Remaining") == "0" {
-		if reset, err := strconv.ParseInt(res.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil && reset > now.Unix() {
-			return time.Unix(reset+1, 0)
+		if reset, err := strconv.ParseInt(res.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil && reset > now.Add(skew).Unix() {
+			return time.Unix(reset+1, 0).Add(-skew)
 		}
 		return now.Add(time.Minute)
 	}
@@ -623,7 +629,9 @@ const forkApprovalPolicy = "all_external_contributors"
 
 // unfinishedRunStatuses are the workflow run states whose jobs can be queued for a runner. A
 // requested or pending run, for example one held by a concurrency group, can queue its jobs later.
-var unfinishedRunStatuses = []string{"queued", "in_progress", "waiting", "requested", "pending"}
+// They are listed in the order a run moves through them, so a run that advances between two
+// listings is listed again in a later state instead of slipping past one already listed.
+var unfinishedRunStatuses = []string{"pending", "requested", "waiting", "queued", "in_progress"}
 
 // unlistedRunStatuses are the unfinished run states in which GitHub may not list the run's jobs yet.
 var unlistedRunStatuses = []string{"requested", "pending"}
@@ -632,39 +640,28 @@ var unlistedRunStatuses = []string{"requested", "pending"}
 // approval for every external contributor and no fork workflow run has an unfinished job with a
 // Runquill label that could take the runner registered for j. token reads Actions; adminToken,
 // minted when empty, reads the repository's Actions settings.
+//
+// Within a scheduler tick, a repository that failed the guard fails it again without calling
+// GitHub, so a backlog of its jobs costs one check per tick. A repository that passed is checked
+// again for every runner, because a fork run can be approved at any moment.
 func (g *github) guardPublicRepository(ctx context.Context, j job, token, adminToken string) error {
-	if adminToken == "" {
-		var err error
-		if adminToken, err = g.repositoryAdminToken(ctx, j); err != nil {
-			return err
+	cache, _ := ctx.Value(forkGuardCacheKey{}).(*forkGuardCache)
+	blocked, cached := cache.lookup(j.repositoryID)
+	if !cached {
+		blocked = g.checkPublicRepository(ctx, j, token, adminToken)
+		if blocked.err != nil || blocked.found {
+			cache.store(j.repositoryID, blocked)
 		}
 	}
-	var approval struct {
-		Policy string `json:"approval_policy"`
+	if blocked.err != nil || !blocked.found {
+		return blocked.err
 	}
-	err := g.request(ctx, http.MethodGet, "/repos/"+j.repository+"/actions/permissions/fork-pr-contributor-approval", adminToken, nil, &approval)
-	var apiErr *githubError
-	if errors.As(err, &apiErr) && (apiErr.status == http.StatusForbidden && apiErr.retryAt.IsZero() || apiErr.status == http.StatusNotFound) {
-		return fmt.Errorf("read the fork pull request approval policy of public repository %s (grant the GitHub App repository Administration read access): %w", j.repository, err)
-	}
-	if err != nil {
-		return err
-	}
-	if approval.Policy != forkApprovalPolicy {
-		return fmt.Errorf("public repository %s must require approval for all external contributors (%s) before fork pull request workflows run (Settings → Actions → General)",
-			j.repository, forkApprovalPolicy)
-	}
-	run, found, unlisted, err := g.unfinishedRunWithLabel(ctx, j, token, func(run workflowRun) bool {
-		return run.HeadRepository != nil && run.HeadRepository.ID == j.repositoryID
-	}, runquillLabel, true)
-	if err != nil || !found {
-		return err
-	}
+	run := blocked.run
 	fork := "a deleted fork"
 	if run.HeadRepository != nil {
 		fork = run.HeadRepository.FullName
 	}
-	if unlisted {
+	if blocked.unlisted {
 		if own, ok := g.ownRun(ctx, j, token); ok && own.WorkflowID != 0 && own.WorkflowID == run.WorkflowID {
 			// A concurrency group can hold the fork run until this job's run finishes, and this job
 			// waits for the fork run: neither moves until someone cancels the fork run.
@@ -675,6 +672,75 @@ func (g *github) guardPublicRepository(ctx context.Context, j job, token, adminT
 			run.ID, fork, j.repository)
 	}
 	return fmt.Errorf("a fork workflow run (#%d from %s) is waiting for a Runquill runner in %s; cancel that run", run.ID, fork, j.repository)
+}
+
+// forkGuardResult is the outcome of the public repository checks: an error, a fork run with an
+// unfinished job that could take a Runquill runner, or neither.
+type forkGuardResult struct {
+	err             error
+	run             workflowRun
+	found, unlisted bool
+}
+
+type forkGuardCacheKey struct{}
+
+// forkGuardCache holds the public repositories that failed the guard during one scheduler tick.
+type forkGuardCache struct {
+	mu      sync.Mutex
+	blocked map[int64]forkGuardResult
+}
+
+// withForkGuardCache gives the launches on ctx one forkGuardCache.
+func withForkGuardCache(ctx context.Context) context.Context {
+	return context.WithValue(ctx, forkGuardCacheKey{}, &forkGuardCache{blocked: make(map[int64]forkGuardResult)})
+}
+
+func (c *forkGuardCache) lookup(repositoryID int64) (forkGuardResult, bool) {
+	if c == nil {
+		return forkGuardResult{}, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	result, ok := c.blocked[repositoryID]
+	return result, ok
+}
+
+func (c *forkGuardCache) store(repositoryID int64, result forkGuardResult) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.blocked[repositoryID] = result
+}
+
+// checkPublicRepository reads the approval policy and the unfinished fork runs of j's repository.
+func (g *github) checkPublicRepository(ctx context.Context, j job, token, adminToken string) forkGuardResult {
+	if adminToken == "" {
+		var err error
+		if adminToken, err = g.repositoryAdminToken(ctx, j); err != nil {
+			return forkGuardResult{err: err}
+		}
+	}
+	var approval struct {
+		Policy string `json:"approval_policy"`
+	}
+	err := g.request(ctx, http.MethodGet, "/repos/"+j.repository+"/actions/permissions/fork-pr-contributor-approval", adminToken, nil, &approval)
+	var apiErr *githubError
+	if errors.As(err, &apiErr) && (apiErr.status == http.StatusForbidden && apiErr.retryAt.IsZero() || apiErr.status == http.StatusNotFound) {
+		return forkGuardResult{err: fmt.Errorf("read the fork pull request approval policy of public repository %s (grant the GitHub App repository Administration read access): %w", j.repository, err)}
+	}
+	if err != nil {
+		return forkGuardResult{err: err}
+	}
+	if approval.Policy != forkApprovalPolicy {
+		return forkGuardResult{err: fmt.Errorf("public repository %s must require approval for all external contributors (%s) before fork pull request workflows run (Settings → Actions → General)",
+			j.repository, forkApprovalPolicy)}
+	}
+	run, found, unlisted, err := g.unfinishedRunWithLabel(ctx, j, token, func(run workflowRun) bool {
+		return run.HeadRepository != nil && run.HeadRepository.ID == j.repositoryID
+	}, runquillRunnerCouldTake, true)
+	return forkGuardResult{err: err, run: run, found: found, unlisted: unlisted}
 }
 
 // ownRun reads the unfinished workflow run of the queued job j. It reports false for a repository
@@ -692,21 +758,24 @@ func (g *github) ownRun(ctx context.Context, j job, token string) (workflowRun, 
 }
 
 // cacheLabelContested reports whether a run that may not write the shared cache has an unfinished
-// job asking for j's label. GitHub gives j's runner to any queued job with that label, so such a
-// job could otherwise take a runner that mounts the shared cache.
+// job that j's runner could take: one whose labels are all among j's label and the default runner
+// labels. GitHub gives j's runner to any such queued job, so it could otherwise take a runner that
+// mounts the shared cache.
 func (g *github) cacheLabelContested(ctx context.Context, j job, runID int64, defaultBranch, token string) (bool, error) {
 	_, found, _, err := g.unfinishedRunWithLabel(ctx, j, token, func(run workflowRun) bool {
 		return run.ID == runID || run.writesCache(j, defaultBranch)
-	}, func(label string) bool { return strings.EqualFold(label, j.route) }, false)
+	}, func(labels []string) bool {
+		return runnerSatisfies(labels, func(label string) bool { return strings.EqualFold(label, j.route) })
+	}, false)
 	return found, err
 }
 
 // unfinishedRunWithLabel finds an unfinished workflow run of j's repository, other than those skip
-// accepts, with an unfinished job of its latest attempt that has a label match accepts. With
+// accepts, with an unfinished job of its latest attempt whose labels match accepts. With
 // conservative, a requested or pending run that lists no jobs yet, or an unfinished job without
 // labels, also counts and is reported as unlisted, because its jobs could still ask for a matching
 // label. That needs no request beyond the job listing every run already gets.
-func (g *github) unfinishedRunWithLabel(ctx context.Context, j job, token string, skip func(workflowRun) bool, match func(string) bool,
+func (g *github) unfinishedRunWithLabel(ctx context.Context, j job, token string, skip func(workflowRun) bool, match func([]string) bool,
 	conservative bool) (workflowRun, bool, bool, error) {
 	pages := &poller{github: g, token: installationToken{Token: token}, cache: make(map[string]pollPage)}
 	base := "/repos/" + j.repository + "/actions/runs"
@@ -733,7 +802,7 @@ func (g *github) unfinishedRunWithLabel(ctx context.Context, j job, token string
 				if candidate.Status == "completed" {
 					continue
 				}
-				if slices.ContainsFunc(candidate.Labels, match) {
+				if len(candidate.Labels) > 0 && match(candidate.Labels) {
 					return run, true, false, nil
 				}
 				unlisted = unlisted || conservative && slices.Contains(unlistedRunStatuses, status) && len(candidate.Labels) == 0
@@ -748,6 +817,26 @@ func (g *github) unfinishedRunWithLabel(ctx context.Context, j job, token string
 
 func runquillLabel(label string) bool {
 	return strings.HasPrefix(strings.ToLower(label), "runquill-")
+}
+
+// defaultRunnerLabels are the read-only labels GitHub gives every JIT runner besides the labels
+// Runquill registers: self-hosted, the OS and the architecture. Runquill runners run Linux on amd64
+// or arm64 hosts, and the check does not know which host a runner will start on, so both count.
+var defaultRunnerLabels = []string{"self-hosted", "linux", "x64", "arm64"}
+
+// runnerSatisfies reports whether a runner with the default runner labels and the labels own accepts
+// can take a job asking for labels. GitHub assigns a job to a self-hosted runner that has every one
+// of the job's labels, compared without case, so runs-on: self-hosted or [self-hosted, linux] fits
+// any Runquill runner.
+func runnerSatisfies(labels []string, own func(string) bool) bool {
+	return len(labels) > 0 && !slices.ContainsFunc(labels, func(label string) bool {
+		return !own(label) && !slices.ContainsFunc(defaultRunnerLabels, func(d string) bool { return strings.EqualFold(d, label) })
+	})
+}
+
+// runquillRunnerCouldTake reports whether some Runquill runner could take a job asking for labels.
+func runquillRunnerCouldTake(labels []string) bool {
+	return runnerSatisfies(labels, runquillLabel)
 }
 
 // repositoryAdminToken mints a token that can read j's repository Actions settings.

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -57,8 +58,9 @@ type scheduler struct {
 }
 
 func (s *scheduler) tick(ctx context.Context, now time.Time) error {
-	// Once GitHub asks for a pause, the rest of the tick stops calling it.
-	err := s.tickOnce(withRateGate(ctx), now)
+	// Once GitHub asks for a pause, the rest of the tick stops calling it, and a public repository
+	// that fails the fork guard is not checked again until the next tick.
+	err := s.tickOnce(withForkGuardCache(withRateGate(ctx)), now)
 	if ctx.Err() == nil && s.github != nil {
 		s.github.ready.markTick(time.Now(), err)
 	}
@@ -239,7 +241,8 @@ func (s *scheduler) tickFleet(ctx context.Context, now time.Time, state *operati
 		claimed    bool
 		err        error
 	}
-	results := make(chan launchResult, s.limit)
+	// Each attempt sends one result, and there are at most as many attempts as free slots or waiting jobs.
+	results := make(chan launchResult, max(1, min(s.limit-occupied, len(waiting))))
 	slots := make(chan struct{}, max(1, s.workers))
 	var wg sync.WaitGroup
 	settle := func() error {
@@ -455,13 +458,15 @@ func freeHost(hosts []hostCapacity, pool string, ready bool) *hostCapacity {
 
 func (s *scheduler) reconcileFleet(ctx context.Context, active []job, snapshots []dockerHostSnapshot, states map[string]hostState, now time.Time) error {
 	observations := make(map[string]dockerHostSnapshot, len(snapshots))
-	seenOn := make(map[string]string)
+	// seenOn lists every host reporting a runner name. An outbound agent:// worker reports its own
+	// container names, so a compromised one can report any name.
+	seenOn := make(map[string][]string)
 	allObserved := true
 	for _, host := range snapshots {
 		observations[host.Name] = host
 		allObserved = allObserved && host.Containers != nil
 		for name := range host.Containers {
-			seenOn[name] = host.Name
+			seenOn[name] = append(seenOn[name], host.Name)
 		}
 	}
 	for name, state := range states {
@@ -485,18 +490,29 @@ func (s *scheduler) reconcileFleet(ctx context.Context, active []job, snapshots 
 		for i := range active {
 			j := &active[i]
 			seen := seenOn[j.runnerName]
-			if j.runnerHost == "" && seen != "" {
+			if j.runnerHost == "" && len(seen) > 0 {
+				if len(seen) > 1 {
+					// Only one host can run it; leave the lease until a single host reports it.
+					slog.Warn("several hosts report a runner without a recorded host; not adopting it",
+						"runner", j.runnerName, "hosts", strings.Join(seen, ","), "job", j.id)
+					continue
+				}
 				// Adopt runners that predate persisted Docker host ownership.
-				_, err := s.queue.ExecContext(ctx, "UPDATE jobs SET runner_host = ? WHERE job_id = ?", seen, j.id)
+				_, err := s.queue.ExecContext(ctx, "UPDATE jobs SET runner_host = ? WHERE job_id = ?", seen[0], j.id)
 				if err != nil {
 					return err
 				}
-				j.runnerHost = seen
+				j.runnerHost = seen[0]
 			}
 			owners[j.runnerName] = j.runnerHost
 			host := observations[j.runnerHost]
-			_, seenOnOwner := host.Containers[j.runnerName]
-			if j.retryAt > now.Unix() || (!seenOnOwner && seen != "" && j.runnerHost != seen) {
+			if j.runnerHost != "" && slices.ContainsFunc(seen, func(name string) bool { return name != j.runnerHost }) {
+				// The lease names its host, and only that host's report decides the runner's state: another
+				// host reporting the same name must not keep the lease from being cleaned up.
+				slog.Warn("ignoring a runner reported by a host that does not hold its lease",
+					"runner", j.runnerName, "runner_host", j.runnerHost, "reported_by", strings.Join(seen, ","), "job", j.id)
+			}
+			if j.retryAt > now.Unix() {
 				continue
 			}
 			if host.Containers == nil && (j.runnerHost != "" || !allObserved) {
@@ -573,6 +589,10 @@ func (s *scheduler) waitForImage(ctx context.Context, j job, reason string) erro
 		reason, j.id, j.retryReason)
 	return err
 }
+
+// jobGoneReason fails a queued job that GitHub answers with 404 Not Found: its workflow run or
+// repository was deleted, so no runner can ever take it.
+const jobGoneReason = "GitHub job no longer exists"
 
 func (s *scheduler) fail(ctx context.Context, j job, now time.Time, reason string) error {
 	failed, err := s.queue.fail(ctx, j.id, now, reason)
@@ -663,6 +683,10 @@ func (s *scheduler) launch(ctx context.Context, j job, host, pool string, now ti
 		return false, err
 	}
 	repo, eligible, err := s.github.eligible(ctx, j, token)
+	if githubNotFound(err) {
+		// As in reconcile, a 404 means the job is gone, here with its repository; retrying cannot start it.
+		return false, s.fail(ctx, j, now, jobGoneReason+": GitHub no longer finds repository "+j.repository)
+	}
 	if err != nil {
 		return false, err
 	}
@@ -678,6 +702,10 @@ func (s *scheduler) launch(ctx context.Context, j job, host, pool string, now ti
 		}
 	}
 	observed, err := s.github.jobDetails(ctx, j, token)
+	if githubNotFound(err) {
+		// A deleted workflow run takes its jobs with it.
+		return false, s.fail(ctx, j, now, jobGoneReason)
+	}
 	if err != nil {
 		return false, err
 	}
@@ -691,7 +719,9 @@ func (s *scheduler) launch(ctx context.Context, j job, host, pool string, now ti
 	var run workflowRun
 	if !repo.Private || restrictCache {
 		// Only public repositories and pools that restrict cache writes pay for this lookup.
-		if run, err = s.github.workflowRun(ctx, j, observed.RunID, token); err != nil {
+		if run, err = s.github.workflowRun(ctx, j, observed.RunID, token); githubNotFound(err) {
+			return false, s.fail(ctx, j, now, jobGoneReason)
+		} else if err != nil {
 			return false, err
 		}
 	}
@@ -746,6 +776,16 @@ func (s *scheduler) launch(ctx context.Context, j job, host, pool string, now ti
 		return false, err
 	}
 	runnerID, jit, err := s.github.provision(ctx, j, name, token)
+	if githubRateLimited(err) {
+		// GitHub refused the registration, or Runquill held it back, so no runner exists under this
+		// name: give the lease back here, as a rate limit is no launch failure, instead of leaving
+		// reconcile to release it as a runner that never took its job.
+		if _, releaseErr := s.queue.ExecContext(ctx, `UPDATE jobs SET runner_name = NULL, runner_host = NULL, launched_at = NULL,
+            jit_requested_ms = NULL WHERE job_id = ? AND runner_name = ?`, j.id, name); releaseErr != nil {
+			return true, errors.Join(err, releaseErr)
+		}
+		return false, err
+	}
 	if err != nil {
 		return true, err
 	}

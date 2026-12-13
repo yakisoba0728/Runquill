@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"strconv"
@@ -76,10 +77,21 @@ func loadConfig() (config, error) {
 	return cfg, nil
 }
 
+// maxSlotLimit is the most runners one manager runs at once, for RUNQUILL_MAX_RUNNERS and the panel's
+// slot limit. The setup wizard already offers at most this many. Each slot is a runner that needs
+// its own GitHub registration and API calls, and the scheduler sizes per-tick buffers by the limit,
+// so a mistyped value must not reach it.
+const maxSlotLimit = 1000
+
 func runnerLimit() (int, error) {
 	limit, err := strconv.Atoi(env("RUNQUILL_MAX_RUNNERS", "2"))
 	if err != nil || limit < 1 {
-		return 0, errors.New("RUNQUILL_MAX_RUNNERS must be a positive integer")
+		return 0, fmt.Errorf("RUNQUILL_MAX_RUNNERS must be an integer from 1 to %d", maxSlotLimit)
+	}
+	if limit > maxSlotLimit {
+		// Earlier versions took any positive value, so an existing deployment keeps starting.
+		slog.Warn("RUNQUILL_MAX_RUNNERS is above the most Runquill accepts; using the maximum", "value", limit, "limit", maxSlotLimit)
+		limit = maxSlotLimit
 	}
 	return limit, nil
 }

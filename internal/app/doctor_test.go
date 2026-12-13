@@ -42,6 +42,11 @@ esac
 				"FAIL runner image img: image platform linux/arm64 differs from podman platform linux/amd64"}},
 		{"podman cgroup v1", "podman", podmanRootfulInfo, "linux/arm64", docker{image: "img"},
 			[]string{"FAIL container engine podman 4.9.3 (linux/arm64, cgroup v1, rootful): requires Linux podman on amd64 or arm64 with cgroup v2"}},
+		// Docker refuses --cpus above the host's CPU count, so every start in the pool would fail.
+		{"pool cpus above host", "docker", dockerRootfulInfo, "linux/amd64", docker{image: "img", pool: "big", cpus: 12},
+			[]string{`FAIL runner CPU limit: worker pool "big" gives each runner 12 CPUs, but docker host "local" has only 8; lower the pool's cpus`}},
+		{"pool cpus within host", "docker", dockerRootfulInfo, "linux/amd64", docker{image: "img", pool: "small", cpus: 8},
+			[]string{"OK   runner image img"}},
 		{"unreadable", "docker", "not json", "", docker{image: "img"},
 			[]string{`FAIL container engine: container engine on "local": read docker info`}},
 	} {
@@ -61,6 +66,9 @@ esac
 				if !strings.Contains(out.String(), want) {
 					t.Errorf("missing %q in doctor output:\n%s", want, out.String())
 				}
+			}
+			if test.target.cpus > 0 && test.target.cpus <= 8 && strings.Contains(out.String(), "runner CPU limit") {
+				t.Errorf("a pool within the host's CPUs must not be reported:\n%s", out.String())
 			}
 		})
 	}

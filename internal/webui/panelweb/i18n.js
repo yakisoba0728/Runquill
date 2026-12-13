@@ -34,6 +34,8 @@ const words = {
   "GitHub webhooks are disabled. Keep polling enabled to receive jobs.": "GitHub 웹훅이 비활성화되어 있습니다. 작업을 받으려면 폴링을 켜 두세요.",
   "Enable GitHub webhooks before disabling polling.": "폴링을 끄려면 먼저 GitHub 웹훅을 활성화하세요.",
   "Enter a positive slot limit and a valid runner image.": "양수로 된 슬롯 한도와 유효한 러너 이미지를 입력하세요.",
+  "Enter worker pool CPUs with at most two decimal places.": "워커 풀 CPU 한도는 소수점 아래 두 자리까지 입력하세요.",
+  "Enter a slot limit of at most 1000.": "슬롯 한도는 1000 이하로 입력하세요.",
   "Enter a polling duration such as 30s, or 0 to disable polling.": "폴링 주기에 30s 같은 간격을 입력하세요. 0을 입력하면 폴링이 꺼집니다.",
   "Set positive per-worker limits for configured workers only.": "등록된 워커의 슬롯 한도에 양수를 입력하세요.",
   "Settings were changed in another session. Reload them and try again.": "다른 세션에서 설정이 변경됐습니다. 다시 불러온 뒤 수정하세요.",

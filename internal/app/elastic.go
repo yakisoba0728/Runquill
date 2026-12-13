@@ -211,6 +211,16 @@ func elasticMemoryBudget(h elasticHost, p elasticPolicy) (surplus, extra int64) 
 
 func floorCPU(v float64) float64 { return math.Floor(v*100+1e-9) / 100 }
 
+// ceilCPU rounds a CPU count up to the hundredths that pools, docker update and the elastic plans
+// use, so a limit never ends up below the guarantee it was meant to keep. It returns a value that
+// is already in hundredths unchanged.
+func ceilCPU(v float64) float64 {
+	if hundredths := math.Round(v * 100); math.Abs(v*100-hundredths) < 1e-6 {
+		return hundredths / 100
+	}
+	return math.Ceil(v*100) / 100
+}
+
 // planElastic decides new limits for one host. It never lowers a limit below its guarantee,
 // never lowers memory, only lends the surplus beyond guarantees, held slots and the reserve,
 // and changes each runner's resource at most once per cooldown unless reclaiming lent CPU.

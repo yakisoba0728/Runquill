@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -151,8 +152,8 @@ func (f *publicFixture) github(t *testing.T) *github {
 			fmt.Fprint(w, `{"token":"stub"}`)
 		case "GET /repos/owner/repo":
 			fmt.Fprint(w, f.repo)
-		case "GET /repos/owner/repo/actions/jobs/9":
-			fmt.Fprint(w, `{"id":9,"run_id":17,"status":"queued"}`)
+		case "GET /repos/owner/repo/actions/jobs/9", "GET /repos/owner/repo/actions/jobs/10":
+			fmt.Fprintf(w, `{"id":%s,"run_id":17,"status":"queued"}`, strings.TrimPrefix(r.URL.Path, "/repos/owner/repo/actions/jobs/"))
 		case "GET /repos/owner/repo/actions/runs/17":
 			f.runCalls.Add(1)
 			if r.Header.Get("Authorization") != "Bearer stub" {
@@ -314,6 +315,19 @@ func TestSchedulerWaitsWhileForkRunsWantRunquillRunners(t *testing.T) {
 		{"hosted fork jobs", map[string]string{"queued": fork}, map[string]string{"31": hosted + "," + done}, ""},
 		{"own runs", map[string]string{"queued": own}, map[string]string{"33": waiting}, ""},
 		{"no runs", nil, nil, ""},
+		// GitHub gives every JIT runner the read-only self-hosted, OS and architecture labels, and a job
+		// takes a runner that has all of its labels, so these fork jobs fit any Runquill runner.
+		{"fork job asks for self-hosted", map[string]string{"queued": fork}, map[string]string{"31": `{"status":"queued","labels":["self-hosted"]}`},
+			"#31 from outsider/repo) is waiting"},
+		{"fork job asks for linux", map[string]string{"in_progress": fork}, map[string]string{"31": `{"status":"queued","labels":["linux"]}`}, "#31 from outsider/repo"},
+		{"fork job asks for self-hosted x64", map[string]string{"queued": fork}, map[string]string{"31": `{"status":"queued","labels":["self-hosted","X64"]}`}, "#31 from outsider/repo"},
+		{"fork job asks for self-hosted Linux ARM64", map[string]string{"waiting": fork},
+			map[string]string{"31": `{"status":"queued","labels":["Self-Hosted","Linux","ARM64"]}`}, "#31 from outsider/repo"},
+		{"fork job adds self-hosted to a Runquill label", map[string]string{"queued": fork},
+			map[string]string{"31": `{"status":"queued","labels":["self-hosted","runquill-17-1-ci"]}`}, "#31 from outsider/repo"},
+		// A label no Runquill runner has keeps the job off every Runquill runner.
+		{"fork job asks for a GPU runner", map[string]string{"queued": fork}, map[string]string{"31": `{"status":"queued","labels":["self-hosted","gpu"]}`}, ""},
+		{"fork job asks for Windows", map[string]string{"queued": fork}, map[string]string{"31": `{"status":"queued","labels":["self-hosted","windows","x64"]}`}, ""},
 	} {
 		f := &publicFixture{allow: true, repo: publicRepo, run: sameRepo, forkRuns: test.runs, forkJobs: test.jobs}
 		got, runtime := publicLaunch(t, f)
@@ -483,6 +497,19 @@ func TestSchedulerLetsOnlyDefaultBranchRunsWriteSharedCache(t *testing.T) {
 		{"pull request asks for another label", private, run("push", "main", 2), restricted, 1, false,
 			map[string]string{"in_progress": `{"id":40,"event":"pull_request","head_branch":"feature","head_repository":{"id":2}}`},
 			map[string]string{"40": `{"status":"queued","labels":["runquill-40-1-ci"]}`}},
+		// The runner also has GitHub's default labels, so a job asking only for those can take it.
+		{"pull request asks for self-hosted", private, run("push", "main", 2), restricted, 1, true,
+			map[string]string{"queued": `{"id":40,"event":"pull_request","head_branch":"feature","head_repository":{"id":2}}`},
+			map[string]string{"40": `{"status":"queued","labels":["self-hosted"]}`}},
+		{"pull request asks for self-hosted linux x64", private, run("push", "main", 2), restricted, 1, true,
+			map[string]string{"in_progress": `{"id":40,"event":"pull_request","head_branch":"feature","head_repository":{"id":2}}`},
+			map[string]string{"40": `{"status":"queued","labels":["self-hosted","Linux","X64"]}`}},
+		{"pull request asks for the label and self-hosted", private, run("push", "main", 2), restricted, 1, true,
+			map[string]string{"queued": `{"id":40,"event":"pull_request","head_branch":"feature","head_repository":{"id":2}}`},
+			map[string]string{"40": `{"status":"queued","labels":["self-hosted","runquill-17-1-ci"]}`}},
+		{"pull request asks for a GPU runner", private, run("push", "main", 2), restricted, 1, false,
+			map[string]string{"queued": `{"id":40,"event":"pull_request","head_branch":"feature","head_repository":{"id":2}}`},
+			map[string]string{"40": `{"status":"queued","labels":["self-hosted","gpu"]}`}},
 		{"finished pull request job", private, run("push", "main", 2), restricted, 1, false,
 			map[string]string{"waiting": `{"id":40,"event":"pull_request","head_branch":"feature","head_repository":{"id":2}}`},
 			map[string]string{"40": `{"status":"completed","labels":["runquill-17-1-ci"]}`}},
@@ -597,6 +624,90 @@ func TestRunnerGroupGuardsEveryPublicMember(t *testing.T) {
 		}
 		if approvals.Load() != test.approvals {
 			t.Errorf("%s: %d approval policy reads, want %d", test.name, approvals.Load(), test.approvals)
+		}
+	}
+}
+
+// A run moves pending → requested/waiting → queued → in_progress. Listing the states in that order
+// means a fork run that advances between two listings shows up in a later one; listing queued first
+// and pending last let a run that queued in between slip past both.
+func TestForkGuardListsRunStatesInProgressOrder(t *testing.T) {
+	if !slices.Equal(unfinishedRunStatuses, []string{"pending", "requested", "waiting", "queued", "in_progress"}) {
+		t.Fatalf("unfinished run states are listed as %v", unfinishedRunStatuses)
+	}
+	var mu sync.Mutex
+	state := "pending"
+	var listed []string
+	gh := testGitHub(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /repos/owner/repo/actions/permissions/fork-pr-contributor-approval":
+			fmt.Fprintf(w, `{"approval_policy":%q}`, forkApprovalPolicy)
+		case "GET /repos/owner/repo/actions/runs":
+			mu.Lock()
+			defer mu.Unlock()
+			status := r.URL.Query().Get("status")
+			listed = append(listed, status)
+			runs := ""
+			if status == state {
+				runs = `{"id":31,"head_repository":{"id":99,"full_name":"outsider/repo"}}`
+			}
+			// GitHub queues the run's jobs right after this listing, before the next one.
+			state = "queued"
+			fmt.Fprintf(w, `{"workflow_runs":[%s]}`, runs)
+		case "GET /repos/owner/repo/actions/runs/31/jobs":
+			fmt.Fprint(w, `{"jobs":[{"status":"queued","labels":["runquill-17-1-ci"]}]}`)
+		default:
+			t.Errorf("unexpected API request %s %s", r.Method, r.URL)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	j := job{id: 9, repository: "owner/repo", repositoryID: 2, installationID: 1}
+	err := gh.guardPublicRepository(t.Context(), j, "stub", "admin")
+	if err == nil || !strings.Contains(err.Error(), "#31 from outsider/repo) is waiting for a Runquill runner") {
+		t.Fatalf("a fork run that queued between listings was missed: %v (listed %v)", err, listed)
+	}
+}
+
+// Within one tick, a public repository that failed the fork guard fails it again for its other jobs
+// without calling GitHub; one that passed is checked again for every runner.
+func TestForkGuardCachesFailuresForOneTick(t *testing.T) {
+	const fork = `{"id":31,"head_repository":{"id":99,"full_name":"outsider/repo"}}`
+	for _, blocked := range []bool{true, false} {
+		f := &publicFixture{allow: true, repo: publicRepo, run: sameRepo}
+		if blocked {
+			f.forkRuns = map[string]string{"queued": fork}
+			f.forkJobs = map[string]string{"31": `{"status":"queued","labels":["self-hosted"]}`}
+		}
+		q := testQueue(t)
+		now := time.Now()
+		recordTestJob(t, q, 9, "runquill-17-1-ci", now)
+		recordTestJob(t, q, 10, "runquill-17-1-lint", now)
+		runtime := &testRuntime{hosts: []dockerHostSnapshot{{Name: "local", Containers: map[string]string{}}}}
+		s := &scheduler{queue: q, github: f.github(t), runtime: runtime, limit: 2}
+		if err := s.tick(t.Context(), now); err != nil {
+			t.Fatal(err)
+		}
+		if !blocked {
+			if f.approvalCalls.Load() != 2 || f.registered.Load() != 2 {
+				t.Errorf("a repository that passed must be checked for each runner: approval reads %d, JIT %d", f.approvalCalls.Load(), f.registered.Load())
+			}
+			continue
+		}
+		for _, id := range []int64{9, 10} {
+			if got := readJob(t, q, id); got.runnerName != "" || !strings.Contains(got.retryReason, "#31 from outsider/repo) is waiting") {
+				t.Errorf("job %d must wait for the fork run: %+v", id, got)
+			}
+		}
+		if f.approvalCalls.Load() != 1 || int(f.listCalls.Load()) != slices.Index(unfinishedRunStatuses, "queued")+1 || f.registered.Load() != 0 {
+			t.Errorf("the second job of a blocked repository must reuse the tick's result: approval reads %d, lists %d, JIT %d",
+				f.approvalCalls.Load(), f.listCalls.Load(), f.registered.Load())
+		}
+		// The next tick checks again.
+		if err := s.tick(t.Context(), now.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		if f.approvalCalls.Load() != 2 {
+			t.Errorf("a later tick must check the repository again: approval reads %d", f.approvalCalls.Load())
 		}
 	}
 }
