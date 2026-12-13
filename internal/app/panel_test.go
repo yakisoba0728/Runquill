@@ -130,6 +130,17 @@ func TestPanelRoutesAndFirstJobEvidence(t *testing.T) {
 type panelCatalogue struct {
 	name           string
 	keys, patterns map[string]bool
+	// server holds the keys a server message may use: v2 keeps them in
+	// ko.server.json, apart from the panel's own text in ko.json.
+	server map[string]bool
+}
+
+// serverFile names where v2 keeps server translations, for test failures.
+func (c panelCatalogue) serverFile() string {
+	if c.name == "v2" {
+		return " in ko.server.json"
+	}
+	return ""
 }
 
 // Server messages reach both panels as plain text and use the English
@@ -137,7 +148,7 @@ type panelCatalogue struct {
 func panelTranslations(t *testing.T) []panelCatalogue {
 	t.Helper()
 	keys, patterns := panelV1Translations(t)
-	return []panelCatalogue{{"v1", keys, patterns}, panelV2Translations(t)}
+	return []panelCatalogue{{"v1", keys, patterns, keys}, panelV2Translations(t)}
 }
 
 func panelV1Translations(t *testing.T) (keys, patterns map[string]bool) {
@@ -177,36 +188,17 @@ func panelV1Translations(t *testing.T) (keys, patterns map[string]bool) {
 func panelV2Translations(t *testing.T) panelCatalogue {
 	t.Helper()
 	source := os.DirFS("../webui/panel/src/i18n")
-	words, err := source.Open("ko.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer words.Close()
-	catalogue := panelCatalogue{"v2", make(map[string]bool), make(map[string]bool)}
-	decoder := json.NewDecoder(words)
-	if tok, err := decoder.Token(); tok != json.Delim('{') || err != nil {
-		t.Fatalf("ko.json: expected an object, got %v (%v)", tok, err)
-	}
-	for decoder.More() {
-		tok, err := decoder.Token()
-		key, ok := tok.(string)
-		if err != nil || !ok {
-			t.Fatalf("ko.json: invalid key %v (%v)", tok, err)
+	catalogue := panelCatalogue{"v2", make(map[string]bool), make(map[string]bool), make(map[string]bool)}
+	for _, name := range []string{"ko.json", "ko.server.json"} {
+		for key, translated := range readPanelV2Catalogue(t, source, name) {
+			if _, exists := catalogue.keys[key]; exists {
+				t.Errorf("ko.json and ko.server.json both define %q", key)
+			}
+			catalogue.keys[key] = translated
+			if name == "ko.server.json" {
+				catalogue.server[key] = translated
+			}
 		}
-		var value string
-		if err := decoder.Decode(&value); err != nil {
-			t.Fatalf("ko.json: %q: %v", key, err)
-		}
-		if _, exists := catalogue.keys[key]; exists {
-			t.Errorf("ko.json defines %q more than once", key)
-		}
-		catalogue.keys[key] = value != ""
-	}
-	if tok, err := decoder.Token(); tok != json.Delim('}') || err != nil {
-		t.Fatalf("ko.json: expected end of object, got %v (%v)", tok, err)
-	}
-	if _, err := decoder.Token(); err != io.EOF {
-		t.Fatalf("ko.json: unexpected trailing data (%v)", err)
 	}
 	data, err := fs.ReadFile(source, "server-patterns.json")
 	if err != nil {
@@ -220,6 +212,45 @@ func panelV2Translations(t *testing.T) panelCatalogue {
 		catalogue.patterns[pattern] = true
 	}
 	return catalogue
+}
+
+// readPanelV2Catalogue reads one JSON catalogue key by key, so a key defined
+// twice is reported rather than silently overwritten. A key maps to whether
+// its translation is non-empty.
+func readPanelV2Catalogue(t *testing.T, source fs.FS, name string) map[string]bool {
+	t.Helper()
+	words, err := source.Open(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer words.Close()
+	keys := make(map[string]bool)
+	decoder := json.NewDecoder(words)
+	if tok, err := decoder.Token(); tok != json.Delim('{') || err != nil {
+		t.Fatalf("%s: expected an object, got %v (%v)", name, tok, err)
+	}
+	for decoder.More() {
+		tok, err := decoder.Token()
+		key, ok := tok.(string)
+		if err != nil || !ok {
+			t.Fatalf("%s: invalid key %v (%v)", name, tok, err)
+		}
+		var value string
+		if err := decoder.Decode(&value); err != nil {
+			t.Fatalf("%s: %q: %v", name, key, err)
+		}
+		if _, exists := keys[key]; exists {
+			t.Errorf("%s defines %q more than once", name, key)
+		}
+		keys[key] = value != ""
+	}
+	if tok, err := decoder.Token(); tok != json.Delim('}') || err != nil {
+		t.Fatalf("%s: expected end of object, got %v (%v)", name, tok, err)
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		t.Fatalf("%s: unexpected trailing data (%v)", name, err)
+	}
+	return keys
 }
 
 // The sample panel must never change anything or open a live connection:
@@ -284,8 +315,8 @@ func TestPanelTranslationsHaveNoDuplicateKeys(t *testing.T) {
 			t.Errorf("%s: read too few keys (%d) or server patterns (%d)", catalogue.name, len(catalogue.keys), len(catalogue.patterns))
 		}
 		for pattern := range catalogue.patterns {
-			if !catalogue.keys[pattern] {
-				t.Errorf("%s: server patterns list %q without a translation", catalogue.name, pattern)
+			if !catalogue.server[pattern] {
+				t.Errorf("%s: server patterns list %q without a translation%s", catalogue.name, pattern, catalogue.serverFile())
 			}
 		}
 	}
@@ -514,8 +545,8 @@ func TestPanelServerMessagesHaveTranslations(t *testing.T) {
 	}
 	for _, catalogue := range panelTranslations(t) {
 		for _, value := range append(messages, actions...) {
-			if !catalogue.keys[value] {
-				t.Errorf("%s: no translation for %q", catalogue.name, value)
+			if !catalogue.server[value] {
+				t.Errorf("%s: no translation for %q%s", catalogue.name, value, catalogue.serverFile())
 			}
 		}
 		templates := make(map[string]bool)

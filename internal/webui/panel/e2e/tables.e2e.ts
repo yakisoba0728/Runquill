@@ -100,6 +100,13 @@ test("grouped attention items are translated", async ({ page }) => {
   await expect(page.getByRole("link", { name: "작업 500개가 재시도를 기다립니다" })).toBeVisible();
 });
 
+test("server messages are translated from their own catalogue", async ({ page }) => {
+  // The template is in ko.server.json, a chunk apart from the panel's own text in ko.json.
+  await page.goto("./?lang=ko#/hosts");
+  await expect(page.getByText("러너 이미지 ghcr.io/garden-lab/runner-build:2026.11를 받는 중입니다.").first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "호스트" })).toBeVisible();
+});
+
 test.describe("sample panel at 1366px", () => {
   test.use({ viewport: { width: 1366, height: 768 } });
 
