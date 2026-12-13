@@ -1,6 +1,8 @@
-// Translations. Keys are the English sentences; ko.json maps them to Korean (converted once from the v1 panelweb/i18n.js).
-// The server sends English sentences too, so serverText translates them with the same table: a known first line, or a
-// template from server-patterns.json. Korean data is loaded only for Korean pages, before the first render.
+// Translations. Keys are the English sentences. ko.json maps the panel's own text to Korean (converted once from the v1
+// panelweb/i18n.js); ko.server.json maps what the server sends: messages, audit actions and the templates listed in
+// server-patterns.json. serverText translates a server message by its first line or by a template. The two
+// catalogues are separate chunks that fill one table. Korean data is loaded only for Korean pages, before the first
+// render.
 import { createElement, Fragment, type ReactNode } from "react";
 
 export type Language = "en" | "ko";
@@ -58,8 +60,10 @@ export async function setLanguage(next: Language) {
   language = next;
   document.documentElement.lang = next;
   if (next !== "ko") return;
-  const [catalogue, templates] = await Promise.all([import("./ko.json"), import("./server-patterns.json")]);
-  words = catalogue.default;
+  const [catalogue, server, templates] = await Promise.all([
+    import("./ko.json"), import("./ko.server.json"), import("./server-patterns.json"),
+  ]);
+  words = { ...catalogue.default, ...server.default };
   patterns = templates.default.map(compilePattern);
 }
 

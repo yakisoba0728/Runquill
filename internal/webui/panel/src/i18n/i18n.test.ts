@@ -2,8 +2,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { serverText, setCatalogue, t } from ".";
-import ko from "./ko.json";
+import screen from "./ko.json";
+import server from "./ko.server.json";
 import patterns from "./server-patterns.json";
+
+const ko: Record<string, string> = { ...screen, ...server };
 
 afterEach(() => setCatalogue("en", {}));
 
@@ -29,6 +32,11 @@ describe("i18n", () => {
 
   it("leaves English and unknown text as sent", () => {
     expect(serverText("  Anything at all \n")).toBe("Anything at all");
+  });
+
+  it("keeps each key in one catalogue, server templates with the server messages", () => {
+    expect(Object.keys(screen).filter((key) => Object.hasOwn(server, key))).toEqual([]);
+    expect(patterns.filter((pattern) => !Object.hasOwn(server, pattern))).toEqual([]);
   });
 
   it("has a Korean entry for the English keys written in the source", () => {
