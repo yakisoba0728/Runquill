@@ -53,6 +53,12 @@ type queue struct {
 
 const jobLaunchTimingColumns = "coalesce(jit_requested_ms, 0), coalesce(jit_registered_ms, 0), coalesce(runner_launch_ms, 0)"
 
+// waitingJobs follows FROM jobs to select queued jobs without a runner through the
+// jobs_waiting partial index. Left to itself the planner prefers the runner_name
+// UNIQUE index, whose NULL entries also hold every finished job kept for retention,
+// and the partial index applies only while phase is the literal 0 (queued).
+const waitingJobs = "INDEXED BY jobs_waiting WHERE phase = 0 AND runner_name IS NULL"
+
 // Keep the existing SQLite schema so an upgrade can resume pending jobs and runner leases.
 const schema = `
 CREATE TABLE IF NOT EXISTS jobs (
@@ -319,10 +325,10 @@ func (q *queue) advanceGitHubJob(ctx context.Context, id int64, p phase, now tim
 // their concurrency cap rather than stalled, so they are left out.
 func (q *queue) oldestQueuedAge(ctx context.Context, now time.Time, capped bool) (time.Duration, error) {
 	var oldest int64
+	// The repositories holding a runner are read once, not again for every waiting job.
 	err := q.QueryRowContext(ctx, `SELECT coalesce(min(coalesce(discovered_at, changed_at)), ?)
-        FROM jobs WHERE phase = ? AND runner_name IS NULL AND (NOT ? OR NOT EXISTS (
-            SELECT 1 FROM jobs AS busy WHERE busy.repository = jobs.repository
-                AND busy.runner_name IS NOT NULL AND busy.phase < ?))`,
-		now.Unix(), queued, capped, completed).Scan(&oldest)
+        FROM jobs `+waitingJobs+` AND (NOT ? OR repository NOT IN (
+            SELECT repository FROM jobs WHERE runner_name IS NOT NULL AND phase < ?))`,
+		now.Unix(), capped, completed).Scan(&oldest)
 	return time.Duration(max(0, now.Unix()-oldest)) * time.Second, err
 }

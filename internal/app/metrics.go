@@ -155,8 +155,7 @@ func (m *fleetMetrics) capture(ctx context.Context, q *queue, hosts []hostCapaci
         SELECT count(*) FILTER (WHERE retry_at <= ?),
                count(*) FILTER (WHERE retry_at > ?),
                coalesce(min(coalesce(discovered_at, changed_at)), ?)
-        FROM jobs WHERE phase = ? AND runner_name IS NULL
-    `, now.Unix(), now.Unix(), now.Unix(), queued).Scan(&sample.ready, &sample.retry, &oldest)
+        FROM jobs `+waitingJobs, now.Unix(), now.Unix(), now.Unix()).Scan(&sample.ready, &sample.retry, &oldest)
 	if err != nil {
 		return err
 	}

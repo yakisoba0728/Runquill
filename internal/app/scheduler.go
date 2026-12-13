@@ -221,7 +221,7 @@ func (s *scheduler) tickFleet(ctx context.Context, now time.Time, state *operati
 		return nil
 	}
 	// Read every waiting job: a repository cap or fairness can pass over the oldest ones.
-	waiting, err := s.queue.jobs(ctx, "WHERE phase = 0 AND runner_name IS NULL AND retry_at <= ? ORDER BY sequence", now.Unix())
+	waiting, err := s.queue.jobs(ctx, waitingJobs+" AND retry_at <= ? ORDER BY sequence", now.Unix())
 	if err != nil {
 		return err
 	}
