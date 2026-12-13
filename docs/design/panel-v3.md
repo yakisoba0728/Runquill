@@ -190,7 +190,7 @@ v2 주소(`#/overview`, `#/hosts`, `#/runners/NAME`, `#/runners/NAME/logs`, `#/s
 | `Heatmap` | Stratum 0.6 | 행 × 시간 칸, 값 범례, 칸 선택 |
 | `TimeRangePicker` | Stratum 0.6 | 빠른 범위, 직접 지정(`DatePicker` 재사용), 상대·절대 범위 |
 | `Timeline` | Stratum 0.6 | 가로 단계 막대(작업 단계), 주간 구간(웜 일정, 정기 점검) |
-| `DescriptionList` | Stratum 0.6 | 이름과 값 목록. 지금은 패널 로컬입니다. |
+| `DescriptionList` | Stratum 0.6 | 이름과 값 목록. 지금은 패널 로컬 `KeyValue`입니다. 기준은 다음과 같습니다. `<dl>` 구조와 `rows` API를 유지합니다. 라벨은 `--color-text-hint`와 `--text-sm`입니다. 값은 `tabular-nums`이고, `code`는 배경 없이 `--font-mono`만 씁니다. 빈 값은 `—`로 보여 줍니다. 열은 `minmax(120px, 35%)`와 `1fr`, 간격은 12px입니다. 밀도는 `compact`(행 간격 8px)와 `comfortable`(12px)입니다. `divided`일 때만 `--color-line` 구분선을 넣습니다. 컨테이너 폭이 360px 이하면 라벨과 값을 위아래로 쌓습니다. |
 | `LogViewer` | Stratum 0.6 | 고정폭, 줄 번호, 따라가기, 검색, 큰 출력의 가상 스크롤 |
 | `StatusDot`, `StatusStrip` | Stratum 0.6 | 상태 색, 모양, 문구 |
 | `Table` 밀도·열 선택 | Stratum 0.6 | 행 높이 두 단계, 열 보이기·숨기기, 고정 첫 열, 가상 스크롤(1000행 이상) |
