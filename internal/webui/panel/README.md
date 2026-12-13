@@ -1,6 +1,6 @@
 # Runquill panel v2 (source)
 
-The rebuilt operations panel: React 19, TypeScript and [Stratum](https://www.npmjs.com/package/@yakihyuk0728/stratum-ui) `0.1.1`, built with Vite. The design and its phases are in [docs/design/panel-v2.md](../../../docs/design/panel-v2.md). Phase 1 covers the shell, sign-in, live updates, routing, translations, the command palette and the Overview screen. Phase 2 adds the Jobs, Runners, Hosts and Usage screens. Phase 3 adds the operator and admin actions on them: job retry and cancel, the repository check, pausing a host, worker enrollment and the runner Logs tab. Phase 4 adds the administration screens (Settings, Team, Audit log, Backups, Workflow migration) and API tokens. Phase 5 makes v2 the default panel.
+The rebuilt operations panel: React 19, TypeScript and [Stratum](https://www.npmjs.com/package/@yakihyuk0728/stratum-ui) `0.5.0`, built with Vite. The design and its phases are in [docs/design/panel-v2.md](../../../docs/design/panel-v2.md). Phase 1 covers the shell, sign-in, live updates, routing, translations, the command palette and the Overview screen. Phase 2 adds the Jobs, Runners, Hosts and Usage screens. Phase 3 adds the operator and admin actions on them: job retry and cancel, the repository check, pausing a host, worker enrollment and the runner Logs tab. Phase 4 adds the administration screens (Settings, Team, Audit log, Backups, Workflow migration) and API tokens. Phase 5 makes v2 the default panel.
 
 ## Build
 
@@ -31,13 +31,13 @@ internal/webui/panelv2/
   theme.js                    public/theme.js as is: applies the saved theme before the first paint
   assets/panel-<hash>.js      entry: shell, sign-in, live store, router and everything they import statically; no
                               static imports of its own (loads the screens with import(`./…`))
-  assets/panel-<hash>.css     stratum.css + src/panel.css
+  assets/panel-<hash>.css     stratum.css (rules for unused classes removed) + src/panel.css
   assets/chunk-<hash>.js      lazy: each screen, the Korean catalogue, the server message templates, and code only
                               screens share
   assets/demo-<hash>.js       lazy, sample panel only: everything under src/demo/
 ```
 
-The `$initial` group in `vite.config.ts` keeps the entry whole (design §7.7). Every file in `assets/` matches `^(panel|chunk|demo)-[A-Za-z0-9_-]+\.(js|css)$`, and no name starts with `_` or `.` (a directory `go:embed` drops those). The sample fixtures are grouped into `demo-*` by module path (`src/demo/`). Code in `src/demo/` imports only types from the rest of `src`, so no shared code ends up in that chunk.
+The `$initial` group in `vite.config.ts` keeps the entry whole (design §7.7). The `stratumCss` plugin in the same file runs `scripts/stratum-css.ts` on `stratum.css` at build time: it keeps the rules whose classes appear as words in `src`, `public` and `index.html` or in the Stratum modules the panel imports, plus prefixes built at run time (`btn-${…}`), and drops the rest. A Stratum class the panel starts using comes back on the next build. Check a new component's look in the built panel, not only in `npm run dev`, which serves the whole file. Every file in `assets/` matches `^(panel|chunk|demo)-[A-Za-z0-9_-]+\.(js|css)$`, and no name starts with `_` or `.` (a directory `go:embed` drops those). The sample fixtures are grouped into `demo-*` by module path (`src/demo/`). Code in `src/demo/` imports only types from the rest of `src`, so no shared code ends up in that chunk.
 
 ## What the server must serve
 
@@ -53,13 +53,13 @@ Keep the same headers as v1. That includes the CSP `default-src 'self'; img-src 
 
 ## Layout
 
-- `src/main.tsx`: language, then the session or the sample panel, then render.
+- `src/main.tsx`: language, then the session or the sample panel, then render inside Stratum's `LocaleProvider`, so Stratum's own wording (dialog buttons, table states, the save bar) follows the panel language. `src/i18n/stratum.ts` holds the few Stratum messages the panel words differently. A `?lang=` parameter is removed from the address once the choice is stored.
 - `src/live.ts`: the SSE/polling state machine from v1, as a store for `useSyncExternalStore`.
 - `src/router.ts`, `src/routes.ts`: hash routes, v1 address rewrites and the screen table.
 - `src/i18n/`: `ko.json` and `server-patterns.json`, converted once from v1 `panelweb/i18n.js`. The keys are the English text. Add a translation for every new English string. A test checks the literals in `src`. While v1 lives, server messages need a translation in both places.
 - `src/request.ts`: `useRequest` for screen REST loads, with optional polling, and `useOlder` for "Load older" pages with a `before` cursor. `src/commands.ts`: palette commands a screen (and its open pane) registers.
 - `src/session.ts`: the signed-in user as a store and `can(role)`, always false in the sample panel. It reads `/api/me` again after a 403 and when the tab shows, so a role change re-renders the shell. `src/actions.ts`: `send()`/`post()` for writes (failures, 403 included, as a toast), `useBusy()` for a button's pending state and `saveFile()`. `src/dialogs.tsx`: `confirm()`.
 - `src/router.ts` also holds the leave guard (`useLeaveGuard`): the settings screen blocks leaving with unsaved changes and its SaveBar offers "Discard and leave".
-- `src/components/`: local stand-ins for parts Stratum does not have yet (design §8). `index.tsx` is in the entry chunk; parts only screens use (`StageBar`, `ResourceMeters`, `BarChart`, `CopyField`, `RowMenu`) have their own files. `RowMenu` is the row action menu of the waiting tab and the hosts table (Stratum has no row action column yet). The log viewer is `src/screens/runners/RunnerLogs.tsx`.
+- `src/components/`: thin wrappers that give Stratum components the panel's defaults (`Notice` and `LoadError` on Alert, `ScreenSkeleton`) and local stand-ins for parts Stratum does not have yet (design §8). `index.tsx` is in the entry chunk; parts only screens use (`metrics.tsx` with `Meter` and `StatTile`, `StageBar`, `ResourceMeters`, `BarChart`, `CopyField`, `RowMenu`) have their own files. `src/narrow.ts` trims wide tables to their first column and state at phone width. `RowMenu` is the row action menu of the waiting tab and the hosts table (Stratum has no row action column yet). The log viewer is `src/screens/runners/RunnerLogs.tsx`.
 - `src/screens/<id>/`: one lazy chunk per screen. Rules worth testing on their own live beside the screen (`settings/draft.ts`, `migrate/mapping.ts`).
 - `src/demo/`: sample scenarios and the GET fixtures (`fixtures.ts`, runner logs included), built into `demo-*` only. `main.tsx` registers `answer` with `answerSamples` in `api.ts`, so the sample panel never reaches a server.

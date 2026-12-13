@@ -61,6 +61,41 @@ describe("live", () => {
     live.stop();
   });
 
+  it("reopens a stream that delivers nothing for a minute", async () => {
+    const live = createLive();
+    live.start();
+    const stream = FakeEventSource.last;
+    stream.opened();
+    await vi.advanceTimersByTimeAsync(50000);
+    stream.send({ sampled_at: "a" }); // each snapshot restarts the minute
+    await vi.advanceTimersByTimeAsync(50000);
+    expect(FakeEventSource.all).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(stream.readyState).toBe(2);
+    expect(FakeEventSource.all).toHaveLength(2);
+    expect(live.get()).toMatchObject({ connection: "reconnecting", snapshot: { sampled_at: "a" } });
+    FakeEventSource.last.opened();
+    expect(live.get().connection).toBe("live");
+    live.stop();
+  });
+
+  it("reports the end of an open stream once, so the role is read again", async () => {
+    const ended = vi.fn();
+    const live = createLive();
+    live.start({ onStreamEnd: ended });
+    const stream = FakeEventSource.last;
+    stream.failed(); // never opened: no end to report
+    expect(ended).not.toHaveBeenCalled();
+    stream.opened();
+    stream.failed(); // the server ended it, EventSource reconnects
+    stream.failed();
+    expect(ended).toHaveBeenCalledTimes(1);
+    stream.opened();
+    stream.failed();
+    expect(ended).toHaveBeenCalledTimes(2);
+    live.stop();
+  });
+
   it("stays quiet for a reconnect within 4s, says reconnecting after 4s and polls after 10s", async () => {
     const live = createLive();
     live.start();

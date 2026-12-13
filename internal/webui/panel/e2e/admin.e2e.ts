@@ -3,13 +3,17 @@
 import { expect, test, type Page } from "@playwright/test";
 import { startLive, text, watchPage } from "./live";
 
-let check: () => void;
+// A no-op until watchPage runs, so a beforeEach that fails first reports its own error, not "check is not a function";
+// reset each time so a failed setup never checks the previous test's page.
+let check = () => {};
 test.beforeEach(async ({ page }) => {
+  check = () => {};
   check = await watchPage(page);
 });
 test.afterEach(() => check());
 
-const toast = (page: Page, message: string | RegExp) => page.getByRole("region", { name: "Notifications" }).getByText(message);
+// The toast itself: Stratum 0.5 also keeps a copy of the text in a live region inside the same landmark.
+const toast = (page: Page, message: string | RegExp) => page.getByRole("region", { name: "Notifications" }).locator(".toast-message").filter({ hasText: message });
 const confirmDialog = (page: Page) => page.getByRole("alertdialog");
 const saveBar = (page: Page) => page.getByRole("region", { name: "Unsaved changes" });
 

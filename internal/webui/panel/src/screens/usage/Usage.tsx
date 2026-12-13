@@ -4,7 +4,8 @@
 import { Button, DataTable, EmptyState, Field, Input, SegmentedControl, Select, Skeleton, Tabs, type Column } from "@yakihyuk0728/stratum-ui";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useScreenCommands, type ScreenCommand } from "../../commands";
-import { KeyValue, Meter, Notice, Page, StatusBadge } from "../../components";
+import { KeyValue, LoadError, Notice, Page, StatusBadge } from "../../components";
+import { Meter } from "../../components/metrics";
 import { BarChart } from "../../components/BarChart";
 import { poolName } from "../../fleet";
 import { cpus, day, duration, mib, number, percent } from "../../format";
@@ -79,11 +80,11 @@ function UsageTab({ params }: { params: URLSearchParams }) {
 
   return (
     <>
-      <form className="toolbar" aria-label={t("Usage filters")} onSubmit={(event) => {
+      <form className="filter-bar" aria-label={t("Usage filters")} onSubmit={(event) => {
         event.preventDefault();
         setParams({ repo: repo.trim() });
       }}>
-        <Field label={t("Range")} className="toolbar-wide">
+        <Field label={t("Range")} className="filter-wide">
           <SegmentedControl size="sm" value={range.preset} onValueChange={(value) => setParams(value === "custom"
             ? { range: null, from: range.from, to: range.to } : { range: value === "30" ? null : value, from: null, to: null })}
           options={[...presets.map((value) => ({ value, label: t(value === "2" ? "Yesterday and today" : "Last {n} days", { n: value }) })),
@@ -99,7 +100,7 @@ function UsageTab({ params }: { params: URLSearchParams }) {
           <Select value={group} onValueChange={(value) => setParams({ group: value === "day" ? null : value })}
             options={groups.map((value) => ({ value, label: t(groupLabels[value]) }))} />
         </Field>
-        <Field label={t("Repository")} className="toolbar-grow">
+        <Field label={t("Repository")} className="filter-grow">
           <Input type="search" value={repo} onChange={(event) => setRepo(event.currentTarget.value)} placeholder="OWNER/REPO" maxLength={140} />
         </Field>
         <Field label={t("Bar shows")}>
@@ -110,10 +111,7 @@ function UsageTab({ params }: { params: URLSearchParams }) {
       </form>
       {range.problem && <Notice tone="danger" role="alert"><p>{t(range.problem)}</p></Notice>}
       {loaded.error && (
-        <Notice tone="danger" role="alert">
-          <p>{loaded.error.message}</p>
-          <Button variant="secondary" size="sm" onClick={loaded.reload}>{t("Try again")}</Button>
-        </Notice>
+        <LoadError error={loaded.error} retry={loaded.reload} />
       )}
       <section className="block-flat" aria-labelledby="usage-totals">
         <div className="block-head">
@@ -171,7 +169,7 @@ function RightsizingTab({ params }: { params: URLSearchParams }) {
   ];
   return (
     <>
-      <div className="toolbar" role="group" aria-label={t("Right-sizing filters")}>
+      <div className="filter-bar" role="group" aria-label={t("Right-sizing filters")}>
         <Field label={t("Group by")}>
           <Select value={query.get("group")!} onValueChange={(value) => setParams({ group: value === "pool" ? null : value })}
             options={[{ value: "pool", label: t("Pool") }, { value: "job", label: t("Workflow job") }]} />
@@ -183,10 +181,7 @@ function RightsizingTab({ params }: { params: URLSearchParams }) {
       </div>
       <p className="summary-line">{t("Compares recent jobs' CPU and memory peaks with their limits. Runquill samples runners on the local Docker host only.")}</p>
       {loaded.error && (
-        <Notice tone="danger" role="alert">
-          <p>{loaded.error.message}</p>
-          <Button variant="secondary" size="sm" onClick={loaded.reload}>{t("Try again")}</Button>
-        </Notice>
+        <LoadError error={loaded.error} retry={loaded.reload} />
       )}
       {data?.truncated && <Notice role="status"><p>{t("Showing the {n} groups with the most jobs.", { n: number(data.groups.length) })}</p></Notice>}
       <DataTable className="rows-3" aria-label={t("CPU and memory right-sizing")} columns={columns} rows={data?.groups ?? []} getRowId={(row) => row.key || "-"}

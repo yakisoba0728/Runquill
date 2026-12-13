@@ -3,13 +3,17 @@ import type { AddressInfo } from "node:net";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { startLive, text, watchPage } from "./live";
 
-let check: () => void;
+// A no-op until watchPage runs, so a beforeEach that fails first reports its own error, not "check is not a function";
+// reset each time so a failed setup never checks the previous test's page.
+let check = () => {};
 test.beforeEach(async ({ page }) => {
+  check = () => {};
   check = await watchPage(page);
 });
 test.afterEach(() => check());
 
-const toast = (page: Page, message: string | RegExp) => page.getByRole("region", { name: "Notifications" }).getByText(message);
+// The toast itself: Stratum 0.5 also keeps a copy of the text in a live region inside the same landmark.
+const toast = (page: Page, message: string | RegExp) => page.getByRole("region", { name: "Notifications" }).locator(".toast-message").filter({ hasText: message });
 const dialog = (page: Page) => page.getByRole("alertdialog");
 // Keyboard activation: WebKit does not focus a clicked button, so tests that check focus press Enter on it.
 const press = async (page: Page, button: Locator) => {
@@ -98,6 +102,21 @@ test.describe("live panel", () => {
     await expect(dialog(page)).toHaveCount(0);
     // The palette that opened it is gone, so focus goes to the pane's own button.
     await expect(page.getByRole("button", { name: "Cancel job for job 4828" })).toBeFocused();
+  });
+
+  test("palette: a typed job number opens that job, and runners and hosts are found by name", async ({ page }) => {
+    await startLive(page);
+    await page.goto("./#/overview");
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+k");
+    const search = page.getByRole("combobox", { name: "Commands" });
+    await search.fill("#4823");
+    // A finished job is not in the snapshot; the number alone is enough to open its record.
+    await page.getByRole("option", { name: "Open job #4823" }).click();
+    await expect(page).toHaveURL(/#\/jobs\/4823$/);
+    await page.keyboard.press("ControlOrMeta+k");
+    await search.fill("builder-west");
+    await expect(page.getByRole("option", { name: /builder-west/ }).first()).toBeVisible();
   });
 
   test("cordon round trip: pause, then the pane offers resume", async ({ page }) => {

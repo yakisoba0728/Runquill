@@ -1,13 +1,15 @@
 // Overview (design §3.2, §4.3): what needs attention, capacity, host health, GitHub connection, first-job progress and
 // the jobs waiting longest. Ported from panelweb/views/overview.js.
-import { Badge, DataTable, Disclosure, EmptyState, Skeleton, type Column } from "@yakihyuk0728/stratum-ui";
+import { AnimatedNumber, Badge, DataTable, Disclosure, EmptyState, Skeleton, Stepper, type Column } from "@yakihyuk0728/stratum-ui";
 import { useMemo, type ReactNode } from "react";
 import { attention, type AttentionItem } from "../../attention";
-import { Ago, Clip, KeyValue, Meter, Page, StatTile, StatusBadge, Steps, UpdatedAgo } from "../../components";
+import { Ago, Clip, KeyValue, Page, StatusBadge, UpdatedAgo } from "../../components";
+import { Meter, StatTile } from "../../components/metrics";
 import { isGitHubJobURL, jobStatus, pendingJob, poolName, summary, type Summary } from "../../fleet";
 import { duration, number } from "../../format";
 import { fill, serverText, t } from "../../i18n";
 import { useLive } from "../../live";
+import { phoneColumns, useNarrow } from "../../narrow";
 import type { Job, Snapshot } from "../../types";
 
 const jump = (id: string) => {
@@ -41,19 +43,19 @@ function Capacity({ counts }: { counts: Summary | null }) {
   const wait = <Skeleton className="w-16" />;
   return (
     <section className="stats" aria-label={t("Fleet capacity")}>
-      <StatTile label={t("Running runners")} value={counts ? number(counts.running) : wait} />
-      <StatTile label={t("Queued jobs")} value={counts ? number(counts.queued) : wait}>
-        {counts && <div className="text-xs text-text-hint">{t("{ready} ready, {retrying} retrying", { ready: counts.ready, retrying: counts.retrying })}</div>}
+      <StatTile label={t("Running runners")} value={counts ? <AnimatedNumber value={counts.running} /> : wait} />
+      <StatTile label={t("Queued jobs")} value={counts ? <AnimatedNumber value={counts.queued} /> : wait}>
+        {counts && t("{ready} ready, {retrying} retrying", { ready: counts.ready, retrying: counts.retrying })}
       </StatTile>
       <StatTile label={t("Longest observed wait")} value={counts ? (counts.oldestWait >= 0 ? duration(counts.oldestWait) : "—") : wait} />
       <StatTile label={t("Slots in use")} value={counts ? t("{used} of {limit}", { used: number(counts.used), limit: number(counts.limit) }) : wait}>
         {counts && (
           <>
             <Meter value={counts.used} max={counts.limit} label={t("Slots in use")} />
-            <div className="text-xs text-text-hint">
+            <span>
               {[t("{n} free", { n: counts.free }), t("{n} reserved", { n: counts.reserved }),
                 counts.unassigned ? t("{n} unassigned", { n: counts.unassigned }) : ""].filter(Boolean).join(", ")}
-            </div>
+            </span>
           </>
         )}
       </StatTile>
@@ -122,17 +124,23 @@ function FirstJob({ snapshot }: { snapshot: Snapshot }) {
     </p>
   );
   const done = steps.every((step) => step.done);
+  // The first step not done is the current one; once all are done the last one is, shown complete.
+  const current = done ? steps.length - 1 : steps.findIndex((step) => !step.done);
+  const stepper = (
+    <Stepper orientation="vertical" label={t("First job setup")} value={current}
+      steps={steps.map((step) => ({ title: step.title, description: step.note, status: step.done ? "complete" as const : undefined }))} />
+  );
   return (
     <section className="block" aria-labelledby="first-job">
       {done ? (
         <Disclosure>
           <Disclosure.Trigger level={2} id="first-job">{t("First job setup complete")}</Disclosure.Trigger>
-          <Disclosure.Content><Steps steps={steps} />{links}</Disclosure.Content>
+          <Disclosure.Content>{stepper}{links}</Disclosure.Content>
         </Disclosure>
       ) : (
         <>
           <h2 id="first-job" tabIndex={-1}>{t("First job setup")}</h2>
-          <Steps steps={steps} />
+          {stepper}
           {links}
         </>
       )}
@@ -144,10 +152,12 @@ function Waiting({ snapshot }: { snapshot: Snapshot | null }) {
   const pending = useMemo(() => (snapshot?.fleet?.jobs ?? []).filter(pendingJob)
     .sort((a, b) => (a.queue_position || Infinity) - (b.queue_position || Infinity)), [snapshot]);
   const shown = pending.slice(0, 8);
+  const narrow = useNarrow();
   const columns: Column<Job>[] = [
     { key: "position", header: t("Position"), align: "end", width: 90, cell: (job) => job.queue_position ?? "—" },
     { key: "repository", header: t("Repository"), width: "minmax(180px, 2fr)", cell: (job) => (
-      <a href={"#/jobs/" + job.id} aria-label={t("{repo} job {id}", { repo: job.repository, id: job.id })}>{job.repository}</a>
+      <><a href={"#/jobs/" + job.id} aria-label={t("{repo} job {id}", { repo: job.repository, id: job.id })}>{job.repository}</a>
+        <span className="block-sub phone-only">{"#" + job.id}</span></>
     ) },
     { key: "id", header: t("Job"), width: 90, cell: (job) => "#" + job.id },
     { key: "pool", header: t("Pool"), cell: (job) => poolName(job.pool) },
@@ -166,7 +176,7 @@ function Waiting({ snapshot }: { snapshot: Snapshot | null }) {
       </div>
       <DataTable
         aria-labelledby="waiting-title"
-        columns={columns}
+        columns={phoneColumns(columns, { repository: 0, status: 140 }, narrow)}
         rows={shown}
         getRowId={(job) => job.id}
         density="compact"

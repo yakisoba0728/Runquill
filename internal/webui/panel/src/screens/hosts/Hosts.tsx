@@ -11,21 +11,21 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { post, send, useBusy } from "../../actions";
 import type { ApiError } from "../../api";
 import { useScreenCommands, type ScreenCommand } from "../../commands";
-import { Ago, Clip, KeyValue, Meter, Notice, Page, StatusBadge } from "../../components";
+import { Ago, Clip, KeyValue, LoadError, Notice, Page, StatusBadge } from "../../components";
+import { Meter } from "../../components/metrics";
 import { CopyField } from "../../components/CopyField";
 import { RowMenu, rowMenuTabs } from "../../components/RowMenu";
 import { confirm } from "../../dialogs";
 import { availableSlots, poolName, pools, runnerRows, workerState, type PoolRow } from "../../fleet";
 import { bytes, cpus, date, duration, mib, number, timeOfDay } from "../../format";
 import { fill, serverText, t } from "../../i18n";
-import { stratum } from "../../i18n/stratum";
 import { live, useLive } from "../../live";
+import { phoneColumns, useNarrow } from "../../narrow";
 import { format, navigate, setParams, type Route } from "../../router";
 import { useRequest } from "../../request";
 import { can } from "../../session";
 import type { ElasticReport, Host, ResourceReport } from "../../types";
 
-const labels = stratum();
 const enc = encodeURIComponent;
 const tabs = ["hosts", "pools", "resources", "elastic"] as const;
 const noHosts: Host[] = []; // one array, so memos keyed on the hosts hold while there are none
@@ -76,10 +76,7 @@ const poolColumns: Column<PoolRow>[] = [
 
 function RequestError({ error, reload }: { error: ApiError; reload: () => void }) {
   return (
-    <Notice tone="danger" role="alert">
-      <p>{error.status === 403 ? t("You do not have access to this operation.") : error.message}</p>
-      <Button variant="secondary" size="sm" onClick={reload}>{t("Try again")}</Button>
-    </Notice>
+    <LoadError error={error} retry={reload} />
   );
 }
 
@@ -272,7 +269,7 @@ const workerPath = (host: Host) => "./api/hosts/" + enc(host.name.slice("agent:/
  * dropped when it closes. Revoking asks first, then the snapshot is read again.
  */
 function useEnrollment() {
-  const [busy, run] = useBusy<string>();
+  const [busy, run, idle] = useBusy<string>();
   const [shown, setShown] = useState<{ host: string; rotate: boolean; result: Enrollment } | null>(null);
   const [copied, setCopied] = useState("");
   const show = (host: Host, rotate: boolean) => run(host.name, async () => {
@@ -283,7 +280,7 @@ function useEnrollment() {
     }
   });
   const revoke = async (host: Host, returnFocus?: HTMLElement | null) => {
-    if (!await confirm({
+    if (!idle() || !await confirm({
       title: t("Revoke the credentials of {host}?", { host: host.name }),
       description: t("Its token stops working at once, and the worker stays unavailable until it enrolls again. Pause assignments and let its jobs finish first."),
       confirmLabel: t("Revoke"), danger: true, returnFocus,
@@ -409,6 +406,7 @@ export default function Hosts({ route }: { route: Route }) {
   const cordon = useCordon();
   const enrollment = useEnrollment();
   const operator = can("operator");
+  const narrow = useNarrow();
   const hostMenu = (host: Host) => (
     <RowMenu label={t("{action} on {host}", { action: t("Actions"), host: host.name })}>
       <Menu.Item onSelect={() => void cordon.cordon(host)}>{t(host.cordoned ? "Resume assignments" : "Pause assignments")}</Menu.Item>
@@ -427,7 +425,7 @@ export default function Hosts({ route }: { route: Route }) {
 
   const content: Record<Tab, () => ReactNode> = {
     hosts: () => (
-      <DataTable className="rows-3" aria-label={t(tabNames.hosts)} columns={hostColumns(operator ? hostMenu : undefined)} rows={hosts}
+      <DataTable className="rows-3" aria-label={t(tabNames.hosts)} columns={phoneColumns(hostColumns(operator ? hostMenu : undefined), { name: 0, state: 130, actions: 48 }, narrow)} rows={hosts}
         getRowId={(host) => host.name} onRowAction={(host) => open(host.name)} onFocus={operator ? rowMenuTabs : undefined} loading={!fleet} empty={empty} />
     ),
     pools: () => (
@@ -447,7 +445,7 @@ export default function Hosts({ route }: { route: Route }) {
           {tabs.map((value) => <Tabs.Tab key={value} value={value}>{t(tabNames[value])}</Tabs.Tab>)}
         </Tabs.List>
       )}>
-        <SplitView className="page-split" open={name !== null} labels={labels.split} navigation={navigation}
+        <SplitView className="page-split" open={name !== null} navigation={navigation}
           onOpenChange={(next) => !next && navigate(format({ screen: "hosts", params: route.params }))}>
           <SplitView.List>
             <Tabs.Panels>

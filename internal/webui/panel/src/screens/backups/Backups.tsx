@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { saveFile } from "../../actions";
 import { download, errorText, isSample, request, type ApiError } from "../../api";
 import { useScreenCommands, type ScreenCommand } from "../../commands";
-import { KeyValue, Notice, Page, StatusLine } from "../../components";
+import { KeyValue, LoadError, Page, StatusLine } from "../../components";
 import { bytes, date, duration, number } from "../../format";
 import { fill, serverText, t } from "../../i18n";
 import { useRequest } from "../../request";
@@ -193,10 +193,7 @@ export default function Backups() {
       description={fill("Restore a backup on the manager with {command}; the panel never restores.", { command: <code>runquill restore</code> })}
       actions={<Button variant="secondary" onClick={status.reload} loading={status.loading && !!data} disabled={checking}>{t("Refresh")}</Button>}>
       {status.error && (
-        <Notice tone="danger" role="alert">
-          <p>{status.error.message}</p>
-          <Button variant="secondary" size="sm" onClick={status.reload}>{t("Try again")}</Button>
-        </Notice>
+        <LoadError error={status.error} retry={status.reload} />
       )}
       <div className="pair">
         <section className="block" aria-labelledby="backup-schedule">

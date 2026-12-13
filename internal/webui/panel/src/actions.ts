@@ -1,9 +1,11 @@
 // Operator and admin writes (design §2.1): the server decides, so a refusal (403 included) shows as a danger toast with
 // its message. A 401 ends the session in api.ts and shows nothing here. Buttons show a pending state with Stratum's
-// loading (they stay focusable), and a write already running ignores a second start (a click or the palette).
+// loading (they stay focusable), and a write already running refuses a second start (a click, a menu or the palette)
+// with a toast that says so.
 import { toast } from "@yakihyuk0728/stratum-ui";
 import { useRef, useState } from "react";
 import { errorText, request, type ApiError } from "./api";
+import { t } from "./i18n";
 
 /** Sends a write and resolves to the answer (null for 204), or undefined after a failure it reported. */
 export async function send<T = null>(method: string, path: string, data?: unknown, timeout?: number): Promise<T | null | undefined> {
@@ -30,12 +32,22 @@ export function saveFile(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** Which write (by key) is running, and run(key, task), which does nothing while another runs. */
+const stillRunning = () => toast(t("Another action is still running. Try again when it finishes."), { tone: "warning" });
+
+/**
+ * Which write (by key) is running; run(key, task), which refuses while another runs and resolves to whether the task
+ * ran; and idle(), for a question asked before run: false, with the same toast, while a write is running, so a
+ * confirmed dialog is not silently dropped.
+ */
 export function useBusy<K extends string>() {
   const [busy, setBusy] = useState<K | null>(null);
   const running = useRef(false);
+  const idle = () => {
+    if (running.current) stillRunning();
+    return !running.current;
+  };
   const run = async (key: K, task: () => Promise<unknown>) => {
-    if (running.current) return;
+    if (!idle()) return false;
     running.current = true;
     setBusy(key);
     try {
@@ -44,6 +56,7 @@ export function useBusy<K extends string>() {
       running.current = false;
       setBusy(null);
     }
+    return true;
   };
-  return [busy, run] as const;
+  return [busy, run, idle] as const;
 }

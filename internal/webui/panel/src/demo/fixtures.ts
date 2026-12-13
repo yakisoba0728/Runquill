@@ -58,7 +58,8 @@ const known = [4817, 4819, 4821, 4823, 4824, 4825, 4826, 4827, 4828, 4831, 4835,
 
 function detail(id: number) {
   if (!known.includes(id)) return undefined;
-  const job = rows().find((candidate) => candidate.id === id) ?? { id, repository: "garden-lab/sample", outcome: "running" };
+  const job = rows().find((candidate) => candidate.id === id) ??
+    { id, repository: "garden-lab/sample", runner_label: "runquill-18062-1-sample", outcome: "running" };
   const moments = timings[id];
   const [created, found, provisioned, started, completed] = moments ?? [];
   return {
@@ -69,7 +70,8 @@ function detail(id: number) {
       provision_to_start_seconds: provisioned - started,
       ...(completed ? { github_completed_at: at(completed), execution_seconds: started - completed } : {}),
     },
-    resources: resources[id] ?? null,
+    // Omitted when no sample was recorded (panel_jobs.go Resources omitempty).
+    ...(resources[id] ? { resources: resources[id] } : {}),
   };
 }
 
@@ -185,6 +187,13 @@ function elastic(): ElasticReport {
       { host: "builder-west", cpus: 8, memory_mib: 16384, held_slots: 0, surplus_cpus: 3, lent_cpus: 0, surplus_memory_mib: 7680, extra_memory_mib: 0 },
       { host: "local", cpus: 8, memory_mib: 16384, held_slots: 1, surplus_cpus: 1, lent_cpus: 1, surplus_memory_mib: 3584, extra_memory_mib: 1024 },
     ],
+    // The runners the loop watches: 4826 borrows a CPU and 1 GiB on local, 4824 runs on its guarantee.
+    runners: [
+      { host: "builder-west", runner: "runquill-demo-4824", cpus: 2, guarantee_cpus: 2, memory_mib: 4096, guarantee_memory_mib: 4096,
+        cpu_usage: 0.62, memory_usage_mib: 1180 },
+      { host: "local", runner: "runquill-demo-4826", cpus: 3, guarantee_cpus: 2, memory_mib: 5120, guarantee_memory_mib: 4096,
+        cpu_usage: 2.41, memory_usage_mib: 4710.5 },
+    ],
     decisions: [
       decision(40, "runquill-demo-4826", "cpu", 2, 3, "busy at 1.92 of 2.00 CPUs; borrowing 1.00 unused host CPUs"),
       decision(310, "runquill-demo-4826", "memory", 4096, 5120, "memory at 93% of 4096 MiB; adding 1024 MiB no other runner was promised"),
@@ -198,19 +207,20 @@ function elastic(): ElasticReport {
 let diskMeasuredAt: string | undefined;
 function hostResources(query: URLSearchParams): ResourceReport {
   if (query.get("disk") === "1") diskMeasuredAt ??= new Date().toISOString();
-  const gib = 1024 ** 3;
+  // Byte counts are int64 on the server.
+  const gib = (n: number) => Math.round(n * 1024 ** 3);
   const disk = (images: number, imageBytes: number, volumes: number, cacheBytes: number) =>
-    diskMeasuredAt ? { disk: { images, image_bytes: imageBytes, cache_volumes: volumes, cache_bytes: cacheBytes } } : {};
+    diskMeasuredAt ? { disk: { images, image_bytes: gib(imageBytes), cache_volumes: volumes, cache_bytes: gib(cacheBytes) } } : {};
   const reserved = (runners: number, cpus: number, memory: number) =>
-    ({ runners, runner_cpus: cpus, runner_memory_bytes: memory, cpus: runners * cpus, memory_bytes: runners * memory });
+    ({ runners, runner_cpus: cpus, runner_memory_bytes: gib(memory), cpus: runners * cpus, memory_bytes: gib(runners * memory) });
   return {
     disk_measuring: false,
     disk_measured_at: diskMeasuredAt,
     hosts: [
-      { host: "local", cpus: 8, memory_bytes: 16 * gib, reserved: { ...reserved(1, 3, 5 * gib), runner_cpus: 2, runner_memory_bytes: 4 * gib },
-        usage: { cpus: 1.92, memory_bytes: 4.6 * gib }, ...disk(2, 3.1 * gib, 4, 2.4 * gib) },
-      { host: "builder-west", cpus: 8, memory_bytes: 16 * gib, reserved: reserved(1, 2, 4 * gib), ...disk(1, 1.6 * gib, 2, 0.8 * gib) },
-      { host: "builder-east", cpus: 16, memory_bytes: 32 * gib, reserved: reserved(0, 2, 4 * gib), ...disk(0, 0, 0, 0) },
+      { host: "local", cpus: 8, memory_bytes: gib(16), reserved: { ...reserved(1, 3, 5), runner_cpus: 2, runner_memory_bytes: gib(4) },
+        usage: { cpus: 1.92, memory_bytes: gib(4.6) }, ...disk(2, 3.1, 4, 2.4) },
+      { host: "builder-west", cpus: 8, memory_bytes: gib(16), reserved: reserved(1, 2, 4), ...disk(1, 1.6, 2, 0.8) },
+      { host: "builder-east", cpus: 16, memory_bytes: gib(32), reserved: reserved(0, 2, 4), ...disk(0, 0, 0, 0) },
       { host: "agent://edge-1", unavailable: "agent", reserved: reserved(0, 0, 0) },
     ],
   };

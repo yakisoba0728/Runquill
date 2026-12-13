@@ -1,5 +1,5 @@
 // ResourceMeters: a job's CPU and memory peaks against their limits, from GET /api/jobs/{id} (v1 jobinsight.js).
-import { Badge } from "@yakihyuk0728/stratum-ui";
+import { Badge, Meter } from "@yakihyuk0728/stratum-ui";
 import { cpus, mib, number } from "../format";
 import { t } from "../i18n";
 import type { JobResources } from "../types";
@@ -20,7 +20,10 @@ function Resource({ label, peak, limit, raised, text, notes }: {
       <dd>
         <span>{value}</span>
         {sampled && top > 0 && (
-          <meter className="meter" min={0} max={top} value={Math.min(top, peak)} high={(limit || top) * 0.8} optimum={0} aria-hidden />
+          // The text above says the same, so the bar is decoration: success under 80% of the guaranteed limit,
+          // warning to the limit, danger at or past it (only possible while elastic limits lent more).
+          <Meter className="capacity-meter" min={0} max={top} value={Math.min(top, peak)} low={(limit || top) * 0.8} high={limit || top}
+            optimum={0} showValue={false} aria-hidden />
         )}
         {notes.filter(Boolean).map((note) => <span key={note} className="block-sub">{note}</span>)}
       </dd>

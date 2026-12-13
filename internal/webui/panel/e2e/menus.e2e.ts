@@ -4,13 +4,17 @@ import { expect, test, type Page } from "@playwright/test";
 import { sample } from "../src/demo";
 import { startLive, watchPage } from "./live";
 
-let check: () => void;
+// A no-op until watchPage runs, so a beforeEach that fails first reports its own error, not "check is not a function";
+// reset each time so a failed setup never checks the previous test's page.
+let check = () => {};
 test.beforeEach(async ({ page }) => {
+  check = () => {};
   check = await watchPage(page);
 });
 test.afterEach(() => check());
 
-const toast = (page: Page, message: string) => page.getByRole("region", { name: "Notifications" }).getByText(message);
+// The toast itself: Stratum 0.5 also keeps a copy of the text in a live region inside the same landmark.
+const toast = (page: Page, message: string) => page.getByRole("region", { name: "Notifications" }).locator(".toast-message").filter({ hasText: message });
 const waiting = (page: Page) => page.getByRole("grid", { name: "Waiting" });
 
 test("waiting rows: Tab reaches only the current row's menu, which cancels without opening the pane", async ({ page }) => {
@@ -64,7 +68,9 @@ test("waiting rows with a pane open: Escape closes only the menu, and a click in
   await trigger.click();
   const menu = page.getByRole("menu");
   await expect(menu).toBeVisible();
-  await menu.click({ position: { x: 3, y: 3 } }); // the menu's padding, inside the row
+  // The menu's top padding, inside the row: the middle, since a corner is outside the rounded edge and hits the cell.
+  const box = (await menu.boundingBox())!;
+  await menu.click({ position: { x: box.width / 2, y: 2 } });
   await expect(page).toHaveURL(/#\/jobs\/4828$/);
   await menu.getByRole("menuitem", { name: "Cancel job" }).focus();
   await page.keyboard.press("j"); // typeahead, not the pane's next item

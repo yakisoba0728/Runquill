@@ -1,7 +1,6 @@
 // confirm(): one ConfirmDialog for the whole panel, asked as a promise (the v1 ctx.confirm contract).
 import { ConfirmDialog } from "@yakihyuk0728/stratum-ui";
 import { useEffect, useState, type ReactNode } from "react";
-import { stratum } from "./i18n/stratum";
 
 interface Question {
   title: ReactNode;
@@ -44,7 +43,6 @@ export function ConfirmHost() {
       title={question.title}
       description={question.description}
       confirmLabel={question.confirmLabel}
-      cancelLabel={stratum().confirm.cancelLabel}
       tone={question.danger ? "danger" : "default"}
       onConfirm={() => question.answer(true)}
       onOpenChange={(open) => {

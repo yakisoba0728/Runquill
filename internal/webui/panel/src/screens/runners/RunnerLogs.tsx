@@ -3,7 +3,7 @@
 // tail, or with follow a chunked stream that ends at the server's limits. Lines are untrusted: written as text only,
 // escape sequences removed (logLines.ts). New lines collect and are appended once per frame, outside React, because a
 // follow can add thousands; at most 5,000 stay. At phone width the action buttons fold into one Menu (panel.css).
-import { Button, Menu, Select, Switch, toast } from "@yakihyuk0728/stratum-ui";
+import { Button, copyText, Menu, Select, Switch, toast } from "@yakihyuk0728/stratum-ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { saveFile } from "../../actions";
 import { isSample, stream, type ApiError } from "../../api";
@@ -12,6 +12,7 @@ import { runnerRows } from "../../fleet";
 import { number, timeOfDay } from "../../format";
 import { t } from "../../i18n";
 import { live } from "../../live";
+import { can, checkUser } from "../../session";
 import { clean, followLimit, limitMarker, LogBuffer, timestamp } from "./logLines";
 
 const tails = ["100", "200", "500", "1000", "2000"];
@@ -44,6 +45,21 @@ function lineNode(text: string) {
 }
 
 type Tone = "" | "waiting" | "failed";
+
+/**
+ * Why a follow stream ended on its own, and whether Reconnect may help. The server also ends the stream when the
+ * viewer's access changes (panelAccess streams), which looks like any other end: read /api/me again first, so a
+ * lowered role or a disabled account is not reported as a log problem.
+ */
+export async function followEnd(name: string, { limited, elapsed }: { limited: boolean; elapsed: number }):
+  Promise<{ text: string; tone: Tone; reconnect: boolean }> {
+  if (!stillRunning(name)) return { text: t("The runner finished, so its log stream ended."), tone: "", reconnect: false };
+  if (limited) return { text: t("The stream stopped at the server's 8 MiB limit. Reconnect to continue from the latest lines."), tone: "waiting", reconnect: true };
+  if (elapsed >= followLimit - 5000) return { text: t("Follow streams end after 15 minutes. Reconnect to continue."), tone: "waiting", reconnect: true };
+  await checkUser({ force: true });
+  if (!can("operator")) return { text: t("Your access changed, so the log stream ended."), tone: "", reconnect: false };
+  return { text: t("The log stream ended. The last lines may explain why."), tone: "waiting", reconnect: true };
+}
 
 /** active: the pane is open on this tab. The stream runs only then; gone: the runner left the snapshot. */
 export function RunnerLogs({ name, active, gone }: { name: string; active: boolean; gone: boolean }) {
@@ -162,12 +178,10 @@ export function RunnerLogs({ name, active, gone }: { name: string; active: boole
           setReconnect(!sample);
           return;
         }
-        const ended = !stillRunning(name);
-        if (ended) setStatus({ text: t("The runner finished, so its log stream ended."), tone: "" });
-        else if (limited) setStatus({ text: t("The stream stopped at the server's 8 MiB limit. Reconnect to continue from the latest lines."), tone: "waiting" });
-        else if (Date.now() - started >= followLimit - 5000) setStatus({ text: t("Follow streams end after 15 minutes. Reconnect to continue."), tone: "waiting" });
-        else setStatus({ text: t("The log stream ended. The last lines may explain why."), tone: "waiting" });
-        setReconnect(!ended);
+        const end = await followEnd(name, { limited, elapsed: Date.now() - started });
+        if (current.signal.aborted) return;
+        setStatus({ text: end.text, tone: end.tone });
+        setReconnect(end.reconnect);
       } catch {
         if (current.signal.aborted) return;
         setStreaming(false);
@@ -189,13 +203,10 @@ export function RunnerLogs({ name, active, gone }: { name: string; active: boole
     setReconnect(false);
   }, [gone, active]);
 
+  // copyText also works where the Clipboard API is missing (plain HTTP); it runs inside the click for that.
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(buffer.text());
-      toast(t("Copied {n} lines.", { n: number(buffer.shown.length) }), { tone: "success" });
-    } catch {
-      toast(t("The browser did not allow copying. Use Download instead."), { tone: "danger" });
-    }
+    if (await copyText(buffer.text())) toast(t("Copied {n} lines.", { n: number(buffer.shown.length) }), { tone: "success" });
+    else toast(t("The browser did not allow copying. Use Download instead."), { tone: "danger" });
   };
   const download = () => saveFile(new Blob([buffer.text()], { type: "text/plain;charset=utf-8" }), name + ".log");
   const stopFollowing = () => {
@@ -218,7 +229,7 @@ export function RunnerLogs({ name, active, gone }: { name: string; active: boole
   return (
     <section className="log-view" aria-label={t("Runner log")}>
       <p className="summary-line">{t("This is the runner container's own output: registration, job pickup and shutdown. Job step logs stay on GitHub.")}</p>
-      <div className="toolbar log-toolbar">
+      <div className="filter-bar log-toolbar">
         <Select size="sm" aria-label={t("Tail")} value={tail} onValueChange={setTail}
           options={tails.map((value) => ({ value, label: t(tailNames[value]) }))} />
         <Switch size="sm" label={t("Follow")} checked={follow && !sample} disabled={sample} onCheckedChange={setFollow} />
@@ -234,7 +245,7 @@ export function RunnerLogs({ name, active, gone }: { name: string; active: boole
           </Menu>
         </span>
       </div>
-      <div className="toolbar log-toolbar log-actions">
+      <div className="filter-bar log-toolbar log-actions">
         <Button variant="secondary" size="sm" aria-pressed={paused} onClick={() => pause(!paused)}>{t(paused ? "Resume" : "Pause")}</Button>
         {streaming && <Button variant="secondary" size="sm" onClick={stopFollowing}>{t("Stop")}</Button>}
         {reconnect && <Button variant="secondary" size="sm" onClick={() => setRound((n) => n + 1)}>{t("Reconnect")}</Button>}

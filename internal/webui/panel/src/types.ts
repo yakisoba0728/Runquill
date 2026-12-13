@@ -175,6 +175,10 @@ export interface ElasticReport {
     host: string; cpus: number; memory_mib: number; held_slots: number; surplus_cpus: number; lent_cpus: number;
     surplus_memory_mib: number; extra_memory_mib: number; memory_overcommitted?: boolean;
   }[];
+  runners?: {
+    host: string; runner: string; cpus: number; guarantee_cpus: number; memory_mib: number; guarantee_memory_mib: number;
+    cpu_usage: number; memory_usage_mib: number;
+  }[];
   decisions?: {
     at: string; host: string; runner: string; resource: string; from: number; to: number; reason?: string;
     applied?: boolean; forced?: boolean; error?: string;
@@ -182,6 +186,7 @@ export interface ElasticReport {
 }
 
 export interface Fleet {
+  schema_version?: number;
   slot_limit: number;
   backend?: string;
   repository_scope?: string;
@@ -194,6 +199,7 @@ export interface Fleet {
     occupied_slots?: number;
     reserved_slots?: number;
     unassigned_reserved_slots?: number;
+    offline_hosts?: number;
   };
 }
 

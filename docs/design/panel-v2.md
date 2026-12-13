@@ -1500,6 +1500,20 @@ Stratum이 이미 덮는 것(새로 만들지 않음): 앱 틀과 폰 서랍(`Ap
 | S13 | `AppShell`에 본문으로 건너뛰기 링크가 없습니다(G15). | 셸. 로컬 한 줄 | `AppShell`의 `skipLink` 문구 prop |
 | S14 | `Menu`에 체크 항목이 없습니다. | 폰 로그 메뉴. 따라가기·줄바꿈은 메뉴 밖 `Switch`로 둠(§7.7) | `Menu.CheckboxItem`(`aria-checked`) |
 
+### 8.2 Stratum 0.5.0으로 올린 뒤
+
+Stratum 0.2.0~0.5.0에 위 제안 일부가 들어가 패널의 대체물을 지우거나 줄였습니다.
+
+- G8·S2: `LocaleProvider`로 Stratum 문구가 패널 언어를 따릅니다. `src/i18n/stratum.ts`에는 패널이 다르게 쓰는 문구(팔레트 이름·자리표시자, 표 빈 상태, `SaveBar`)만 남습니다.
+- G1·S9: `Meter`(`role="meter"`, `low`/`high`/`optimum` 톤). 로컬 `Meter`는 이름·문구 기본값만 넘기는 얇은 감싸개(`components/metrics.tsx`)이고, 작업 리소스 막대도 Stratum `Meter`입니다.
+- G6·S7: `Alert`. `Notice`와 새 `LoadError`(불러오기 실패 공통 알림, 403은 쉬운 문장, 다시 시도 버튼)는 `Alert` 감싸개입니다.
+- G10: `Stepper`. 첫 작업 체크리스트가 세로 `Stepper`이고 로컬 `Steps`는 지웠습니다.
+- G12: `Stat`(+`AnimatedNumber`). `StatTile`은 `Stat` 감싸개입니다.
+- S6: `CommandPalette`의 `onSearch`. 러너·대기 작업·호스트 이동과 작업 번호 이동(`#4827`)은 입력했을 때만 나옵니다.
+- G9: `copyText`로 Clipboard API가 없는 곳(평문 HTTP)에서도 복사합니다. 입력 칸이 함께 보여야 해서 `CopyField`는 남깁니다.
+- 0.5.0의 `stratum.css`가 커서(gzip 42.6KB) 빌드 때 쓰지 않는 클래스 규칙을 지웁니다(`scripts/stratum-css.ts`, 패널 README). 새 클래스 `.toolbar`·`.stat`·`.meter`가 패널 클래스와 겹쳐 패널 쪽 이름을 `.filter-bar`·`.stat-tile`·`.capacity-meter`로 바꿨습니다.
+- 패널에 아직 반영하지 않은 제안: S1, S3, S4, S5, S10~S14. 0.5.0에 들어간 것이 있으면 따로 옮깁니다.
+
 ## 9. 열린 질문
 
 각 질문에 권하는 답을 적었습니다. 2026-11-28에 모두 권하는 답으로 정했습니다(마지막 열).

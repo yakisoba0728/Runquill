@@ -1,29 +1,30 @@
 // The signed-in frame (design §2.2, §4.2): nav with counts, live status, user menu, command palette, notices,
 // the sample-panel band and the current screen.
 import {
-  AppShell, Badge, CommandPalette, IconButton, Menu, Nav, Select, Toaster, toast, type CommandItem,
+  AppShell, Badge, CommandPalette, IconButton, Kbd, Menu, Nav, Select, Toaster, toast, Tooltip, type CommandItem,
 } from "@yakihyuk0728/stratum-ui";
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { request, type ApiError } from "./api";
 import { attention } from "./attention";
 import { useCurrentCommands } from "./commands";
-import { Notice, ScreenBoundary, UpdatedAgo } from "./components";
+import { Notice, ScreenBoundary, ScreenSkeleton, UpdatedAgo } from "./components";
 import type { Sample, Scenario } from "./demo";
 import { ConfirmHost } from "./dialogs";
 import { pendingJob, summary } from "./fleet";
 import { useNow } from "./format";
 import { fill, language, serverText, t } from "./i18n";
-import { stratum } from "./i18n/stratum";
 import { live, useLive, type Connection } from "./live";
 import { navigate, parse, resolve, useHash, type Route } from "./router";
 import { hasRole, visibleScreens } from "./routes";
 import { languageURL, setTheme, useTheme, type Theme } from "./theme";
-import type { User } from "./types";
+import type { Snapshot, User } from "./types";
 
-const status: Record<Connection, [string, "neutral" | "success" | "warning" | "danger"]> = {
+// Polling is the fallback when the event stream cannot stay open: updates still arrive, every few seconds, so it is not
+// a warning, but it is not the green of a live stream either.
+const status: Record<Connection, [string, "neutral" | "accent" | "success" | "warning" | "danger"]> = {
   connecting: ["Connecting", "neutral"],
   live: ["Live", "success"],
-  polling: ["Polling", "success"],
+  polling: ["Polling", "accent"],
   reconnecting: ["Reconnecting", "warning"],
   lost: ["Connection lost", "danger"],
   hidden: ["Paused while hidden", "neutral"],
@@ -57,7 +58,11 @@ function LiveStatus() {
 /** The phone bar's copy: a dot with a name, no live region (the footer's status already announces). */
 function LiveDot() {
   const [label, tone] = status[useLive((s) => s.connection)];
-  return <span className="live-dot" data-tone={tone} title={t(label)}><span className="sr-only">{t(label)}</span></span>;
+  return (
+    <Tooltip content={t(label)}>
+      <span className="live-dot" data-tone={tone} tabIndex={0} role="img" aria-label={t(label)} />
+    </Tooltip>
+  );
 }
 
 function Countdown({ at }: { at: number }) {
@@ -129,9 +134,39 @@ async function signOutOthers() {
 
 const roleNames = { viewer: "Viewer", operator: "Operator", admin: "Admin" } as const;
 
+/** A job number typed into the palette: "4821" or "#4821". */
+export const typedJob = (search: string) => /^#?(\d{1,15})$/.exec(search.trim())?.[1];
+
+/**
+ * The palette's jumps to runners, waiting jobs and hosts, and to any job by number: listed only once something is typed
+ * (an empty palette would list hundreds), at most 50, after the commands that match.
+ */
+export function jumps(snapshot: Snapshot | null, search: string): CommandItem[] {
+  const query = search.trim().toLowerCase();
+  if (!query) return [];
+  const job = typedJob(query);
+  const list: CommandItem[] = job ? [{
+    id: "job-number:" + job, group: t("Job"), label: t("Open job #{id}", { id: job }), onSelect: () => navigate("#/jobs/" + job),
+  }] : [];
+  const matches = (...texts: string[]) => texts.some((text) => text.toLowerCase().includes(query.replace(/^#/, "")));
+  for (const r of snapshot?.runner_inventory ?? []) {
+    if (r.runtime_state === "running" && matches(r.name)) {
+      list.push({ id: "runner:" + r.name, group: t("Runner"), label: r.name, onSelect: () => navigate("#/runners/" + encodeURIComponent(r.name)) });
+    }
+  }
+  for (const j of (snapshot?.fleet?.jobs ?? []).filter(pendingJob)) {
+    if (String(j.id) !== job && matches(j.repository + " #" + j.id)) {
+      list.push({ id: "job:" + j.id, group: t("Waiting job"), label: j.repository + " #" + j.id, onSelect: () => navigate("#/jobs/" + j.id) });
+    }
+  }
+  for (const h of snapshot?.fleet?.hosts ?? []) {
+    if (matches(h.name)) list.push({ id: "host:" + h.name, group: t("Host"), label: h.name, onSelect: () => navigate("#/hosts/" + encodeURIComponent(h.name)) });
+  }
+  return list.slice(0, 50);
+}
+
 export function Shell({ user, sample }: { user: User | null; sample?: Sample }) {
   const demo = !!sample;
-  const labels = useMemo(stratum, []);
   const visible = useMemo(() => visibleScreens(user, demo), [user, demo]);
   const ids = useMemo(() => visible.map((screen) => screen.id), [visible]);
   const hash = useHash();
@@ -148,7 +183,7 @@ export function Shell({ user, sample }: { user: User | null; sample?: Sample }) 
   const role = user?.role;
   const shownRole = useRef(role);
   useEffect(() => {
-    if (role && shownRole.current && role !== shownRole.current) toast(t("Your role changed to {role}.", { role: t(roleNames[role]) }));
+    if (role && shownRole.current && role !== shownRole.current) toast(t("Your role changed to {role}.", { role: t(roleNames[role]) }), { tone: "info" });
     shownRole.current = role;
   }, [role]);
 
@@ -204,25 +239,18 @@ export function Shell({ user, sample }: { user: User | null; sample?: Sample }) 
       command("refresh", "Panel", "Refresh now", () => void live.refresh());
       command("signout", "Panel", "Sign out", () => void signOut());
     }
-    // shortcut: Stratum's palette lists every item on an empty search and has no limit (G7), so snapshot items go
-    // last and stop at 50; add searchOnly/limit when Stratum has them.
-    const jumps: CommandItem[] = [
-      ...(snapshot?.runner_inventory ?? []).filter((r) => r.runtime_state === "running")
-        .map((r) => ({ id: "runner:" + r.name, group: t("Runner"), label: r.name, onSelect: () => navigate("#/runners/" + encodeURIComponent(r.name)) })),
-      ...(snapshot?.fleet?.jobs ?? []).filter(pendingJob)
-        .map((j) => ({ id: "job:" + j.id, group: t("Waiting job"), label: j.repository + " #" + j.id, onSelect: () => navigate("#/jobs/" + j.id) })),
-      ...(snapshot?.fleet?.hosts ?? [])
-        .map((h) => ({ id: "host:" + h.name, group: t("Host"), label: h.name, onSelect: () => navigate("#/hosts/" + encodeURIComponent(h.name)) })),
-    ];
-    return [...list, ...jumps.slice(0, 50)];
-  }, [visible, snapshot, demo, other, screenCommands, screen]);
+    return list;
+  }, [visible, demo, other, screenCommands, screen]);
+  // Jumps come from onSearch, which Stratum calls only with the search text: read the snapshot it should search here.
+  const latest = useRef(snapshot);
+  latest.current = snapshot;
 
   const groups = (["Operations", "Administration"] as const).map((group) => [group, visible.filter((s) => s.group === group)] as const)
     .filter(([, list]) => list.length);
 
   const sidebar = (
-    <Nav {...labels.nav}>
-      <Nav.Brand href="#/overview" {...labels.brand}>runquill</Nav.Brand>
+    <Nav>
+      <Nav.Brand href="#/overview">runquill</Nav.Brand>
       <Nav.List>
         {groups.map(([group, list]) => (
           <Nav.Section key={group} label={t(group)} defaultOpen>
@@ -236,7 +264,7 @@ export function Shell({ user, sample }: { user: User | null; sample?: Sample }) 
         <button type="button" className="nav-item" onClick={() => setPalette(true)} aria-haspopup="dialog" aria-keyshortcuts={mac ? "Meta+K /" : "Control+K /"}>
           <SearchIcon />
           <span className="nav-label">{t("Commands")}</span>
-          <kbd className="nav-kbd">{mac ? "⌘K" : "Ctrl K"}</kbd>
+          <Kbd keys="Mod+K" className="nav-kbd" />
         </button>
         <LiveStatus />
         <Menu
@@ -283,17 +311,16 @@ export function Shell({ user, sample }: { user: User | null; sample?: Sample }) 
       <AppShell
         sidebar={sidebar}
         rail={false} // shortcut: no nav icons yet, so no icon rail; add icons and Nav.RailToggle together
-        {...labels.shell}
         barActions={<><IconButton label={t("Commands")} icon={<SearchIcon />} onClick={() => setPalette(true)} /><LiveDot /></>}
       >
         {sample && <DemoBand sample={sample} />}
         <Notices />
         <ScreenBoundary key={screen.id + ":" + (role ?? "")}>
-          <Suspense fallback={null}><Content route={route} /></Suspense>
+          <Suspense fallback={<ScreenSkeleton />}><Content route={route} /></Suspense>
         </ScreenBoundary>
       </AppShell>
-      <CommandPalette items={items} open={palette} onOpenChange={setPalette} {...labels.palette} />
-      <Toaster {...labels.toaster} />
+      <CommandPalette items={items} open={palette} onOpenChange={setPalette} onSearch={(search) => jumps(latest.current, search)} searchDelay={0} />
+      <Toaster />
       <ConfirmHost />
     </>
   );

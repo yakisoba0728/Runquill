@@ -5,8 +5,11 @@ import { sample } from "../src/demo";
 import type { Snapshot } from "../src/types";
 import { startLive, watchPage } from "./live";
 
-let check: () => void;
+// A no-op until watchPage runs, so a beforeEach that fails first reports its own error, not "check is not a function";
+// reset each time so a failed setup never checks the previous test's page.
+let check = () => {};
 test.beforeEach(async ({ page }) => {
+  check = () => {};
   check = await watchPage(page);
 });
 test.afterEach(() => check());
@@ -116,5 +119,25 @@ test.describe("sample panel at 1366px", () => {
     await expect(table.getByTitle("ghcr.io/yakisoba0728/runquill-runner:v0.3.3", { exact: true })).toBeVisible();
     await expect(table.getByRole("link", { name: "View logs for runquill-demo-4826" })).toBeVisible();
     expect(await table.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+  });
+});
+
+test.describe("sample panel at phone width", () => {
+  test.use({ viewport: { width: 320, height: 720 } });
+
+  test("tables keep the state in view without scrolling sideways (issue #53)", async ({ page }) => {
+    for (const [hash, grid, state] of [
+      ["./#/runners", "Runner inventory", "Running"],
+      ["./#/jobs", "Waiting", "Waiting"],
+      ["./#/hosts", "Hosts", "Unavailable"],
+    ]) {
+      await page.goto(hash);
+      const table = page.locator(".data-table").filter({ has: page.getByRole("grid", { name: grid }) });
+      await expect(table.getByText(state, { exact: true }).first()).toBeInViewport();
+      expect(await table.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+    }
+    // The job number moves under the repository when its column is left out.
+    await page.goto("./#/jobs");
+    await expect(page.getByRole("grid", { name: "Waiting" }).getByText("#4827")).toBeVisible();
   });
 });

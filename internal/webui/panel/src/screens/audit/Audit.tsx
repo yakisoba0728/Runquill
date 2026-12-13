@@ -4,10 +4,9 @@
 import { Button, DataTable, Field, SearchInput, Select, type Column } from "@yakihyuk0728/stratum-ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useScreenCommands, type ScreenCommand } from "../../commands";
-import { Notice, Page } from "../../components";
+import { LoadError, Page } from "../../components";
 import { date } from "../../format";
 import { t } from "../../i18n";
-import { stratum } from "../../i18n/stratum";
 import { setParams, type Route } from "../../router";
 import { useOlder, useRequest } from "../../request";
 
@@ -30,7 +29,6 @@ export const auditActions: [string, string][] = [
 ];
 
 export default function Audit({ route }: { route: Route }) {
-  const labels = useMemo(stratum, []);
   const action = route.params.get("action") ?? "";
   const actor = route.params.get("actor") ?? "";
   const query = new URLSearchParams({ limit: String(pageSize) });
@@ -70,27 +68,24 @@ export default function Audit({ route }: { route: Route }) {
 
   return (
     <Page title={t("Audit log")} actions={<Button variant="secondary" onClick={first.reload} loading={first.loading && !!first.data}>{t("Refresh")}</Button>}>
-      <form className="toolbar" aria-label={t("Audit filters")} onSubmit={(event) => {
+      <form className="filter-bar" aria-label={t("Audit filters")} onSubmit={(event) => {
         event.preventDefault();
         setParams({ actor: typed.trim() });
       }}>
         <Field label={t("Action")}>
           <Select value={action} onValueChange={(value) => setParams({ action: value })} options={auditActions.map(([value, label]) => ({ value, label: t(label) }))} />
         </Field>
-        <Field label={t("Actor")} className="toolbar-grow">
+        <Field label={t("Actor")} className="filter-grow">
           <SearchInput value={typed} onChange={(event) => setTyped(event.currentTarget.value)} onClear={() => setParams({ actor: null })}
-            placeholder={t("Login or GitHub ID")} maxLength={100} clearLabel={labels.search.clearLabel} />
+            placeholder={t("Login or GitHub ID")} maxLength={100} />
         </Field>
       </form>
       {first.error && (
-        <Notice tone="danger" role="alert">
-          <p>{first.error.message}</p>
-          <Button variant="secondary" size="sm" onClick={first.reload}>{t("Try again")}</Button>
-        </Notice>
+        <LoadError error={first.error} retry={first.reload} />
       )}
       <DataTable aria-label={t("Audit history")} className="rows-2" columns={columns} rows={rows} getRowId={(entry) => entry.id}
         loading={first.loading && !first.data} empty={t(first.error ? "Audit history is unavailable." : "No audit entries yet.")} />
-      {older.error && <Notice tone="danger" role="alert"><p>{older.error}</p></Notice>}
+      {older.error && <LoadError error={older.error} />}
       {older.more && (
         <div className="table-foot">
           <Button variant="secondary" loading={older.loading} onClick={older.load}>{t("Load older entries")}</Button>

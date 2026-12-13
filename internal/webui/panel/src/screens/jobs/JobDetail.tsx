@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { post, useBusy } from "../../actions";
 import type { ApiError } from "../../api";
 import { useScreenCommands, type ScreenCommand } from "../../commands";
-import { KeyValue, Notice, StatusBadge } from "../../components";
+import { KeyValue, LoadError, Notice, StatusBadge } from "../../components";
 import { ResourceMeters } from "../../components/ResourceMeters";
 import { StageBar } from "../../components/StageBar";
 import { confirm } from "../../dialogs";
@@ -81,10 +81,10 @@ function JobActions({ id, live, history, open, onDone }: {
   id: number; live?: Job; history?: HistoryJob; open: boolean; onDone: () => void;
 }) {
   const kinds = jobActions(live, history, useNow());
-  const [busy, run] = useBusy<Action>();
+  const [busy, run, idle] = useBusy<Action>();
   const buttons = useRef<Partial<Record<Action, HTMLButtonElement | null>>>({});
   const act = async (kind: Action) => {
-    if (!(await askJobAction(kind, id, buttons.current[kind]))) return;
+    if (!idle() || !(await askJobAction(kind, id, buttons.current[kind]))) return;
     await run(kind, async () => {
       if (await applyJobAction(kind, id)) onDone();
     });
@@ -139,10 +139,7 @@ export function JobPane({ id, live, refresh, open, onDone }: { id: number; live?
 
 function ErrorNotice({ error, reload }: { error: ApiError; reload: () => void }) {
   return (
-    <Notice tone="danger" role="alert">
-      <p>{error.status === 403 ? t("You do not have access to this operation.") : error.message}</p>
-      <Button variant="secondary" size="sm" onClick={reload}>{t("Try again")}</Button>
-    </Notice>
+    <LoadError error={error} retry={reload} />
   );
 }
 

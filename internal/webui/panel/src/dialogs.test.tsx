@@ -1,3 +1,4 @@
+import { LocaleProvider } from "@yakihyuk0728/stratum-ui";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { confirm, ConfirmHost } from "./dialogs";
@@ -16,7 +17,7 @@ window.matchMedia ??= ((query: string) => ({ matches: false, media: query, addEv
 
 describe("confirm", () => {
   it("resolves true on confirm and false on cancel", async () => {
-    render(<ConfirmHost />);
+    render(<LocaleProvider locale="en-US"><ConfirmHost /></LocaleProvider>);
     let answer = confirm({ title: "Cancel job #1?", confirmLabel: "Cancel job", danger: true });
     fireEvent.click(await screen.findByRole("button", { name: "Cancel job" }));
     await expect(answer).resolves.toBe(true);

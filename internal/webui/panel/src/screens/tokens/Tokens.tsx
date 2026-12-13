@@ -6,7 +6,7 @@ import { Button, DataTable, Field, Input, Select, toast, type Column } from "@ya
 import { useEffect, useMemo, useRef, useState } from "react";
 import { send } from "../../actions";
 import { errorText, request, type ApiError } from "../../api";
-import { Notice, Page } from "../../components";
+import { LoadError, Page } from "../../components";
 import { CopyField } from "../../components/CopyField";
 import { confirm } from "../../dialogs";
 import { calendarDay } from "../../format";
@@ -123,7 +123,7 @@ export default function Tokens() {
     if (!await confirm({ title, confirmLabel: t("Revoke"), danger: true, returnFocus: button })) return;
     if (await send("DELETE", "./api/tokens/" + encodeURIComponent(token.id)) === undefined) return;
     if (issued?.id === token.id) hide();
-    toast(t("Token revoked."));
+    toast(t("Token revoked."), { tone: "success" });
     setRevoked((ids) => new Set(ids).add(token.id));
   };
 
@@ -141,11 +141,11 @@ export default function Tokens() {
 
   return (
     <Page title={t("API tokens")} description={t("Scoped credentials for scripts and integrations.")}>
-      <form ref={form} className="toolbar" aria-label={t("Create an API token")} onSubmit={(event) => {
+      <form ref={form} className="filter-bar" aria-label={t("Create an API token")} onSubmit={(event) => {
         event.preventDefault();
         void create();
       }}>
-        <Field label={t("Token name")} required className="toolbar-grow">
+        <Field label={t("Token name")} required className="filter-grow">
           <Input value={name} onChange={(event) => setName(event.currentTarget.value)} maxLength={80} required placeholder={t("Metrics collector")} />
         </Field>
         <Field label={t("Scope")} description={operator ? undefined : t("Viewers can create read-only tokens.")}>
@@ -156,7 +156,7 @@ export default function Tokens() {
           <Input type="number" value={days} onChange={(event) => setDays(event.currentTarget.value)} min={1} max={90} required />
         </Field>
         <Button type="submit" loading={busy}>{t("Create token")}</Button>
-        {error && <Notice tone="danger" role="alert" className="toolbar-full"><p>{error}</p></Notice>}
+        {error && <LoadError error={error} />}
       </form>
       {issued && (
         <section className="block" aria-labelledby="token-new" ref={secretBox}>
@@ -173,15 +173,12 @@ export default function Tokens() {
         </section>
       )}
       {tokens.error && (
-        <Notice tone="danger" role="alert">
-          <p>{tokens.error.message}</p>
-          <Button variant="secondary" size="sm" onClick={tokens.reload}>{t("Try again")}</Button>
-        </Notice>
+        <LoadError error={tokens.error} retry={tokens.reload} />
       )}
       <DataTable aria-label={t("API tokens")} className="rows-2" columns={columns} rows={rows} getRowId={(token) => token.id}
         loading={tokens.loading && !tokens.data}
         empty={t(tokens.error ? "API tokens are unavailable." : "No active API tokens. Create one when a script needs access.")} />
-      {older.error && <Notice tone="danger" role="alert"><p>{older.error}</p></Notice>}
+      {older.error && <LoadError error={older.error} />}
       {older.more && (
         <div className="table-foot">
           <Button variant="secondary" loading={older.loading} onClick={older.load}>{t("Load older tokens")}</Button>

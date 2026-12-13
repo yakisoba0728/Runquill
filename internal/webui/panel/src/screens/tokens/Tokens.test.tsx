@@ -1,3 +1,4 @@
+import { LocaleProvider } from "@yakihyuk0728/stratum-ui";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmHost } from "../../dialogs";
@@ -48,7 +49,7 @@ afterEach(() => {
 
 const show = (role: Role) => {
   setUser({ github_id: 7, login: "octocat", role });
-  render(<><Tokens /><ConfirmHost /></>);
+  render(<LocaleProvider locale="en-US"><Tokens /><ConfirmHost /></LocaleProvider>);
 };
 
 describe("API tokens", () => {

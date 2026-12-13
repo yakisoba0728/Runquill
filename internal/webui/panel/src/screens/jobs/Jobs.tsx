@@ -10,22 +10,21 @@ import { flushSync } from "react-dom";
 import { useBusy } from "../../actions";
 import { request, type ApiError } from "../../api";
 import { useScreenCommands, type ScreenCommand } from "../../commands";
-import { Clip, Notice, Page, StatusBadge } from "../../components";
+import { Clip, LoadError, Page, StatusBadge } from "../../components";
 import { RowMenu, rowMenuTabs } from "../../components/RowMenu";
 import { filterJobs, isGitHubJobURL, jobLists, jobReason, jobStatus, poolName, statusLabel } from "../../fleet";
 import { timeOfDay, date, duration, number, useNow } from "../../format";
 import { fill, t } from "../../i18n";
-import { stratum } from "../../i18n/stratum";
 import { live as liveStore, useLive } from "../../live";
+import { phoneColumns, useNarrow } from "../../narrow";
 import { format, navigate, setParams, withParams, type Route } from "../../router";
 import type { HistoryJob, Job } from "../../types";
 import { refocus } from "../../dialogs";
 import { can } from "../../session";
 import { Diagnose } from "./Diagnose";
 import { actionText, applyJobAction, askJobAction, Conclusion, historyReason, jobActions, JobPane, outcomeStatus, type Action } from "./JobDetail";
-import { historyQuery, holder, jobId, outcomes, pickTab, ranges, tabs, type Tab } from "./params";
+import { historyQuery, holder, jobId, olderQuery, outcomes, pickTab, ranges, tabs, type Tab } from "./params";
 
-const labels = stratum();
 const tabNames: Record<Tab, string> = { waiting: "Waiting", running: "Running", cleaned: "Cleaned up", history: "History" };
 // Stratum's DataTable renders every row it gets; a live tab shows this many at a time (and always the open job).
 const rowCap = 200;
@@ -61,9 +60,12 @@ const TimedRowActions = (props: RowMenuProps) => <RowActions {...props} now={use
  */
 export const JobRowMenu = (props: RowMenuProps) => (props.job.retry_at ? <TimedRowActions {...props} /> : <RowActions {...props} now={Date.now()} />);
 
+/** The job number under the repository at phone width, where the Job column is left out. */
+const PhoneId = ({ id }: { id: number }) => <span className="block-sub phone-only">{"#" + id}</span>;
+
 function liveColumns(tab: Tab, menu?: (job: Job) => ReactNode): Column<Job>[] {
   return [
-    { key: "repository", header: t("Repository"), sticky: true, width: 180, cell: (job) => job.repository },
+    { key: "repository", header: t("Repository"), sticky: true, width: 180, cell: (job) => <>{job.repository}<PhoneId id={job.id} /></> },
     { key: "id", header: t("Job"), width: 90, cell: (job) => "#" + job.id },
     ...(tab === "waiting" ? [{ key: "position", header: t("Position"), align: "end" as const, width: 90, cell: (job: Job) => job.queue_position ?? "—" }] : []),
     { key: "pool", header: t("Pool"), cell: (job) => (
@@ -81,9 +83,9 @@ function liveColumns(tab: Tab, menu?: (job: Job) => ReactNode): Column<Job>[] {
 }
 
 const historyColumns: Column<HistoryJob>[] = [
-  { key: "repository", header: t("Repository"), sticky: true, width: 180, cell: (job) => isGitHubJobURL(job.url)
+  { key: "repository", header: t("Repository"), sticky: true, width: 180, cell: (job) => <>{isGitHubJobURL(job.url)
     ? <a href={job.url} target="_blank" rel="noopener noreferrer" aria-label={t("{repo} job {id} on GitHub", { repo: job.repository, id: job.id })}>{job.repository}</a>
-    : job.repository },
+    : job.repository}<PhoneId id={job.id} /></> },
   { key: "id", header: t("Job"), width: "minmax(140px, 1fr)", cell: (job) => (
     <>{"#" + job.id}{job.runner_label && <Clip className="block-sub font-mono" text={job.runner_label} />}</>
   ) },
@@ -108,17 +110,22 @@ const historyColumns: Column<HistoryJob>[] = [
   { key: "wait", header: t("Queue time"), align: "end", width: 110, cell: (job) => duration(job.wait_seconds) },
 ];
 
-/** GET /api/jobs, 25 at a time with a before cursor. Reloads when the filters or round change. */
-function useHistory(params: URLSearchParams, active: boolean, round: number) {
+/**
+ * GET /api/jobs, 25 at a time with a before cursor. Reloads when the filters or round change. The first page fixes the
+ * time window: older pages reuse its query (since included), so jobs never fall between pages loaded minutes apart.
+ */
+export function useHistory(params: URLSearchParams, active: boolean, round: number) {
   const key = ["repo", "outcome", "range"].map((name) => params.get(name) ?? "").join("\n");
-  const [state, setState] = useState<{ rows: HistoryJob[]; next: number; loading: boolean; error?: ApiError }>({ rows: [], next: 0, loading: true });
+  const [state, setState] = useState<{ rows: HistoryJob[]; next: number; loading: boolean; query?: URLSearchParams; error?: ApiError }>(
+    { rows: [], next: 0, loading: true });
   const more = useRef<AbortController | null>(null);
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
+    const query = historyQuery(params);
     setState({ rows: [], next: 0, loading: true });
-    request<{ jobs: HistoryJob[]; next?: number }>("./api/jobs?" + historyQuery(params), { signal: controller.signal }).then(
-      (page) => setState({ rows: page.jobs ?? [], next: page.next ?? 0, loading: false }),
+    request<{ jobs: HistoryJob[]; next?: number }>("./api/jobs?" + query, { signal: controller.signal }).then(
+      (page) => setState({ rows: page.jobs ?? [], next: page.next ?? 0, loading: false, query }),
       (error: ApiError) => !controller.signal.aborted && error.status !== 401 && setState({ rows: [], next: 0, loading: false, error }),
     );
     return () => {
@@ -127,11 +134,12 @@ function useHistory(params: URLSearchParams, active: boolean, round: number) {
     };
   }, [key, active, round]);
   const loadMore = () => {
+    if (!state.query || !state.next) return;
     more.current?.abort();
     const controller = (more.current = new AbortController());
-    setState((last) => ({ ...last, loading: true }));
-    request<{ jobs: HistoryJob[]; next?: number }>("./api/jobs?" + historyQuery(params, state.next), { signal: controller.signal }).then(
-      (page) => setState((last) => ({ rows: [...last.rows, ...(page.jobs ?? [])], next: page.next ?? 0, loading: false })),
+    setState((last) => ({ ...last, loading: true, error: undefined }));
+    request<{ jobs: HistoryJob[]; next?: number }>("./api/jobs?" + olderQuery(state.query, state.next), { signal: controller.signal }).then(
+      (page) => setState((last) => ({ ...last, rows: [...last.rows, ...(page.jobs ?? [])], next: page.next ?? 0, loading: false })),
       (error: ApiError) => !controller.signal.aborted && error.status !== 401 && setState((last) => ({ ...last, loading: false, error })),
     );
   };
@@ -153,6 +161,7 @@ export default function Jobs({ route }: { route: Route }) {
   const [diagnose, setDiagnose] = useState(false);
   const admin = can("admin");
   const operator = can("operator");
+  const narrow = useNarrow();
   const diagnoseButton = useRef<HTMLButtonElement>(null);
   const history = useHistory(route.params, tab === "history", round);
 
@@ -206,8 +215,9 @@ export default function Jobs({ route }: { route: Route }) {
   useScreenCommands(commands);
 
   // A waiting row's menu: the pane's retry and cancel (same question, request and toast).
-  const [, runRow] = useBusy<Action>();
+  const [, runRow, rowIdle] = useBusy<Action>();
   const rowAction = async (kind: Action, job: Job) => {
+    if (!rowIdle()) return;
     const trigger = document.activeElement as HTMLElement | null; // Menu.Item runs onSelect with focus back on the trigger
     const table = trigger?.closest<HTMLElement>(".data-table");
     if (!(await askJobAction(kind, job.id, trigger))) return;
@@ -239,7 +249,7 @@ export default function Jobs({ route }: { route: Route }) {
 
   const liveContent = tab !== "history" && (
     <>
-      <div className="toolbar">
+      <div className="filter-bar">
         <JobSearch key={searchRound} query={query} />
         <Select aria-label={t("Pool")} value={pool} onValueChange={(value) => setParams({ pool: value })}
           options={[{ value: "", label: t("All pools") }, ...pools.map((name) => ({ value: name, label: poolName(name) }))]} />
@@ -249,7 +259,7 @@ export default function Jobs({ route }: { route: Route }) {
       <DataTable
         className="rows-2"
         aria-label={t(tabNames[tab])}
-        columns={liveColumns(tab, operator ? rowMenu : undefined)}
+        columns={phoneColumns(liveColumns(tab, operator ? rowMenu : undefined), { repository: 0, status: 140, actions: 48 }, narrow)}
         rows={shownRows}
         getRowId={(job) => job.id}
         onRowAction={(job) => open(job.id)}
@@ -276,15 +286,12 @@ export default function Jobs({ route }: { route: Route }) {
       <p className="summary-line">{t("Runquill keeps finished jobs for seven days. Job logs stay on GitHub.")}</p>
       <HistoryFilters params={route.params} onRefresh={() => setRound((n) => n + 1)} />
       {history.error && (
-        <Notice tone="danger" role="alert">
-          <p>{t("Job history is unavailable.")} {history.error.message}</p>
-          <Button variant="secondary" size="sm" onClick={() => setRound((n) => n + 1)}>{t("Try again")}</Button>
-        </Notice>
+        <LoadError lead={t("Job history is unavailable.")} error={history.error} retry={() => setRound((n) => n + 1)} />
       )}
       <DataTable
         className="rows-3"
         aria-label={t("Job history")}
-        columns={historyColumns}
+        columns={phoneColumns(historyColumns, { repository: 0, outcome: 150 }, narrow)}
         rows={history.rows}
         getRowId={(job) => job.id}
         onRowAction={(job) => open(job.id)}
@@ -302,7 +309,7 @@ export default function Jobs({ route }: { route: Route }) {
     <Tabs value={tab} onValueChange={showTab}>
       <Page title={t("Jobs")} description={t("The live queue and the 7-day job history")} tabs={tabList}
         actions={admin && <Button ref={diagnoseButton} variant="secondary" onClick={() => setDiagnose(true)}>{t("Check repository")}</Button>}>
-        <SplitView className="page-split" open={id !== null} onOpenChange={(next) => !next && close()} navigation={navigation} labels={labels.split}>
+        <SplitView className="page-split" open={id !== null} onOpenChange={(next) => !next && close()} navigation={navigation}>
           <SplitView.List>
             <Tabs.Panels>
               {tabs.map((value) => (
@@ -350,7 +357,7 @@ function JobSearch({ query }: { query: string }) {
     <SearchInput value={text} onChange={(event) => setText(event.currentTarget.value)} onClear={() => {
       setText("");
       setParams({ q: (sent.current = "") });
-    }} placeholder={t("Repository or job ID")} aria-label={t("Filter jobs")} clearLabel={labels.search.clearLabel} className="toolbar-grow" />
+    }} placeholder={t("Repository or job ID")} aria-label={t("Filter jobs")} className="filter-grow" />
   );
 }
 
@@ -358,11 +365,11 @@ function HistoryFilters({ params, onRefresh }: { params: URLSearchParams; onRefr
   const [repo, setRepo] = useState(params.get("repo") ?? "");
   useEffect(() => setRepo(params.get("repo") ?? ""), [params.get("repo")]);
   return (
-    <form className="toolbar" aria-label={t("Job filters")} onSubmit={(event) => {
+    <form className="filter-bar" aria-label={t("Job filters")} onSubmit={(event) => {
       event.preventDefault();
       setParams({ repo: repo.trim() });
     }}>
-      <Field label={t("Repository")} className="toolbar-grow">
+      <Field label={t("Repository")} className="filter-grow">
         <Input type="search" value={repo} onChange={(event) => setRepo(event.currentTarget.value)} placeholder="OWNER/REPO" maxLength={140} />
       </Field>
       <Field label={t("Outcome")}>

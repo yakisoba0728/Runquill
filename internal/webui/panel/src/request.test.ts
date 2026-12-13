@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { onUnauthorized } from "./api";
-import { useOlder, useRequest } from "./request";
+import { useLatest, useOlder, useRequest } from "./request";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -89,5 +89,29 @@ describe("useOlder", () => {
     rerender({ first: page(20, 2) });
     await act(async () => answer(new Response(JSON.stringify(page(8, 2)))));
     expect(result.current).toMatchObject({ rows: [], loading: false, more: true });
+  });
+});
+
+describe("useLatest", () => {
+  it("drops a reload's answer that arrives after a later save's", async () => {
+    const { result } = renderHook(() => useLatest());
+    const shown: string[] = [];
+    let answerGet = (_: string) => {};
+    const get = new Promise<string>((resolve) => (answerGet = resolve));
+    // Reload starts, then the save; the server answers the save first and the old GET last.
+    const load = (async () => {
+      const latest = result.current();
+      const settings = await get;
+      if (latest()) shown.push(settings);
+    })();
+    const save = (async () => {
+      const latest = result.current();
+      const settings = await Promise.resolve("revision 2");
+      if (latest()) shown.push(settings);
+    })();
+    await save;
+    answerGet("revision 1");
+    await load;
+    expect(shown).toEqual(["revision 2"]);
   });
 });

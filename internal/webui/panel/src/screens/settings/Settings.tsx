@@ -7,11 +7,11 @@ import {
 } from "@yakihyuk0728/stratum-ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { errorText, request, type ApiError } from "../../api";
+import { useLatest } from "../../request";
 import { useScreenCommands, type ScreenCommand } from "../../commands";
-import { Notice, Page } from "../../components";
+import { LoadError, Page } from "../../components";
 import { confirm } from "../../dialogs";
 import { fill, t } from "../../i18n";
-import { stratum } from "../../i18n/stratum";
 import { useLeaveGuard } from "../../router";
 import { draftOf, listChanges, maxPidsLimit, settingsBody, type Draft, type Pool, type Settings, type Worker } from "./draft";
 
@@ -25,7 +25,6 @@ const blankPool = (): Pool => ({
 const focusLater = (selector: string) => requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
 
 export default function SettingsScreen() {
-  const labels = useMemo(stratum, []);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [loadError, setLoadError] = useState<ApiError | null>(null);
   const [loading, setLoading] = useState(true);
@@ -37,6 +36,10 @@ export default function SettingsScreen() {
   const [guard, setGuard] = useState(0);
   const leave = useRef<(() => void) | null>(null);
   const focusing = useRef(false);
+  // A reload while a save runs could read the settings before the save lands and show them as saved; the latest
+  // request wins, and Reload waits for the save.
+  const start = useLatest();
+  const [saving, setSaving] = useState(false);
 
   const count = saved ? fleet.count + listChanges(saved.workers, workers) + listChanges(saved.pools, pools) : 0;
 
@@ -52,14 +55,16 @@ export default function SettingsScreen() {
   };
 
   const load = async () => {
+    const latest = start();
     setLoading(true);
     setLoadError(null);
     try {
-      populate(await request<Settings>("./api/settings"));
+      const next = await request<Settings>("./api/settings");
+      if (latest()) populate(next);
     } catch (error) {
-      if ((error as ApiError).status !== 401) setLoadError(error as ApiError);
+      if (latest() && (error as ApiError).status !== 401) setLoadError(error as ApiError);
     } finally {
-      setLoading(false);
+      if (latest()) setLoading(false);
     }
   };
   useEffect(() => void load(), []);
@@ -73,6 +78,7 @@ export default function SettingsScreen() {
   };
 
   const reload = async (returnFocus?: HTMLElement | null) => {
+    if (saving) return;
     if (count && !await confirm({ title: t("Discard your unsaved settings changes?"), confirmLabel: t("Discard changes"), danger: true, returnFocus })) return;
     await load();
   };
@@ -81,10 +87,18 @@ export default function SettingsScreen() {
     if (!saved) return;
     // A problem found here or by the server shows in the bar's error tone; the edits stay.
     const body = settingsBody({ revision: saved.revision, fleet: fleet.values, workers, pools });
+    const latest = start();
+    setSaving(true);
     try {
-      populate(await request<Settings>("./api/settings", { method: "PUT", data: body, timeout: 10000 }));
+      const next = await request<Settings>("./api/settings", { method: "PUT", data: body, timeout: 10000 });
+      if (latest()) {
+        populate(next);
+        setLoading(false);
+      }
     } catch (error) {
       throw new Error(errorText(error));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -96,7 +110,7 @@ export default function SettingsScreen() {
   const reloadButton = useRef<HTMLButtonElement>(null);
   const commands = useMemo<ScreenCommand[]>(() => [
     { id: "reload", label: "Reload saved settings", run: () => void reload(reloadButton.current) },
-  ], [count]);
+  ], [count, saving]);
   useScreenCommands(commands);
 
   const setWorker = (key: string, patch: Partial<Worker>) => setWorkers((list) => list.map((w) => (w.key === key ? { ...w, ...patch } : w)));
@@ -117,12 +131,9 @@ export default function SettingsScreen() {
 
   return (
     <Page title={t("Settings")} description={t("Changes apply without restarting the manager.")}
-      actions={<Button ref={reloadButton} variant="secondary" onClick={(event) => void reload(event.currentTarget)}>{t("Reload saved settings")}</Button>}>
+      actions={<Button ref={reloadButton} variant="secondary" disabled={saving} onClick={(event) => void reload(event.currentTarget)}>{t("Reload saved settings")}</Button>}>
       {loadError && (
-        <Notice tone="danger" role="alert">
-          <p>{loadError.message}</p>
-          <Button variant="secondary" size="sm" onClick={() => void load()}>{t("Try again")}</Button>
-        </Notice>
+        <LoadError error={loadError} retry={() => void load()} />
       )}
       {!settings && loading && <Skeleton />}
       {settings && saved && (
@@ -169,7 +180,7 @@ export default function SettingsScreen() {
                   const name = worker.address || t("New worker");
                   return (
                     <li key={worker.key} className="worker-row" data-entry={"w-" + worker.key}>
-                      <Field label={t("Worker address")} className="toolbar-grow" description={agent ? t("Read-only: set in the deployment.") : undefined}>
+                      <Field label={t("Worker address")} className="filter-grow" description={agent ? t("Read-only: set in the deployment.") : undefined}>
                         <Input className="font-mono" placeholder="local or ssh://user@host" maxLength={260} required readOnly={agent}
                           spellCheck={false} value={worker.address} onChange={(event) => setWorker(worker.key, { address: event.currentTarget.value })} />
                       </Field>
@@ -275,7 +286,7 @@ export default function SettingsScreen() {
             </FormSection>
           )}
 
-          <SaveBar count={count} onSave={save} onRevert={revert} guard={guard} messages={labels.saveBar}
+          <SaveBar count={count} onSave={save} onRevert={revert} guard={guard}
             onDiscard={() => {
               revert();
               leave.current?.();

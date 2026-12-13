@@ -17,6 +17,15 @@ export interface LiveState {
 
 const interval = 3000;
 const maxInterval = 30000;
+// The manager samples the fleet every two seconds and sends each new snapshot (its sampled_at changes every time), so
+// a stream that has delivered nothing for a minute is stuck: a half-open connection after a network change, say.
+// EventSource never notices that by itself (the server's keep-alive comments do not reach scripts), so reopen it.
+export const stallAfter = 60000;
+
+export interface StartOptions {
+  /** Called when an open stream ends. The server ends it when the user's access changes, then authorizes the reconnect again. */
+  onStreamEnd?: () => void;
+}
 
 export function createLive() {
   let state: LiveState = { snapshot: null, connection: "connecting", retryAt: 0 };
@@ -25,6 +34,8 @@ export function createLive() {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let watchdog: ReturnType<typeof setTimeout> | undefined;
   let quiet: ReturnType<typeof setTimeout> | undefined;
+  let stall: ReturnType<typeof setTimeout> | undefined;
+  let onStreamEnd = () => {};
   let failures = 0;
   let retryStreamAt = 0;
   let stopped = true; // no connection held right now
@@ -52,7 +63,19 @@ export function createLive() {
     clearTimeout(timer);
     clearTimeout(watchdog);
     clearTimeout(quiet);
+    clearTimeout(stall);
     watchdog = undefined;
+  }
+
+  /** (Re)starts the stall timer of an open stream. */
+  function expectData(events: EventSource) {
+    clearTimeout(stall);
+    stall = setTimeout(() => {
+      if (stream !== events) return;
+      events.close();
+      stream = null;
+      open("reconnecting");
+    }, stallAfter);
   }
 
   function connect() {
@@ -63,19 +86,23 @@ export function createLive() {
     else void poll();
   }
 
-  function open() {
-    set({ connection: "connecting" });
+  function open(connection: Connection = "connecting") {
+    set({ connection });
     const events = new EventSource("./api/events");
     stream = events;
+    let opened = false;
     events.addEventListener("open", () => {
       if (stream !== events) return;
       clearTimeout(watchdog);
       clearTimeout(quiet);
       watchdog = undefined;
+      opened = true;
+      expectData(events);
       set({ connection: "live" });
     });
     events.addEventListener("snapshot", (event) => {
       if (stream !== events) return;
+      expectData(events);
       try {
         receive(JSON.parse((event as MessageEvent).data));
       } catch (error) {
@@ -85,6 +112,11 @@ export function createLive() {
     });
     events.addEventListener("error", () => {
       if (stream !== events) return;
+      clearTimeout(stall);
+      if (opened) {
+        opened = false;
+        onStreamEnd();
+      }
       if (events.readyState === EventSource.CLOSED) return fallback();
       // The server ends each stream after ten minutes and EventSource reconnects by itself. Only a reconnect that
       // keeps failing counts as lost; the deadline runs from the first error. The status is a live region, so a
@@ -170,7 +202,8 @@ export function createLive() {
     },
     get: () => state,
     /** Starts the connection for a signed-in user. */
-    start() {
+    start(options: StartOptions = {}) {
+      onStreamEnd = options.onStreamEnd ?? (() => {});
       if (!enabled) document.addEventListener("visibilitychange", visibility);
       enabled = true;
       connect();
