@@ -23,6 +23,9 @@ const (
 	panelEventWriteWindow    = panelEventHeartbeat + 15*time.Second
 	panelEventMaxSubscribers = 64
 	panelEventMaxPerUser     = 4
+	// panelEventAdminReserve session streams are kept for administrators, so
+	// viewers and operators filling the hub cannot lock them out of live data.
+	panelEventAdminReserve = 8
 )
 
 var errPanelEventsFull = errors.New("Too many live connections. Close another panel tab and try again.")
@@ -63,6 +66,8 @@ type panelEventHub struct {
 	lifetime   time.Duration
 	maxTotal   int
 	maxPerUser int
+	// reserve of the maxTotal streams are open only to administrators.
+	reserve int
 
 	mu      sync.Mutex
 	subs    map[*panelSubscriber]int64
@@ -97,14 +102,22 @@ func panelSnapshotSource(panel *panelState, classified bool) func() ([]byte, err
 // /snapshot. API tokens get their own hub, whose snapshots carry error codes.
 func registerEventRoutes(mux *http.ServeMux, a *panelAccess, panel *panelState) {
 	sessions := newPanelEventHub(panelSnapshotSource(panel, false), panelEventInterval)
+	sessions.reserve = panelEventAdminReserve
+	// The token hub keeps no reserve: token streams serve automation, never
+	// count against the session hub, and an admin watches from a browser.
 	tokens := newPanelEventHub(panelSnapshotSource(panel, true), panelEventInterval)
-	mux.HandleFunc("GET /api/events", a.require("fleet:read", a.stream(func(w http.ResponseWriter, r *http.Request, user panelIdentity) {
+	mux.HandleFunc("GET /api/events", a.require("fleet:read", a.stream(serveEvents(sessions, tokens))))
+}
+
+// serveEvents sends API tokens to their own hub and browser sessions to the other.
+func serveEvents(sessions, tokens *panelEventHub) panelAction {
+	return func(w http.ResponseWriter, r *http.Request, user panelIdentity) {
 		if user.Scope != "" {
 			tokens.serve(w, r, user)
 			return
 		}
 		sessions.serve(w, r, user)
-	})))
+	}
 }
 
 // panelStreams tracks open long-lived responses by the credential and member
@@ -188,10 +201,17 @@ func (a *panelAccess) stream(action panelAction) panelAction {
 	}
 }
 
-func (h *panelEventHub) subscribe(user int64) (*panelSubscriber, error) {
+// subscribe admits a stream while the hub has room for it. Only administrators
+// take the reserved streams. The count is of open streams alone, so ending a
+// stream on unsubscribe, a role change included, frees its slot for anyone.
+func (h *panelEventHub) subscribe(user int64, admin bool) (*panelSubscriber, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.subs) >= h.maxTotal || h.perUser[user] >= h.maxPerUser {
+	limit := h.maxTotal
+	if !admin {
+		limit -= h.reserve
+	}
+	if len(h.subs) >= limit || h.perUser[user] >= h.maxPerUser {
 		return nil, errPanelEventsFull
 	}
 	s := &panelSubscriber{events: make(chan panelEvent, 1)}
@@ -262,7 +282,7 @@ func (h *panelEventHub) publish(stop chan struct{}) {
 }
 
 func (h *panelEventHub) serve(w http.ResponseWriter, r *http.Request, user panelIdentity) {
-	sub, err := h.subscribe(user.GitHubID)
+	sub, err := h.subscribe(user.GitHubID, user.Role == "admin")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusTooManyRequests)
 		return

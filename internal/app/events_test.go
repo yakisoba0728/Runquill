@@ -3,6 +3,7 @@ package app
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -67,7 +68,7 @@ func TestPanelEventsFanOutOneBuildPerInterval(t *testing.T) {
 	subs := make([]*panelSubscriber, 3)
 	for i := range subs {
 		var err error
-		if subs[i], err = hub.subscribe(int64(i + 1)); err != nil {
+		if subs[i], err = hub.subscribe(int64(i+1), false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -96,7 +97,7 @@ func TestPanelEventsFanOutOneBuildPerInterval(t *testing.T) {
 	}
 
 	// A late subscriber gets the current snapshot without waiting a tick.
-	late, err := hub.subscribe(9)
+	late, err := hub.subscribe(9, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,11 +125,11 @@ func TestPanelEventsFanOutOneBuildPerInterval(t *testing.T) {
 func TestPanelEventsSlowSubscriberKeepsOnlyLatest(t *testing.T) {
 	source := &eventSource{data: "0"}
 	hub := newPanelEventHub(source.read, 5*time.Millisecond)
-	slow, err := hub.subscribe(1)
+	slow, err := hub.subscribe(1, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fast, err := hub.subscribe(2)
+	fast, err := hub.subscribe(2, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,22 +158,22 @@ func TestPanelEventsSlowSubscriberKeepsOnlyLatest(t *testing.T) {
 func TestPanelEventsSubscriberCaps(t *testing.T) {
 	hub := newPanelEventHub((&eventSource{data: "x"}).read, time.Hour)
 	hub.maxTotal, hub.maxPerUser = 3, 2
-	a1, _ := hub.subscribe(1)
-	if _, err := hub.subscribe(1); err != nil {
+	a1, _ := hub.subscribe(1, false)
+	if _, err := hub.subscribe(1, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := hub.subscribe(1); err != errPanelEventsFull {
+	if _, err := hub.subscribe(1, false); err != errPanelEventsFull {
 		t.Fatalf("third stream for one user: %v", err)
 	}
-	if _, err := hub.subscribe(2); err != nil {
+	if _, err := hub.subscribe(2, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := hub.subscribe(3); err != errPanelEventsFull {
+	if _, err := hub.subscribe(3, false); err != errPanelEventsFull {
 		t.Fatalf("stream over the global cap: %v", err)
 	}
 	hub.unsubscribe(a1)
 	hub.unsubscribe(a1) // repeated cleanup is harmless
-	if _, err := hub.subscribe(1); err != nil {
+	if _, err := hub.subscribe(1, false); err != nil {
 		t.Fatalf("a freed slot was not reusable: %v", err)
 	}
 }
@@ -336,4 +337,145 @@ func TestPanelEventsRouteAccess(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "event: snapshot\ndata: {") {
 		t.Fatalf("token stream: HTTP %d %q", rec.Code, rec.Body)
 	}
+}
+
+func (h *panelEventHub) userCount(user int64) (int, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n, ok := h.perUser[user]
+	return n, ok
+}
+
+func TestPanelEventsAdminReserve(t *testing.T) {
+	hub := newPanelEventHub((&eventSource{data: "x"}).read, time.Hour)
+	hub.maxTotal, hub.maxPerUser, hub.reserve = 6, 2, 2
+	subscribe := func(user int64, admin bool) *panelSubscriber {
+		t.Helper()
+		s, err := hub.subscribe(user, admin)
+		if err != nil {
+			t.Fatalf("user %d (admin %v): %v", user, admin, err)
+		}
+		return s
+	}
+	refused := func(what string, user int64, admin bool) {
+		t.Helper()
+		if _, err := hub.subscribe(user, admin); err != errPanelEventsFull {
+			t.Fatalf("%s: %v", what, err)
+		}
+	}
+	viewer := []*panelSubscriber{subscribe(1, false), subscribe(1, false)}
+	operator := []*panelSubscriber{subscribe(2, false), subscribe(2, false)}
+	refused("a non-admin stream inside the reserve", 3, false)
+
+	// Administrators take the reserve, still under the per-user cap.
+	admin := []*panelSubscriber{subscribe(9, true), subscribe(9, true)}
+	refused("a third admin stream of one user", 9, true)
+	refused("an admin stream over the total", 10, true)
+
+	// Freeing a non-admin stream leaves the hub full for non-admins.
+	hub.unsubscribe(viewer[0])
+	if n, _ := hub.userCount(1); n != 1 {
+		t.Fatalf("viewer holds %d streams after one unsubscribe", n)
+	}
+	refused("a non-admin stream while admins use the reserve", 3, false)
+	other := subscribe(10, true)
+
+	// Once the hub drops below the reserve, non-admins subscribe again.
+	hub.unsubscribe(admin[0])
+	hub.unsubscribe(other)
+	if n, _ := hub.userCount(9); n != 1 {
+		t.Fatalf("admin holds %d streams after one unsubscribe", n)
+	}
+	if _, ok := hub.userCount(10); ok {
+		t.Fatal("an admin without streams kept a count")
+	}
+	refused("a non-admin stream at the non-admin limit", 3, false)
+	hub.unsubscribe(operator[0])
+	subscribe(3, false)
+
+	for _, s := range []*panelSubscriber{viewer[1], operator[1], admin[1]} {
+		hub.unsubscribe(s)
+	}
+	if n, _, _ := hub.state(); n != 1 {
+		t.Fatalf("%d streams left, want 1", n)
+	}
+}
+
+func TestPanelEventsAdminPerUserCap(t *testing.T) {
+	hub := newPanelEventHub((&eventSource{data: "x"}).read, time.Hour)
+	hub.reserve = panelEventAdminReserve
+	for range panelEventMaxPerUser {
+		if _, err := hub.subscribe(1, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := hub.subscribe(1, true); err != errPanelEventsFull {
+		t.Fatalf("admin stream over the per-user cap: %v", err)
+	}
+}
+
+// Non-admin sessions fill the session hub up to the reserve; an admin session
+// still streams, API tokens use their own hub, and a role change frees slots.
+func TestPanelEventsReserveOverHTTP(t *testing.T) {
+	f := newPanelFixture(t)
+	source := &eventSource{data: `{"n":1}`}
+	sessions := newPanelEventHub(source.read, 10*time.Millisecond)
+	sessions.maxTotal, sessions.maxPerUser, sessions.reserve = 3, 2, 1
+	tokens := newPanelEventHub(source.read, 10*time.Millisecond)
+	tokens.maxTotal, tokens.maxPerUser = 2, 2
+	events := f.access.require("fleet:read", f.access.stream(serveEvents(sessions, tokens)))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/events" {
+			events(w, r)
+			return
+		}
+		f.handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	open := func(who string, want int) *liveStream {
+		t.Helper()
+		var cookie *http.Cookie
+		token := ""
+		if strings.HasPrefix(who, "rqk_") {
+			token = who
+		} else {
+			cookie = f.cookies[who]
+		}
+		s, code := openLiveStream(t, server, f.access.cfg.host, "/api/events", cookie, token)
+		if code != want {
+			t.Fatalf("%s events: HTTP %d, want %d", who, code, want)
+		}
+		return s
+	}
+	rec := f.call(http.MethodPost, "/api/tokens", `{"name":"live","scope":"fleet:read","days":1}`, "viewer", true)
+	f.expect(rec, http.StatusCreated)
+	var token struct {
+		Secret string `json:"secret"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &token); err != nil {
+		t.Fatal(err)
+	}
+
+	viewer := []*liveStream{open("viewer", http.StatusOK), open("viewer", http.StatusOK)}
+	open("operator", http.StatusTooManyRequests)
+	admin := open("admin", http.StatusOK)
+	open("admin", http.StatusTooManyRequests)
+
+	// The token hub has no reserve and is not counted with sessions.
+	open(token.Secret, http.StatusOK)
+	open(token.Secret, http.StatusOK)
+
+	// A role change ends the member's streams and frees their slots.
+	f.expect(f.call(http.MethodPut, "/api/team/102", `{"role":"operator"}`, "admin", true), http.StatusNoContent)
+	for _, s := range viewer {
+		s.ended(t, "role change")
+	}
+	admin.open(t, "role change")
+	waitFor(t, "ended streams to leave the hub", func() bool {
+		n, _ := sessions.userCount(102)
+		subs, _, _ := sessions.state()
+		return n == 0 && subs == 1
+	})
+	open("operator", http.StatusOK)
+	open("viewer", http.StatusTooManyRequests)
 }
