@@ -67,7 +67,7 @@ test.describe("settings", () => {
   test("unsaved changes: leaving shakes the bar, staying keeps the edit, discard and leave goes on", async ({ page }) => {
     await startLive(page, "admin");
     await page.route("**/api/settings", (route) => route.fulfill({ json: settings() }));
-    await page.goto("./#/settings");
+    await page.goto("./#/admin/settings");
     const limit = page.getByRole("spinbutton", { name: "Fleet slot limit" });
     await limit.fill("6");
     await expect(saveBar(page)).toContainText("Unsaved changes: 1");
@@ -75,25 +75,25 @@ test.describe("settings", () => {
     // A nav link: the move is undone and the bar says why.
     await page.getByRole("link", { name: "Jobs" }).click();
     await expect(saveBar(page)).toContainText("Unsaved changes (1) kept you here.");
-    await expect(page).toHaveURL(/#\/settings$/);
+    await expect(page).toHaveURL(/#\/admin\/settings$/);
     await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
 
     // The palette and Back are held the same way; the edit stays.
     await page.keyboard.press("ControlOrMeta+k");
     await page.getByRole("combobox", { name: "Commands" }).fill("go to usage");
     await page.getByRole("option", { name: "Go to Usage" }).click();
-    await expect(page).toHaveURL(/#\/settings$/);
+    await expect(page).toHaveURL(/#\/admin\/settings$/);
     await page.goBack();
-    await expect(page).toHaveURL(/#\/settings$/);
+    await expect(page).toHaveURL(/#\/admin\/settings$/);
     await expect(limit).toHaveValue("6");
 
     // Staying and editing again clears the warning; leaving again offers discard.
     await limit.fill("7");
     await expect(saveBar(page)).toContainText("Unsaved changes: 1");
     await expect(saveBar(page)).not.toContainText("kept you here");
-    await page.getByRole("link", { name: "Hosts" }).click();
+    await page.getByRole("link", { name: /^Hosts( |$)/ }).click();
     await saveBar(page).getByRole("button", { name: "Discard and leave" }).click();
-    await expect(page).toHaveURL(/#\/hosts$/);
+    await expect(page).toHaveURL(/#\/infra\/hosts$/);
     await expect(page.getByRole("heading", { level: 1, name: "Hosts" })).toBeVisible();
   });
 
@@ -109,7 +109,7 @@ test.describe("settings", () => {
       saved.policy.slot_limit = 6;
       return route.fulfill({ json: saved });
     });
-    await page.goto("./#/settings");
+    await page.goto("./#/admin/settings");
     await page.getByRole("spinbutton", { name: "Fleet slot limit" }).fill("6");
     await page.getByRole("spinbutton", { name: "Warm runners per host" }).fill("2");
     await expect(saveBar(page)).toContainText("Unsaved changes: 2");
@@ -138,7 +138,7 @@ test.describe("settings", () => {
   test("a native check stops the save before any request", async ({ page }) => {
     const live = await startLive(page, "admin");
     await page.route("**/api/settings", (route) => route.fulfill({ json: settings() }));
-    await page.goto("./#/settings");
+    await page.goto("./#/admin/settings");
     await page.getByRole("button", { name: "Add pool" }).click();
     await expect(page.getByRole("textbox", { name: "Pool name" }).last()).toBeFocused();
     await page.getByRole("textbox", { name: "Pool name" }).last().fill("Bad Name");
@@ -157,7 +157,7 @@ test.describe("warm schedule", () => {
       bodies.push(route.request().postDataJSON());
       return text(route, 400, 'worker pool "build": warm_schedule rules 1 and 2 overlap on mon at 09:00');
     });
-    await page.goto("./#/settings");
+    await page.goto("./#/admin/settings");
     const schedule = page.getByRole("group", { name: "Warm schedule" });
     await schedule.getByRole("button", { name: "Add window" }).click();
     const days = schedule.getByRole("textbox", { name: "Days" });
@@ -187,7 +187,7 @@ test.describe("settings keyboard", () => {
   test("an invalid field in a closed pool opens it and takes focus", async ({ page }) => {
     const live = await startLive(page, "admin");
     await page.route("**/api/settings", (route) => route.fulfill({ json: settings() }));
-    await page.goto("./#/settings");
+    await page.goto("./#/admin/settings");
     const name = page.getByRole("textbox", { name: "Pool name" });
     await name.fill("");
     await page.getByRole("button", { name: "New pool" }).click(); // the pool's header follows its (now empty) name
@@ -201,7 +201,7 @@ test.describe("settings keyboard", () => {
   test("removing a worker: cancel returns focus, confirm moves it to the next worker", async ({ page }) => {
     await startLive(page, "admin");
     await page.route("**/api/settings", (route) => route.fulfill({ json: settings() }));
-    await page.goto("./#/settings");
+    await page.goto("./#/admin/settings");
     const remove = page.getByRole("button", { name: "Remove worker local" });
     await remove.focus();
     await page.keyboard.press("Enter");
@@ -254,8 +254,8 @@ test.describe("tokens and team", () => {
     await page.getByRole("textbox", { name: "Token name" }).fill("x");
     await page.getByRole("button", { name: "Create token" }).click();
     await expect(page.getByRole("textbox", { name: "New API token" })).toHaveValue("rq_once");
-    await page.getByRole("link", { name: "Overview" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+    await page.getByRole("link", { name: /^Home( |$)/ }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
     await page.goBack();
     await expect(page.getByRole("heading", { level: 1, name: "API tokens" })).toBeVisible();
     expect(await page.content()).not.toContain("rq_once");
@@ -269,7 +269,7 @@ test.describe("tokens and team", () => {
       members = members.map((m) => (m.github_id === 583231 ? { ...m, ...route.request().postDataJSON() } : m));
       return route.fulfill({ status: 204 });
     });
-    await page.goto("./#/team");
+    await page.goto("./#/admin/team");
     const role = page.getByRole("combobox", { name: "Role for @hubot" });
     await role.click();
     await page.getByRole("option", { name: "Operator" }).click();
@@ -291,11 +291,11 @@ test.describe("audit, backups and migration", () => {
       const before = new URL(route.request().url()).searchParams.get("before");
       return route.fulfill({ json: before ? [entry(1)] : Array.from({ length: 50 }, (_, i) => entry(100 - i)) });
     });
-    await page.goto("./#/audit?action=job.");
+    await page.goto("./#/admin/audit?action=job.");
     await expect(page.getByRole("combobox", { name: "Action" })).toHaveText("Job actions");
     await expect(page.getByRole("table", { name: "Audit history" })).toContainText("job.cancel");
     await page.getByRole("searchbox", { name: "Actor" }).fill("octocat");
-    await expect(page).toHaveURL(/#\/audit\?action=job\.&actor=octocat$/);
+    await expect(page).toHaveURL(/#\/admin\/audit\?action=job\.&actor=octocat$/);
     await page.getByRole("button", { name: "Load older entries" }).click();
     await expect(page.getByRole("button", { name: "Load older entries" })).toHaveCount(0);
     expect(live.requests.some((request) => /action=job\.&actor=octocat&before=51$/.test(request.url()))).toBe(true);
@@ -305,7 +305,7 @@ test.describe("audit, backups and migration", () => {
     await startLive(page, "admin");
     await page.route("**/api/backups/status", (route) => route.fulfill({ json: { scheduled: false, sealing: false, remote: { configured: false }, last: {} } }));
     await page.route("**/api/backup", (route) => route.fulfill({ body: Buffer.from("SQLite format 3\u0000"), headers: { "Content-Length": "16" } }));
-    await page.goto("./#/backups");
+    await page.goto("./#/admin/backups");
     await expect(page.getByText("RUNQUILL_BACKUP_INTERVAL")).toBeVisible();
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download queue backup" }).click();
@@ -324,11 +324,11 @@ test.describe("audit, backups and migration", () => {
       status.verification = { name: "runquill-queue-1.sqlite3", checked_at: new Date().toISOString(), ok: true };
       return route.fulfill({ json: status.verification });
     });
-    await page.goto("./#/backups");
+    await page.goto("./#/admin/backups");
     await page.getByRole("button", { name: "Verify latest backup" }).click();
-    await page.getByRole("link", { name: "Overview" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
-    await page.getByRole("link", { name: "Backups" }).click();
+    await page.getByRole("link", { name: /^Home( |$)/ }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+    await page.getByRole("link", { name: /^Backups( |$)/ }).click();
     await expect(page.getByRole("status").filter({ hasText: "Verifying the latest local backup…" })).toBeVisible();
     release();
     await expect(page.getByRole("status").filter({ hasText: "The latest backup was verified." })).toBeVisible();
@@ -338,7 +338,7 @@ test.describe("audit, backups and migration", () => {
   test("migration: the diff scrolls sideways from the keyboard on a phone", async ({ page, browserName }) => {
     // WebKit (as macOS Safari) does not scroll a focused overflow box with the arrow keys; it still takes focus.
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("./#/migrate");
+    await page.goto("./#/admin/migrate");
     const diff = page.getByRole("region", { name: "Changes in .github/workflows/ci.yml" });
     await diff.focus();
     await expect(diff).toBeFocused();
@@ -353,7 +353,7 @@ test.describe("audit, backups and migration", () => {
     await page.route("**/api/migrate/status", (route) => route.fulfill({ json: { missing: ["workflows"] } }));
     await page.route("**/api/settings", (route) => route.fulfill({ json: settings() }));
     await page.route("**/api/migrate/preview", (route) => route.fulfill({ json: answer("/api/migrate/preview", new URLSearchParams()) }));
-    await page.goto("./#/migrate");
+    await page.goto("./#/admin/migrate");
     await expect(page.getByRole("table", { name: "GitHub App permissions" })).toContainText("Missing");
     await page.getByRole("button", { name: "Preview changes" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Enter the repository as OWNER/REPO." })).toBeVisible();
@@ -384,16 +384,16 @@ test.describe("sample panel administration", () => {
   test("backups and migration show fixtures without writes", async ({ page }) => {
     const sent: string[] = [];
     page.on("request", (request) => new URL(request.url()).pathname.startsWith("/api/") && sent.push(request.url()));
-    await page.goto("./#/backups");
+    await page.goto("./#/admin/backups");
     await expect(page.getByText("runquill-queue-20261119T030000Z.sqlite3.sealed").first()).toBeVisible();
     await expect(page.getByText("Downloads are not available in the sample panel.")).toBeVisible();
     await expect(page.getByRole("button", { name: /Verify latest backup|Download queue backup/ })).toHaveCount(0);
-    await page.goto("./#/migrate");
+    await page.goto("./#/admin/migrate");
     await expect(page.getByRole("table", { name: "Changes in .github/workflows/release.yml" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Open pull request" })).toHaveCount(0);
     for (const screen of ["settings", "team", "audit", "tokens"]) {
       await page.goto("./#/" + screen);
-      await expect(page).toHaveURL(/#\/overview$/);
+      await expect(page).toHaveURL(/#\/$/);
     }
     expect(sent).toEqual([]);
   });

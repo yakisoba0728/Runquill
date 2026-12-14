@@ -8,19 +8,24 @@ The manager and `runquill panel --demo` serve panel v2 by default. Use an evergr
 
 ## Navigation
 
-Screens use URL fragments such as `#/jobs`. An unknown or unavailable screen opens the first screen your role can see.
+Screens use URL fragments such as `#/jobs` or `#/infra/hosts`. An unknown or unavailable screen opens **Home**.
 
 | Location | Screens | Minimum role |
 | --- | --- | --- |
-| Operations | Overview, Jobs, Runners, Hosts, Usage | Viewer |
+| Operations | Home, Jobs, Hosts, Runners | Viewer |
+| Observability | Incidents, Monitoring, Alerts, Usage | Viewer |
 | Administration | Settings, Team, Audit log, Backups, Workflow migration | Admin |
 | User menu | API tokens | Viewer |
 
-The sidebar shows counts for items needing attention, waiting jobs, running runners and unavailable hosts.
+The sidebar shows counts for items needing attention, waiting jobs, running runners, unavailable hosts and open incidents. Collapse it to icons with the button at its foot, or press `Cmd+\` on macOS or `Ctrl+\` elsewhere. The top bar holds the time range, the connection state, a bell with the five newest open incidents, the command palette and the user menu. Below it a status band shows the GitHub connection, webhook and poll freshness, hosts online and, for administrators, the last scheduled backup and the alert channels. Only an item with a problem takes a colour, and each opens the screen that explains it. At 900 pixels and narrower the sidebar becomes a drawer behind the menu button. At 520 pixels and narrower a tab bar holds Home, Jobs, Incidents, Hosts and **More**, which opens the drawer, and the status band folds into one line.
 
-- **Overview** shows what needs attention, summarizes capacity, host health and the GitHub connection, and lists the first-job checklist and the longest-waiting jobs.
-- **Jobs** combines the old queue and job history. **Waiting**, **Running** and **Cleaned up** show the live queue with search and pool filters. The pool column notes the runner OS a job selects with `os__NAME__`. **History** shows seven days of jobs with repository, outcome and time filters. Select a job or open `#/jobs/ID` to see its runner label, OS and image, stage timings, and why it is waiting or how it ended. Local Docker jobs can also show sampled CPU and memory peaks and whether the runner hit its memory limit. Operators can retry or cancel eligible jobs. Administrators can run a repository check from **Missing a job?**.
-- **Runners** lists runner containers or Pods from the latest snapshot. Select a runner to see its job, runner image, OS and provisioning time. Operators and administrators can open the [**Logs** tab](#runner-logs) at `#/runners/NAME/logs` for runners on `local` or `ssh://` hosts.
+Home, Incidents and Monitoring follow one time range, from the last 15 minutes to the last 90 days or a range you type. It stays the same when you change screens and is written to the address of those screens, `?range=6h` for a quick range or `?from=…&to=…` for any other, so a copied link opens the same view. A relative range moves with the clock and its charts read new points each minute while the tab is visible. Dragging across a chart sets that span as an absolute range.
+
+- **Home** shows the open incidents, or when the last one was resolved, and what needs attention. Six figures (queued jobs, longest wait, running runners, slots in use, success rate and the 95th percentile scheduler wait) each open their screen and carry a trend line. Four charts over the time range show the queue and running runners, the scheduler wait p50 and p95 with the stall alert threshold, slot use per host and finished jobs by result. Select a point or a bar to list the jobs queued in that interval, or a heat map cell to open its host. Each chart also has a table view. Below them are the recent failed jobs, an activity feed of changes while the page is open, the jobs waiting longest, the GitHub connection and the first-job checklist. The charts read the [built-in time series](metrics.md#built-in-time-series) from `GET /api/metrics/query` and show nothing until the manager has recorded points.
+- **Incidents** lists [incidents](notifications.md#events-and-incidents) open during the time range, or resolved or all of them, with severity, duration and state. Open `#/incidents/ID`, as a notification link does, to see its scope, occurrences, acknowledgement and reason.
+- **Monitoring** and **Alerts** are placeholders for the series explorer and the alert channel, rule and delivery screens. Administrators manage [notification channels](notifications.md#channels) through the panel API until then.
+- **Jobs** combines the old queue and job history. **Waiting**, **Running** and **Cleaned up** show the live queue with search and pool filters. The pool column notes the runner OS a job selects with `os__NAME__`. **History** shows seven days of jobs with repository, outcome and time filters, or the jobs queued in one interval when opened from a Home chart. Select a job or open `#/jobs/ID` to see its runner label, OS and image, stage timings, and why it is waiting or how it ended. Local Docker jobs can also show sampled CPU and memory peaks and whether the runner hit its memory limit. Operators can retry or cancel eligible jobs. Administrators can run a repository check from **Missing a job?**.
+- **Runners** lists runner containers or Pods from the latest snapshot. Select a runner to see its job, runner image, OS and provisioning time. Operators and administrators can open the [**Logs** tab](#runner-logs) at `#/infra/runners/NAME/logs` for runners on `local` or `ssh://` hosts.
 - **Hosts** has **Hosts**, **Worker pools**, **Server resources** and **Elastic limits** tabs. It shows host health, slots and pool capacity, and lets operators pause or resume assignments. While the manager [pulls runner images](runner-images.md#automatic-pulls), each `local` and `ssh://` host also shows whether its image is ready, missing, being pulled or failed to pull, with the pull error. Hosts of a pool with [warm runners](workers.md#keep-runners-warm) show how many warm runners are idle out of the pool's current target, which a [warm schedule](workers.md#change-warm-runners-by-time-of-day) window can set, and the pool table sums them and marks a target set by a window. An offline host shows when it last answered, once it has answered since the manager started. Administrators enroll an outbound `agent://` worker, rotate the token of a worker enrolled from the panel, or revoke it after a confirmation, as described in [outbound workers](outbound-workers.md#rotation-and-replacement). With [elastic limits](elastic-limits.md) enabled, it also shows the mode, per-host surplus and recent resize decisions from `GET /api/elastic`. **Server resources** is described [below](#server-resources).
 - **Usage** charts [usage statistics](#usage-statistics) by day, repository, pool or host, and lists [right-sizing](#right-sizing) verdicts.
 - **Workflow migration** walks an administrator through [workflow migration](workflow-migration.md).
@@ -33,18 +38,22 @@ The sidebar shows counts for items needing attention, waiting jobs, running runn
 
 Queue diagnostics use the same reason codes in the snapshot, the job history API, the CLI and read-only MCP. They distinguish worker availability, repository caps, image preparation and assignment. New jobs also record when Runquill requested JIT registration, GitHub returned it, and the worker runtime accepted the launch. Kubernetes accepts a launch when it creates the Pod. Time between then and GitHub reporting a start can include Pod scheduling and image pulls. Jobs from older releases show the timestamps Runquill recorded at the time.
 
-### Links from panel v1
+### Links from panel v1 and v2
 
-The panel rewrites old bookmarks when it opens them.
+The panel rewrites old bookmarks, links in older docs and the CLI's output when it opens them. The screen's item, tab and filters move with it.
 
 | Previous URL | New URL |
 | --- | --- |
+| `#/overview` | `#/` |
+| `#/hosts`, `#/hosts/NAME` | `#/infra/hosts`, `#/infra/hosts/NAME` |
+| `#/runners`, `#/runners/NAME`, `#/runners/NAME/logs` | `#/infra/runners`, `#/infra/runners/NAME`, `#/infra/runners/NAME/logs` |
+| `#/settings`, `#/team`, `#/audit`, `#/backups`, `#/migrate` | `#/admin/settings`, `#/admin/team`, `#/admin/audit`, `#/admin/backups`, `#/admin/migrate` |
 | `#/queue` | `#/jobs` |
 | `#/queue?job=ID`, `#/jobs?job=ID` | `#/jobs/ID` |
-| `#/runners?runner=NAME` | `#/runners/NAME` |
-| `#/logs` | `#/runners` |
-| `#/logs?runner=NAME` | `#/runners/NAME/logs` |
-| `#/hosts?host=NAME` | `#/hosts/NAME` |
+| `#/runners?runner=NAME` | `#/infra/runners/NAME` |
+| `#/logs` | `#/infra/runners` |
+| `#/logs?runner=NAME` | `#/infra/runners/NAME/logs` |
+| `#/hosts?host=NAME` | `#/infra/hosts/NAME` |
 | `#/team` for viewers and operators | `#/tokens` |
 
 ## Roles and tokens

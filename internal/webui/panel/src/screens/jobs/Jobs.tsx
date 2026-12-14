@@ -23,7 +23,7 @@ import { refocus } from "../../dialogs";
 import { can } from "../../session";
 import { Diagnose } from "./Diagnose";
 import { actionText, applyJobAction, askJobAction, Conclusion, historyReason, jobActions, JobPane, outcomeStatus, type Action } from "./JobDetail";
-import { historyQuery, holder, jobId, olderQuery, outcomes, pickTab, ranges, tabs, type Tab } from "./params";
+import { historyQuery, historyWindow, holder, jobId, olderQuery, outcomes, pickTab, ranges, tabs, type Tab } from "./params";
 
 const tabNames: Record<Tab, string> = { waiting: "Waiting", running: "Running", cleaned: "Cleaned up", history: "History" };
 // Stratum's DataTable renders every row it gets; a live tab shows this many at a time (and always the open job).
@@ -115,7 +115,7 @@ const historyColumns: Column<HistoryJob>[] = [
  * time window: older pages reuse its query (since included), so jobs never fall between pages loaded minutes apart.
  */
 export function useHistory(params: URLSearchParams, active: boolean, round: number) {
-  const key = ["repo", "outcome", "range"].map((name) => params.get(name) ?? "").join("\n");
+  const key = ["repo", "outcome", "range", "from", "to"].map((name) => params.get(name) ?? "").join("\n");
   const [state, setState] = useState<{ rows: HistoryJob[]; next: number; loading: boolean; query?: URLSearchParams; error?: ApiError }>(
     { rows: [], next: 0, loading: true });
   const more = useRef<AbortController | null>(null);
@@ -208,7 +208,7 @@ export default function Jobs({ route }: { route: Route }) {
     { id: "cleaned", label: "Show cleaned-up jobs", run: () => setParams({ tab: "cleaned" }) },
     { id: "history", label: "Show job history", run: () => setParams({ tab: "history" }) },
     ...(filtered || route.params.get("repo") || route.params.get("outcome") || route.params.get("range")
-      ? [{ id: "clear", label: "Clear job filters", run: () => clearFilters({ repo: null, outcome: null, range: null }) }] : []),
+      ? [{ id: "clear", label: "Clear job filters", run: () => clearFilters({ repo: null, outcome: null, range: null, from: null, to: null }) }] : []),
     ...(tab === "history" && history.next && !history.loading ? [{ id: "more", label: "Load older jobs", run: history.loadMore }] : []),
     ...(admin ? [{ id: "diagnose", label: "Check repository", run: () => setDiagnose(true) }] : []),
   ], [filtered, route, tab, id, history.next, history.loading, admin]);
@@ -281,10 +281,17 @@ export default function Jobs({ route }: { route: Route }) {
     </>
   );
 
+  const interval = historyWindow(route.params);
   const historyContent = tab === "history" && (
     <>
       <p className="summary-line">{t("Runquill keeps finished jobs for seven days. Job logs stay on GitHub.")}</p>
       <HistoryFilters params={route.params} onRefresh={() => setRound((n) => n + 1)} />
+      {interval && (
+        <p className="summary-line">
+          {t("Jobs queued from {from} to {to}.", { from: date(interval.from), to: date(interval.to) })}{" "}
+          <Button variant="transparent" size="sm" onClick={() => setParams({ from: null, to: null })}>{t("Show all")}</Button>
+        </p>
+      )}
       {history.error && (
         <LoadError lead={t("Job history is unavailable.")} error={history.error} retry={() => setRound((n) => n + 1)} />
       )}

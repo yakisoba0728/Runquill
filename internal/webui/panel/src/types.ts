@@ -232,4 +232,47 @@ export interface Snapshot {
   runner_inventory?: Runner[];
   recent?: Job[];
   fleet?: Fleet;
+  /** The open incidents; absent until the notifier starts. */
+  incidents?: IncidentSummary;
+}
+
+export type Severity = "critical" | "warning" | "info";
+
+/** IncidentBrief: an open incident in the snapshot's summary. */
+export interface IncidentBrief {
+  id: number;
+  kind: string; // queue_stalled, host_offline, job_failed, backup_failed, github_unreachable
+  /** host:NAME, repo:OWNER/NAME, or empty for the whole manager. */
+  scope: string;
+  severity: Severity;
+  /** Server text: the kind's name ("Host offline"), translated with serverText. */
+  title: string;
+  opened_at: string;
+  last_seen_at: string;
+  occurrences: number;
+  acked: boolean;
+}
+
+export interface IncidentSummary {
+  open: number;
+  severity?: Severity;
+  /** The five most recently opened open incidents. */
+  recent: IncidentBrief[];
+}
+
+/** GET /api/incidents rows. */
+export interface Incident extends Omit<IncidentBrief, "acked"> {
+  status: "open" | "resolved";
+  detail: { event?: string; host?: string; repository?: string; job?: string; job_id?: number; reason?: string;
+    waiting_seconds?: number; threshold_seconds?: number };
+  resolved_at?: string;
+  flapping: boolean;
+  acked_by?: number;
+  acked_login?: string;
+  acked_at?: string;
+}
+
+export interface IncidentPage {
+  incidents: Incident[];
+  next?: number;
 }

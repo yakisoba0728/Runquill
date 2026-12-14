@@ -359,7 +359,7 @@ function HostPane({ name, host, cordon, enrollment }: {
           <h3 id="host-runners">{t("Runners")}</h3>
           {runners.length ? (
             <ul className="pane-list">{runners.map((runner) => (
-              <li key={runner.name}><a className="font-mono" href={"#/runners/" + enc(runner.name)}>{runner.name}</a></li>
+              <li key={runner.name}><a className="font-mono" href={"#/infra/runners/" + enc(runner.name)}>{runner.name}</a></li>
             ))}</ul>
           ) : <p className="text-sm text-text-hint">{t("No runners on this host.")}</p>}
         </section>
@@ -401,7 +401,7 @@ export default function Hosts({ route }: { route: Route }) {
   const tab: Tab = tabs.includes(param as Tab) ? (param as Tab) : "hosts";
   const name = route.id ?? null;
   const kubernetes = fleet?.backend === "kubernetes";
-  const open = (next: string, replace = false) => navigate(format({ screen: "hosts", id: next, params: route.params }), { replace });
+  const open = (next: string, replace = false) => navigate(format({ screen: "infra/hosts", id: next, params: route.params }), { replace });
   const navigation = useSplitViewNavigation(hosts.map((host) => host.name), name, (next) => open(next, true));
   const shown = useRef(name);
   if (name !== null) shown.current = name;
@@ -451,7 +451,7 @@ export default function Hosts({ route }: { route: Route }) {
         </Tabs.List>
       )}>
         <SplitView className="page-split" open={name !== null} navigation={navigation}
-          onOpenChange={(next) => !next && navigate(format({ screen: "hosts", params: route.params }))}>
+          onOpenChange={(next) => !next && navigate(format({ screen: "infra/hosts", params: route.params }))}>
           <SplitView.List>
             <Tabs.Panels>
               {tabs.map((value) => (

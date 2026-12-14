@@ -1,15 +1,22 @@
-// Hash routing (design §2.4, §5.4): #/screen/id/sub?query. Old v1 addresses are rewritten once with replaceState.
-// A screen with unsaved changes can hold a leave guard: a move to another screen is undone and the screen is told.
+// Hash routing (panel-v3.md §4): #/screen/id/sub?query. The infrastructure, alerts and administration screens take two
+// path segments (#/infra/hosts/NAME, #/admin/settings). v1 and v2 addresses are rewritten once with replaceState, so
+// links in the docs, the CLI's output and old bookmarks keep working. A screen with unsaved changes can hold a leave
+// guard: a move to another screen is undone and the screen is told.
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
 export interface Route {
+  /** The screen's id: "" for home, "jobs", or a two-segment id such as "infra/hosts". */
   screen: string;
   id?: string;
   sub?: string;
   params: URLSearchParams;
 }
 
-/** null for a hash that is not a route (an in-page anchor); an empty hash is the first screen. */
+/** First path segments that name an area: the screen id is the area and the next segment ("infra/hosts"). */
+export const areas = ["infra", "alerts", "admin"] as const;
+const isArea = (segment: string) => (areas as readonly string[]).includes(segment);
+
+/** null for a hash that is not a route (an in-page anchor); an empty hash is home. */
 export function parse(hash: string): Route | null {
   if (hash === "" || hash === "#" || hash === "#/") return { screen: "", params: new URLSearchParams() };
   if (!hash.startsWith("#/")) return null;
@@ -21,14 +28,18 @@ export function parse(hash: string): Route | null {
   } catch {
     parts = [path.split("/")[0]];
   }
-  return { screen: parts[0], id: parts[1] || undefined, sub: parts[2] || undefined, params: new URLSearchParams(at < 0 ? "" : hash.slice(at + 1)) };
+  const params = new URLSearchParams(at < 0 ? "" : hash.slice(at + 1));
+  if (isArea(parts[0]) && parts[1]) {
+    return { screen: parts[0] + "/" + parts[1], id: parts[2] || undefined, sub: parts[3] || undefined, params };
+  }
+  return { screen: parts[0], id: parts[1] || undefined, sub: parts[2] || undefined, params };
 }
 
 const enc = encodeURIComponent;
 
 /** The address of a route: #/screen/id/sub?params, empty params left out. */
 export function format(route: Route): string {
-  const path = [route.screen, route.id, route.sub].filter((part) => part !== undefined && part !== "").map((part) => enc(part!));
+  const path = [...route.screen.split("/"), route.id, route.sub].filter((part) => part !== undefined && part !== "").map((part) => enc(part!));
   const params = new URLSearchParams([...route.params].filter(([, value]) => value !== ""));
   const query = params.toString();
   return "#/" + path.join("/") + (query ? "?" + query : "");
@@ -44,19 +55,42 @@ export function withParams(route: Route, patch: Record<string, string | null | u
   return { ...route, params };
 }
 
-/** The new address for a v1 address, or null. */
+/**
+ * v2 screens and where v3 shows them (panel-v3.md §4). The id, sub and query move with the screen. Also exported for
+ * docs/panel.md's table and its test.
+ */
+export const moved: Record<string, string> = {
+  overview: "",
+  hosts: "infra/hosts",
+  runners: "infra/runners",
+  settings: "admin/settings",
+  team: "admin/team",
+  audit: "admin/audit",
+  backups: "admin/backups",
+  migrate: "admin/migrate",
+};
+
+/** An area's own address opens its first screen. */
+const areaHome: Record<string, string> = { infra: "infra/hosts", alerts: "alerts/channels", admin: "admin/settings" };
+
+/** The new address for a v1 or v2 address, or null when it is already a v3 address. */
 export function legacy(route: Route, admin: boolean): string | null {
-  const { screen, id, params } = route;
-  if (id) return null;
-  const job = params.get("job");
-  const runner = params.get("runner");
-  const host = params.get("host");
-  if (screen === "queue") return job ? "#/jobs/" + enc(job) : "#/jobs";
-  if (screen === "jobs" && job) return "#/jobs/" + enc(job);
-  if (screen === "runners" && runner) return "#/runners/" + enc(runner);
-  if (screen === "logs") return runner ? "#/runners/" + enc(runner) + "/logs" : "#/runners";
-  if (screen === "hosts" && host) return "#/hosts/" + enc(host);
-  if (screen === "team" && !admin) return "#/tokens";
+  const { screen, id, sub, params } = route;
+  // v1: the item was in the query.
+  if (!id) {
+    const job = params.get("job");
+    const runner = params.get("runner");
+    const host = params.get("host");
+    if (screen === "queue") return job ? "#/jobs/" + enc(job) : "#/jobs";
+    if (screen === "jobs" && job) return "#/jobs/" + enc(job);
+    if (screen === "runners" && runner) return "#/infra/runners/" + enc(runner);
+    if (screen === "logs") return runner ? "#/infra/runners/" + enc(runner) + "/logs" : "#/infra/runners";
+    if (screen === "hosts" && host) return "#/infra/hosts/" + enc(host);
+    if (screen === "team" && !admin) return "#/tokens";
+    if (areaHome[screen]) return format({ screen: areaHome[screen], params });
+  }
+  if (Object.hasOwn(moved, screen)) return format({ screen: moved[screen], id, sub, params });
+  if (screen === "admin/team" && !admin) return "#/tokens";
   return null;
 }
 
@@ -64,10 +98,10 @@ export function legacy(route: Route, admin: boolean): string | null {
 export function resolve(hash: string, visible: readonly string[], admin: boolean): { route: Route; redirect?: string } | null {
   const parsed = parse(hash);
   if (!parsed) return null;
-  const moved = legacy(parsed, admin);
-  const route = moved ? parse(moved)! : parsed;
-  if (visible.includes(route.screen)) return moved ? { route, redirect: moved } : { route };
-  const first = "#/" + visible[0];
+  const next = legacy(parsed, admin);
+  const route = next !== null ? parse(next)! : parsed;
+  if (visible.includes(route.screen)) return next !== null ? { route, redirect: next } : { route };
+  const first = format({ screen: visible[0], params: new URLSearchParams() });
   return { route: parse(first)!, redirect: first };
 }
 

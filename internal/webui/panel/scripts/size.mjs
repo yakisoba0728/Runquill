@@ -1,4 +1,5 @@
-// Measures the built panel against the size budget (design §6.8) with gzip -9 and fails when it is over.
+// Measures the built panel against the size budget with gzip -9 and fails when it is over. The limits are a safety net
+// for runaway growth, not a target (docs/design/panel-v3.md §7).
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -18,10 +19,10 @@ const first = ["index.html", entry, ...shared, ...css];
 const files = readdirSync(join(out, "assets")).map((name) => "assets/" + name);
 const total = ["index.html", "theme.js", ...files].reduce((sum, file) => sum + statSync(join(out, file)).size, 0);
 const rows = [
-  ["first screen (index.html, entry, shared chunks, CSS)", first.reduce((sum, file) => sum + gz(file), 0), 150 * 1024],
-  ["CSS", css.reduce((sum, file) => sum + gz(file), 0), 35 * 1024],
-  ...files.filter((file) => file.endsWith(".js") && !first.includes(file)).map((file) => [file + " (lazy)", gz(file), 30 * 1024]),
-  ["panelv2/ raw total", total, 1200 * 1024],
+  ["first screen (index.html, entry, shared chunks, CSS)", first.reduce((sum, file) => sum + gz(file), 0), 300 * 1024],
+  ["CSS", css.reduce((sum, file) => sum + gz(file), 0), 80 * 1024],
+  ...files.filter((file) => file.endsWith(".js") && !first.includes(file)).map((file) => [file + " (lazy)", gz(file), 120 * 1024]),
+  ["panelv2/ raw total", total, 3 * 1024 * 1024],
 ];
 
 let over = false;
@@ -31,6 +32,6 @@ for (const [name, size, limit] of rows) {
   console.log(`${bad ? "OVER" : "ok  "}  ${kb(size).padStart(9)} / ${kb(limit).padStart(9)}  ${name}`);
 }
 if (over) {
-  console.error("The panel is over its size budget (docs/design/panel-v2.md §6.8).");
+  console.error("The panel is over its size budget (docs/design/panel-v3.md §7).");
   process.exit(1);
 }

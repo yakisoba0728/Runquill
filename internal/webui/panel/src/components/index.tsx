@@ -1,6 +1,6 @@
 // Panel parts on top of Stratum (design §8): thin wrappers that give Stratum components the panel's defaults, and
 // small local components for what Stratum does not have.
-import { Alert, Badge, Button, PageHeader, Skeleton, type AlertProps } from "@yakihyuk0728/stratum-ui";
+import { Alert, Badge, Button, DataList, PageHeader, Skeleton, type AlertProps } from "@yakihyuk0728/stratum-ui";
 import { Component, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import type { ApiError } from "../api";
 import { date, relative, useNow } from "../format";
@@ -32,12 +32,16 @@ export function StatusLine({ text, tone }: { text?: ReactNode; tone?: "ok" | "fa
   return <p role="status" className="status-line" data-tone={tone}>{text}</p>;
 }
 
-/** G5: a <dl> of label and value rows. Stratum DescriptionList later. */
-export function KeyValue({ rows, label }: { rows: [ReactNode, ReactNode][]; label?: string }) {
+/**
+ * G5: label and value rows on Stratum's DataList (panel-v3.md §6). The rows API stays, so its callers do not change;
+ * panel.css adds what DataList leaves to the app: tabular numbers, plain code, small labels, dividers with `divided`,
+ * and labels above values in a container 360px or narrower.
+ */
+export function KeyValue({ rows, label, divided }: { rows: [ReactNode, ReactNode][]; label?: string; divided?: boolean }) {
   return (
-    <dl className="kv" aria-label={label}>
-      {rows.map(([key, value], i) => <div key={i}><dt>{key}</dt><dd>{value}</dd></div>)}
-    </dl>
+    <DataList className="kv" aria-label={label} data-divided={divided || undefined}>
+      {rows.map(([key, value], i) => <DataList.Item key={i} label={key}>{value}</DataList.Item>)}
+    </DataList>
   );
 }
 

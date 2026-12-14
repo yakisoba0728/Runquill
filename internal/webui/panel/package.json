@@ -14,7 +14,7 @@
     "e2e": "playwright test --project chromium"
   },
   "dependencies": {
-    "@yakihyuk0728/stratum-ui": "0.5.0",
+    "@yakihyuk0728/stratum-ui": "0.6.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

@@ -2,6 +2,7 @@
 // Everything under src/demo/ builds into assets/demo-*.js only, which live panels refuse to serve. Import nothing from
 // the rest of src except types, or shared code would be pulled into the demo chunk.
 import type { Job, Snapshot } from "../types";
+import { incidentSummary, setScenario } from "./metrics";
 
 export { answer } from "./fixtures";
 
@@ -9,7 +10,7 @@ export const scenarios = ["first", "missed", "offline"] as const;
 export type Scenario = (typeof scenarios)[number];
 
 // The screen (and job) each scenario is about; switching scenario opens it.
-const focus: Record<Scenario, string> = { first: "#/overview", missed: "#/jobs/4831", offline: "#/jobs/4835" };
+const focus: Record<Scenario, string> = { first: "#/", missed: "#/jobs/4831", offline: "#/jobs/4835" };
 
 // English i18n keys.
 const notes: Record<Scenario, string> = {
@@ -21,6 +22,7 @@ const notes: Record<Scenario, string> = {
 type SampleJob = Job & Record<string, unknown>;
 
 export function sample(name: Scenario) {
+  setScenario(name);
   const at = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
   const host = (name: string, limit: number, occupied: number, reserved = 0, extra = {}) => ({
     name, pool: name === "local" ? "default" : "build", status: reserved ? "OFFLINE" : "UP", cordoned: false, slot_limit: limit,
@@ -99,6 +101,7 @@ export function sample(name: Scenario) {
     webhook: true, polling: true, poll_failed: false, last_webhook: match, last_poll: at(3), sampled_at: at(0),
     // Omitted, not null, until a first job is cleaned up (panelSnapshot first_job_clean omitempty).
     first_job_seen: firstSeen, ...(firstClean ? { first_job_clean: firstClean } : {}),
+    incidents: incidentSummary(),
     recent: firstClean ? [{ ...cleaned, pool: "default", url: "https://github.com/garden-lab/first-workflow/actions/runs/17990/job/4817" }] : [],
     runner_inventory: jobs.filter((job) => job.runner).map((job) => ({
       name: job.runner!, job_id: job.id, host: job.runner_host, pool: job.pool,

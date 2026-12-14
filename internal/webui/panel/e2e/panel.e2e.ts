@@ -25,7 +25,7 @@ test.describe("sample panel", () => {
   test("runner logs show the fixed lines; no write controls; nothing leaves the browser", async ({ page }) => {
     const sent: string[] = [];
     page.on("request", (request) => new URL(request.url()).pathname.startsWith("/api/") && sent.push(request.url()));
-    await page.goto("./#/runners/runquill-demo-4826/logs");
+    await page.goto("./#/infra/runners/runquill-demo-4826/logs");
     const output = page.getByRole("region", { name: "Runner log output" });
     await expect(output).toContainText("Successfully renew job request 4826");
     await expect(output).toContainText("√ Connected to GitHub"); // escape sequences removed
@@ -37,7 +37,7 @@ test.describe("sample panel", () => {
     await page.goto("./#/jobs/4828");
     await expect(page.getByRole("heading", { name: "Job #4828" })).toBeVisible();
     await expect(page.getByRole("button", { name: /Retry now|Cancel job|Check repository/ })).toHaveCount(0);
-    await page.goto("./#/hosts/local");
+    await page.goto("./#/infra/hosts/local");
     await expect(page.getByRole("heading", { name: "local", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: /assignments/ })).toHaveCount(0);
     expect(sent).toEqual([]);
@@ -106,8 +106,8 @@ test.describe("live panel", () => {
 
   test("palette: a typed job number opens that job, and runners and hosts are found by name", async ({ page }) => {
     await startLive(page);
-    await page.goto("./#/overview");
-    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+    await page.goto("./#/");
+    await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
     await page.keyboard.press("ControlOrMeta+k");
     const search = page.getByRole("combobox", { name: "Commands" });
     await search.fill("#4823");
@@ -127,7 +127,7 @@ test.describe("live panel", () => {
       live.snapshot.fleet!.hosts!.find((host) => host.name === "local")!.cordoned = true;
       return route.fulfill({ status: 204 });
     });
-    await page.goto("./#/hosts/local");
+    await page.goto("./#/infra/hosts/local");
     await press(page, page.getByRole("button", { name: "Pause assignments on local" }));
     await expect(toast(page, "New assignments paused. Existing jobs can finish.")).toBeVisible();
     expect(body).toEqual({ host: "local", cordoned: true });
@@ -142,7 +142,7 @@ test.describe("live panel", () => {
       json: { command: "runquill worker enroll --code abc", start_command: "runquill worker start", expires_at: new Date(Date.now() + 600_000).toISOString() },
     }));
     await page.route("**/api/diagnose", (route) => route.fulfill({ json: { ok: false, report: "GitHub App: installed\nLabel: missing" } }));
-    await page.goto("./#/hosts/agent%3A%2F%2Fedge-1");
+    await page.goto("./#/infra/hosts/agent%3A%2F%2Fedge-1");
     await press(page, page.getByRole("button", { name: "Enroll worker on agent://edge-1" }));
     const enroll = page.getByRole("dialog", { name: "Enroll worker" });
     await expect(enroll.getByRole("textbox", { name: "Enrollment command" })).toHaveValue("runquill worker enroll --code abc");
@@ -173,7 +173,7 @@ test.describe("live panel", () => {
 
   test("viewer: no write controls and no Logs tab", async ({ page }) => {
     await startLive(page, "viewer");
-    await page.goto("./#/runners/runquill-demo-4826/logs");
+    await page.goto("./#/infra/runners/runquill-demo-4826/logs");
     await expect(page.getByRole("heading", { name: "runquill-demo-4826" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Logs" })).toHaveCount(0);
     await expect(page.getByRole("link", { name: /View logs/ })).toHaveCount(0);
@@ -186,7 +186,7 @@ test.describe("live panel", () => {
     const live = await startLive(page);
     await page.route("**/api/runners/runquill-demo-4826/logs?*", (route) => text(route, 200,
       "2026-11-28T10:00:00.000000000Z Listening for Jobs\n2026-11-28T10:00:02.000000000Z \u001b[32mRunning job: build\u001b[0m"));
-    await page.goto("./#/runners/runquill-demo-4826/logs");
+    await page.goto("./#/infra/runners/runquill-demo-4826/logs");
     const output = page.getByRole("region", { name: "Runner log output" });
     await expect(output).toContainText("Running job: build");
     // The runner log is not the job log: the job's step logs are linked (v1 logs pane head).
@@ -227,7 +227,7 @@ test.describe("live panel", () => {
     try {
       await startLive(page);
       await page.route("**/api/runners/runquill-demo-4826/logs?*", (route) => route.continue());
-      await page.goto(`http://127.0.0.1:${port}/#/runners/runquill-demo-4826/logs`);
+      await page.goto(`http://127.0.0.1:${port}/#/infra/runners/runquill-demo-4826/logs`);
       const output = page.getByRole("region", { name: "Runner log output" });
       await expect(page.getByRole("status").filter({ hasText: "Following new output." })).toBeVisible();
       await expect(output).toContainText("line 70");
@@ -285,7 +285,7 @@ test.describe("live panel", () => {
     }
     await page.route("**/api/events", (route) => text(route, 503, "Unavailable."));
     await page.route("**/snapshot", (route) => text(route, 503, "Unavailable."));
-    await page.goto("./#/hosts");
+    await page.goto("./#/infra/hosts");
     await expect(page.getByRole("status").filter({ hasText: "Connection lost" })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole("heading", { level: 1, name: "Hosts" })).toBeVisible();
   });
