@@ -13,7 +13,7 @@ Runquill은 운영 중 생긴 문제를 인시던트로 기록하고 알림 채�
 | `job_failed` | warning | `repo:소유자/이름` | Runquill이 작업을 실패로 기록할 때 `job_failed`. 패널에서 취소한 작업은 알리지 않습니다. |
 | `backup_failed` | critical | 매니저 전체 | [예약 백업](backups.ko.md)이나 S3 업로드가 실패하면 `backup_failed`, 이후 실행에서 둘 다 성공하면 `backup_recovered` |
 | `github_unreachable` | critical | 매니저 전체 | App 인증 거부나 사용량 제한 대기가 10분 동안 계속되면 `github_unreachable`, 풀리면 `github_recovered` |
-| `launch_failing` | warning | `host:이름`, 실패가 여러 호스트에 걸치면 `pool:이름` | 10분 안에 러너 시작이 3번 실패하면 `launch_failing`, 다음 시작이 성공하면 `launch_recovered` |
+| `launch_failing` | warning | `host:이름`, 실패가 여러 호스트에 걸치면 `pool:이름` | 10분 안에 러너 시작이 3번 실패하면 `launch_failing`, 다음 시작이 성공하면 `launch_recovered`. 이미지를 받지 못한 Kubernetes Pod처럼 작업을 맡기 전에 제거된 러너도 실패한 시작이며, 그 작업을 다시 시작한 것은 성공으로 치지 않습니다. 한 작업의 시작이 연달아 3번 실패하면 시도 사이가 10분을 넘어도 알립니다. |
 | `job_oom` | info | `pool:이름` | 로컬 Docker 작업이 메모리 한도에 걸리면 `job_oom` |
 | `image_pull_failed` | warning | `host:이름 image:참조` | 없는 러너 이미지를 받지 못하면 `image_pull_failed`, 이미지가 준비되면 `image_pull_recovered` |
 | `capacity_saturated` | warning | 매니저 전체 | 작업이 기다리는 동안 쓸 수 있는 러너 슬롯의 90%를 15분 동안 쓰면 `capacity_saturated`, 내려가면 `capacity_recovered` |
