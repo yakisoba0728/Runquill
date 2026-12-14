@@ -1,0 +1,210 @@
+# Example Prometheus alerting rules for Runquill managers.
+#
+# Add this file to rule_files in prometheus.yml. The rules read only the
+# metrics described in docs/metrics.md and keep the instance and job labels of
+# the scrape target, so one file covers several managers. Each threshold
+# follows a Runquill default and the comment above the rule names it. Change
+# the rule when you change that setting.
+#
+# Runquill also opens incidents and sends notifications for several of these
+# conditions. These rules let Alertmanager route them, and they still fire
+# when the manager's own notifications cannot be delivered.
+#
+# The timestamp rules stay silent while their gauge is absent. See
+# docs/metrics.md for absent() rules that also catch a first backup or poll
+# that never succeeds.
+groups:
+  - name: runquill
+    rules:
+      # The other rules need the manager's samples. job="runquill" is the
+      # scrape job name used in docs/metrics.md; use your own if it differs.
+      - alert: RunquillMetricsDown
+        expr: up{job="runquill"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: Prometheus cannot scrape Runquill on {{ $labels.instance }}
+          description: >-
+            The scrape of {{ $labels.instance }} has failed for 5 minutes.
+            The other Runquill rules cannot fire while it fails. Check that
+            the manager is running and that RUNQUILL_METRICS_ADDR and the
+            metrics token match the scrape configuration.
+
+      # The scheduler samples the fleet on every tick. The built-in time
+      # series treat a sample older than 2 minutes as missing. The queue,
+      # slot and host gauges repeat the last sample, so they stop changing
+      # while this fires and the rules below cannot see new problems.
+      - alert: RunquillFleetSampleStale
+        expr: time() - runquill_fleet_snapshot_timestamp_seconds > 120
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: Runquill on {{ $labels.instance }} has stopped sampling its fleet
+          description: >-
+            The last fleet sample is {{ $value | humanizeDuration }} old. The
+            scheduler may be stuck or failing to read its queue. Check
+            runquill status --json and the manager log.
+
+      # queue_stalled fires when the oldest queued job has waited longer than
+      # RUNQUILL_NOTIFY_STALL_AFTER, 10 minutes by default. The gauge also
+      # counts jobs held back by a repository's runner cap, which
+      # queue_stalled leaves out, so this rule can fire first when caps apply.
+      - alert: RunquillQueueStalled
+        expr: runquill_queue_oldest_job_age_seconds > 600
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Runquill jobs on {{ $labels.instance }} have waited over 10 minutes for a runner
+          description: >-
+            The oldest queued job without a runner has waited
+            {{ $value | humanizeDuration }}. Run runquill diagnose OWNER/REPO
+            for the repository, or open Jobs in the panel to see why it is
+            waiting.
+
+      # host_offline is a critical incident and is raised on the first failed
+      # inventory. The 5 minutes skip a single failed read. This overlaps
+      # RunquillCriticalIncidentOpen; inhibit one in Alertmanager if both page.
+      - alert: RunquillHostsOffline
+        expr: runquill_hosts_offline > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: Runquill on {{ $labels.instance }} cannot reach {{ $value }} runner host(s)
+          description: >-
+            The runner inventory of {{ $value }} host(s), workers or the K3s
+            cluster could not be read for 5 minutes. Their slots stay
+            reserved until they return. Run runquill status --json to see
+            which hosts are offline.
+
+      # The example query in docs/metrics.md: ready jobs while every slot is
+      # occupied or reserved. The 15 minutes match capacity_saturated in the
+      # monitoring design. RunquillQueueStalled covers jobs that cannot start.
+      - alert: RunquillSlotsSaturated
+        expr: |
+          runquill_queue_ready_jobs > 0
+          and (runquill_runner_occupied_slots + runquill_runner_reserved_slots >= runquill_runner_slot_limit)
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: Runquill on {{ $labels.instance }} has used every runner slot for 15 minutes
+          description: >-
+            {{ $value }} job(s) are ready while all slots are occupied or
+            reserved. Raise the slot limit, add a host or worker, or check
+            for slots reserved by offline hosts.
+
+      # Three failures in 10 minutes match launch_failing in the monitoring
+      # design. increase() extrapolates, so the rule tests for more than 2.
+      - alert: RunquillRunnerLaunchErrors
+        expr: increase(runquill_runner_launch_errors_total[10m]) > 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Runquill on {{ $labels.instance }} keeps failing to launch runners
+          description: >-
+            About {{ $value | printf "%.0f" }} runner launches failed in the
+            last 10 minutes. Check the manager log for the image pull, Docker
+            or Kubernetes error.
+
+      # The poller runs every RUNQUILL_POLL_INTERVAL, 30 seconds by default.
+      # 10 minutes without a successful poll is the expression in
+      # docs/metrics.md and the delay before github_unreachable, a critical
+      # incident. The gauge is absent when polling is off.
+      - alert: RunquillPollStale
+        expr: time() - runquill_last_poll_timestamp_seconds > 600
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Runquill on {{ $labels.instance }} has not polled GitHub for 10 minutes
+          description: >-
+            The last successful GitHub poll was {{ $value | humanizeDuration }}
+            ago. GitHub App authentication may be refused or the rate limit
+            exhausted. Run runquill doctor --repo OWNER/REPO.
+
+      # Every job sends queued, in_progress and completed webhooks, so an
+      # hour without one while jobs finished in the last 30 minutes means
+      # deliveries stopped and only the poller still finds jobs. The webhook
+      # gauge is absent until the first delivery since the manager started.
+      - alert: RunquillWebhooksStale
+        expr: |
+          time() - runquill_last_webhook_timestamp_seconds > 3600
+          and on (job, instance)
+          sum by (job, instance) (increase(runquill_jobs_finished_total[30m])) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: Runquill on {{ $labels.instance }} has received no webhook for an hour while jobs ran
+          description: >-
+            The last workflow job webhook arrived {{ $value | humanizeDuration }}
+            ago, but jobs finished in the last 30 minutes. Check the App's
+            webhook URL and secret, the tunnel or proxy, and Recent
+            Deliveries in the App settings.
+
+      # RUNQUILL_BACKUP_INTERVAL has no default. 2 * 86400 is twice a daily
+      # interval, as in docs/metrics.md and backup_stale in the monitoring
+      # design. Replace 86400 with your interval in seconds.
+      - alert: RunquillBackupStale
+        expr: time() - runquill_backup_last_success_timestamp_seconds > 2 * 86400
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: The newest Runquill backup on {{ $labels.instance }} is over two days old
+          description: >-
+            The newest successful scheduled backup in RUNQUILL_BACKUP_DIR is
+            {{ $value | humanizeDuration }} old. The panel's Backups screen
+            and the manager log show why the scheduled runs failed.
+
+      # A notification counts as failed after all of its attempts, 3 by
+      # default. The incident behind it reaches no one through that channel,
+      # so this rule reports it outside Runquill.
+      - alert: RunquillNotificationsFailing
+        expr: increase(runquill_notifications_failed_total[30m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Runquill notification channel {{ $labels.channel }} on {{ $labels.instance }} is failing
+          description: >-
+            Channel {{ $labels.channel }} failed to deliver notifications in
+            the last 30 minutes. "env" is RUNQUILL_NOTIFY_URL, channel 0 in
+            the API; other values are panel channel IDs. GET
+            /api/notify/deliveries?status=failed lists the failed
+            deliveries, and POST /api/notify/channels/ID/test sends a test
+            message.
+
+      # A channel keeps at most 500 pending deliveries and discards the least
+      # severe, oldest ones when it is full.
+      - alert: RunquillNotificationsDropped
+        expr: increase(runquill_notifications_dropped_total[30m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Runquill notification channel {{ $labels.channel }} on {{ $labels.instance }} is dropping notifications
+          description: >-
+            Channel {{ $labels.channel }} discarded notifications in the last
+            30 minutes because 500 were already waiting. The receiver is
+            down or too slow.
+
+      # host_offline, backup_failed and github_unreachable are critical by
+      # default. Runquill already notifies its channels; this rule lets
+      # Alertmanager page as well.
+      - alert: RunquillCriticalIncidentOpen
+        expr: runquill_incidents_open{severity="critical"} > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Runquill on {{ $labels.instance }} has {{ $value }} open critical incident(s)
+          description: >-
+            GET /api/incidents?status=open&severity=critical lists them with
+            their kind and scope. An incident resolves when its condition
+            clears.

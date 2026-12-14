@@ -11,7 +11,7 @@
 | `internal/workflow/`, `internal/route/` | 오프라인 워크플로 검사와 변환, 스케줄러도 쓰는 러너 라벨 규칙을 담당합니다. |
 | `internal/webui/` | 바이너리에 포함되는 설치 마법사와 패널 파일입니다. v2 소스는 `panel/`, 커밋한 빌드 결과는 `panelv2/`, 이전 패널은 `panelweb/`에 있습니다. |
 | `internal/backupseal/` | 암호화된 백업 형식과 스트리밍 암·복호화를 담당합니다. |
-| `runner/`, `deploy/`, `api/`, `examples/` | 러너 이미지, K3s 매니페스트, OpenAPI 명세, 워크플로 예제입니다. 설치 스크립트와 Compose 파일은 루트에 둡니다. |
+| `runner/`, `deploy/`, `api/`, `examples/` | 러너 이미지, K3s 매니페스트, Grafana 대시보드와 Prometheus 규칙, OpenAPI 명세, 워크플로 예제입니다. 설치 스크립트와 Compose 파일은 루트에 둡니다. `internal/app`의 테스트가 대시보드와 규칙을 메트릭과 대조합니다. |
 
 ## 개발과 릴리스
 

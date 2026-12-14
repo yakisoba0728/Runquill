@@ -66,7 +66,7 @@ Counters `runquill_runner_starts_total`, `runquill_runner_launch_errors_total`, 
 
 With [notification channels](notifications.md) configured, `runquill_notifications_sent_total`, `runquill_notifications_failed_total` and `runquill_notifications_dropped_total` count notifications delivered, notifications not delivered after all attempts, and notifications discarded because a channel had 500 waiting or the manager was stopping. Each channel has its own series, labelled `channel="env"` for `RUNQUILL_NOTIFY_URL` and with the channel ID for a channel added in the panel, so `sum()` gives the totals earlier releases reported. The counters are absent while no channel is configured and also reset on manager restart.
 
-`runquill_incidents_open{severity="critical"|"warning"|"info"}` reports the [incidents](notifications.md#incidents) that are open, whether or not a channel is configured.
+`runquill_incidents_open{severity="critical"|"warning"|"info"}` reports the [incidents](notifications.md#events-and-incidents) that are open, whether or not a channel is configured.
 
 The [elastic limits](elastic-limits.md) loop adds `runquill_elastic_changes_total{applied="true"|"false"}` for applied and observed-only decisions and `runquill_elastic_update_errors_total` for changes Docker rejected. With `RUNQUILL_ELASTIC` set to `observe` or `apply`, the gauges `runquill_elastic_surplus_cpus`, `runquill_elastic_lent_cpus`, `runquill_elastic_surplus_memory_bytes`, `runquill_elastic_extra_memory_bytes` and `runquill_elastic_held_slots` report each managed local host, labelled `host`, when its pool sets `cpus` or `memory_mib`. The counters reset on manager restart.
 
@@ -128,6 +128,39 @@ and (runquill_runner_occupied_slots + runquill_runner_reserved_slots >= runquill
 ```
 
 [Prometheus scrape configuration](https://prometheus.io/docs/prometheus/latest/configuration/configuration/)
+
+## Grafana dashboard and alert rules
+
+The repository has a Grafana dashboard, [`deploy/grafana/runquill.json`](../deploy/grafana/runquill.json), and example Prometheus alerting rules, [`deploy/prometheus/runquill-rules.yaml`](../deploy/prometheus/runquill-rules.yaml). They use only the metrics and labels on this page, and a test checks them against the manager's `/metrics` output.
+
+To add the dashboard, open **Dashboards**, **New**, **Import** in Grafana, upload `runquill.json` and pick the Prometheus data source that scrapes the manager. Its UID is fixed at `runquill`, so importing a newer copy with **Overwrite** replaces the same dashboard. A [dashboard provider](https://grafana.com/docs/grafana/latest/administration/provisioning/#dashboards) can load the file unchanged. The variables at the top choose the data source, the managers by their Prometheus `job` and `instance` labels, the pools for the job stage panels, and the window for increases, failure shares and percentiles. The rows cover the queue, runners and slots, hosts, job outcomes and stage p50 and p95, GitHub webhook and poll freshness, backups, notifications by channel and open incidents by severity. A Grafana panel shows no data while its gauge is absent, such as webhook age on a manager without `RUNQUILL_PANEL_ADDR` or backup age without scheduled backups.
+
+To load the rules, copy the file beside the Prometheus configuration, list it under `rule_files` and reload Prometheus. `promtool check rules runquill-rules.yaml` validates it first.
+
+```yaml
+rule_files:
+  - runquill-rules.yaml
+```
+
+Each rule carries `severity: critical` or `severity: warning` for Alertmanager routing and keeps the target's `instance` and `job` labels. The thresholds follow Runquill's defaults, and a comment above each rule names the setting it follows. Change the rule when you change that setting.
+
+| Alert | Severity | Fires when |
+| --- | --- | --- |
+| `RunquillMetricsDown` | critical | `up{job="runquill"}` has been 0 for 5 minutes. Use your scrape job's name if it is not `runquill`. |
+| `RunquillFleetSampleStale` | critical | The fleet sample has been over 2 minutes old for 5 minutes. The queue, slot and host gauges are then frozen. |
+| `RunquillQueueStalled` | warning | The oldest queued job has waited over 10 minutes, the default `RUNQUILL_NOTIFY_STALL_AFTER`. The gauge also counts jobs held back by a repository's runner cap, which `queue_stalled` leaves out. |
+| `RunquillHostsOffline` | critical | A host has been offline for 5 minutes. |
+| `RunquillSlotsSaturated` | warning | The [example query](#example-query) has held for 15 minutes. |
+| `RunquillRunnerLaunchErrors` | warning | More than two runner launches failed in 10 minutes, for 5 minutes. |
+| `RunquillPollStale` | critical | No poll has succeeded for 10 minutes, the delay before `github_unreachable`. |
+| `RunquillWebhooksStale` | warning | No webhook has arrived for an hour although jobs finished in the last 30 minutes, for 15 minutes. |
+| `RunquillBackupStale` | warning | The newest scheduled backup is over two days old, twice a daily `RUNQUILL_BACKUP_INTERVAL`. Use twice your interval. |
+| `RunquillNotificationsFailing`, `RunquillNotificationsDropped` | warning | A channel failed to deliver or dropped a notification in the last 30 minutes. |
+| `RunquillCriticalIncidentOpen` | critical | A critical incident is open. It overlaps `RunquillHostsOffline`, so inhibit one in Alertmanager if both page. |
+
+Like the expressions under [freshness](#freshness-and-job-outcomes), the poll, webhook and backup rules stay silent while their gauge is absent.
+
+The [built-in time series](#built-in-time-series) are a separate store. They need no Prometheus, cover one manager, keep up to 90 days in the queue database and feed the panel, the metrics API and MCP `fleet_trends`. Prometheus keeps what its own retention allows, combines several managers and sends alerts through Alertmanager. Some values are only on one side: the built-in series split the queue by pool and runners by pool and host, and add warm runners, host CPU and memory reservation and the GitHub rate limit, while `/metrics` adds runner start and launch error counters, jobs by GitHub conclusion and dropped notifications. Grafana estimates percentiles from the histogram buckets, but the built-in latency series are exact, so the two can differ.
 
 ## Built-in time series
 

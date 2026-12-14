@@ -66,7 +66,7 @@ K3s에서는 매니저 설정에 `RUNQUILL_METRICS_ADDR=127.0.0.1:9090`을 추�
 
 [알림 채널](notifications.ko.md)을 설정하면 `runquill_notifications_sent_total`, `runquill_notifications_failed_total`, `runquill_notifications_dropped_total`이 각각 전달한 알림, 모든 시도 후에도 전달하지 못한 알림, 채널에 500개가 쌓여 있었거나 매니저가 종료 중이어서 버린 알림을 셉니다. 채널마다 시계열이 따로 있으며, `RUNQUILL_NOTIFY_URL`은 `channel="env"`, 패널에서 추가한 채널은 채널 ID를 라벨로 가집니다. 따라서 `sum()`이 이전 릴리스가 보고하던 합계입니다. 채널이 하나도 없으면 이 카운터는 나타나지 않으며, 역시 매니저를 재시작하면 초기화됩니다.
 
-`runquill_incidents_open{severity="critical"|"warning"|"info"}`는 열린 [인시던트](notifications.ko.md#인시던트) 수를 보고합니다. 알림 채널이 없어도 나타납니다.
+`runquill_incidents_open{severity="critical"|"warning"|"info"}`는 열린 [인시던트](notifications.ko.md#이벤트와-인시던트) 수를 보고합니다. 알림 채널이 없어도 나타납니다.
 
 [탄력적 한도](elastic-limits.ko.md) 루프는 적용한 결정과 관측만 한 결정을 세는 `runquill_elastic_changes_total{applied="true"|"false"}`, Docker가 거부한 변경을 세는 `runquill_elastic_update_errors_total`을 추가합니다. `RUNQUILL_ELASTIC`이 `observe` 또는 `apply`이면 `runquill_elastic_surplus_cpus`, `runquill_elastic_lent_cpus`, `runquill_elastic_surplus_memory_bytes`, `runquill_elastic_extra_memory_bytes`, `runquill_elastic_held_slots` 게이지가 관리 중인 로컬 호스트마다 `host` 라벨을 붙여 값을 보고합니다. 단, 그 호스트의 풀에 `cpus`나 `memory_mib`가 설정되어 있어야 합니다. 이 카운터들도 매니저를 재시작하면 초기화됩니다.
 
@@ -128,6 +128,39 @@ and (runquill_runner_occupied_slots + runquill_runner_reserved_slots >= runquill
 ```
 
 [Prometheus 수집 설정](https://prometheus.io/docs/prometheus/latest/configuration/configuration/)
+
+## Grafana 대시보드와 경보 규칙
+
+저장소에는 Grafana 대시보드 [`deploy/grafana/runquill.json`](../deploy/grafana/runquill.json)과 Prometheus 경보 규칙 예시 [`deploy/prometheus/runquill-rules.yaml`](../deploy/prometheus/runquill-rules.yaml)이 있습니다. 둘 다 이 문서에 나온 메트릭과 라벨만 쓰며, 테스트가 매니저의 `/metrics` 출력과 대조해 확인합니다.
+
+대시보드를 추가하려면 Grafana에서 **Dashboards**, **New**, **Import**를 열고 `runquill.json`을 올린 뒤 매니저를 수집하는 Prometheus 데이터 소스를 고릅니다. UID가 `runquill`로 고정되어 있으므로 새 사본을 **Overwrite**로 가져오면 같은 대시보드가 바뀝니다. [대시보드 프로비저닝](https://grafana.com/docs/grafana/latest/administration/provisioning/#dashboards)으로 파일을 그대로 읽어도 됩니다. 위쪽 변수로 데이터 소스, Prometheus `job`·`instance` 라벨로 구분한 매니저, 작업 단계 패널의 풀, 증가량·실패 비율·백분위수를 계산할 구간을 고릅니다. 행은 대기열, 러너와 슬롯, 호스트, 작업 결과와 단계별 p50·p95, GitHub 웹훅과 폴링의 최신성, 백업, 채널별 알림, 심각도별 열린 인시던트입니다. 게이지가 없는 Grafana 패널은 데이터 없음으로 보입니다. `RUNQUILL_PANEL_ADDR`이 없는 매니저의 웹훅 경과 시간, 예약 백업이 없는 매니저의 백업 경과 시간이 그렇습니다.
+
+규칙을 읽히려면 파일을 Prometheus 설정 옆에 복사하고 `rule_files`에 적은 뒤 Prometheus를 다시 읽힙니다. 먼저 `promtool check rules runquill-rules.yaml`로 검사할 수 있습니다.
+
+```yaml
+rule_files:
+  - runquill-rules.yaml
+```
+
+각 규칙에는 Alertmanager 라우팅에 쓸 `severity: critical` 또는 `severity: warning`이 붙고, 대상의 `instance`와 `job` 라벨이 그대로 남습니다. 임계값은 Runquill 기본값을 따르며, 규칙마다 위의 주석에 근거가 된 설정을 적었습니다. 그 설정을 바꾸면 규칙도 함께 고칩니다.
+
+| 경보 | 심각도 | 조건 |
+| --- | --- | --- |
+| `RunquillMetricsDown` | critical | `up{job="runquill"}`이 5분 동안 0입니다. 수집 작업 이름이 `runquill`이 아니면 그 이름으로 바꿉니다. |
+| `RunquillFleetSampleStale` | critical | 플릿 측정이 2분보다 오래된 상태가 5분 동안 이어집니다. 이때 대기열, 슬롯, 호스트 게이지는 멈춰 있습니다. |
+| `RunquillQueueStalled` | warning | 가장 오래 기다린 작업이 기본 `RUNQUILL_NOTIFY_STALL_AFTER`인 10분을 넘겼습니다. 게이지에는 `queue_stalled`가 빼는, 저장소별 러너 상한 때문에 밀린 작업도 들어갑니다. |
+| `RunquillHostsOffline` | critical | 호스트가 5분 동안 오프라인입니다. |
+| `RunquillSlotsSaturated` | warning | [쿼리 예](#쿼리-예)의 조건이 15분 동안 이어집니다. |
+| `RunquillRunnerLaunchErrors` | warning | 10분 안에 러너 시작이 두 번보다 많이 실패한 상태가 5분 동안 이어집니다. |
+| `RunquillPollStale` | critical | 10분 동안 폴링이 성공하지 못했습니다. `github_unreachable`이 열리기까지의 시간과 같습니다. |
+| `RunquillWebhooksStale` | warning | 최근 30분 안에 작업이 끝났는데도 한 시간 동안 웹훅이 오지 않은 상태가 15분 동안 이어집니다. |
+| `RunquillBackupStale` | warning | 가장 최근 예약 백업이 이틀보다 오래됐습니다. 하루 간격 `RUNQUILL_BACKUP_INTERVAL`의 두 배이므로, 간격이 다르면 그 두 배로 바꿉니다. |
+| `RunquillNotificationsFailing`, `RunquillNotificationsDropped` | warning | 최근 30분 안에 채널이 알림을 전달하지 못했거나 버렸습니다. |
+| `RunquillCriticalIncidentOpen` | critical | critical 인시던트가 열려 있습니다. `RunquillHostsOffline`과 겹치므로 둘 다 호출되면 Alertmanager에서 하나를 억제합니다. |
+
+[최신성](#최신성과-작업-결과)의 식과 같이 폴링, 웹훅, 백업 규칙은 게이지가 없는 동안 알리지 않습니다.
+
+[내장 시계열](#내장-시계열)은 별도의 저장소입니다. Prometheus 없이 동작하고, 매니저 하나만 다루며, 대기열 데이터베이스에 최대 90일을 보관하고, 패널, 메트릭 API, MCP `fleet_trends`에 쓰입니다. Prometheus는 자체 보존 기간만큼 보관하고, 여러 매니저를 함께 보여 주며, Alertmanager로 경보를 보냅니다. 한쪽에만 있는 값도 있습니다. 내장 시계열은 대기열을 풀별로, 러너를 풀과 호스트별로 나누고 웜 러너, 호스트 CPU·메모리 예약, GitHub 요청 한도를 더합니다. `/metrics`는 러너 시작과 시작 오류 카운터, GitHub 결론별 작업, 버린 알림을 더합니다. Grafana는 히스토그램 버킷으로 백분위수를 추정하지만 내장 지연 시간 시리즈는 정확한 값이므로 둘이 다를 수 있습니다.
 
 ## 내장 시계열
 
