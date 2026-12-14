@@ -241,6 +241,12 @@ func TestOpenAPISchemasMatchGoStructs(t *testing.T) {
 		"BackupStatus": backupStatusReport{}, "BackupVerification": backupVerification{},
 		"BackupRemote": backupRemoteSummary{}, "BackupRun": backupSnapshot{},
 		"JSONRPCResponse": rpcResponse{},
+		"IncidentSummary": incidentSummary{}, "IncidentBrief": incidentBrief{}, "IncidentFields": incidentDetail{},
+		"Incident": incidentView{}, "IncidentPage": incidentPage{}, "IncidentNote": incidentNote{},
+		"IncidentDetail": incidentDetailResponse{}, "NotifySecretState": notifySecretState{},
+		"NotifyChannel":    notifyChannelView{},
+		"NotifyTestResult": notifyTestResult{}, "TelegramChat": telegramChat{}, "TelegramChats": telegramChatsResponse{},
+		"NotifyDelivery": notifyDeliveryView{}, "NotifyDeliveryPage": notifyDeliveryPage{},
 	} {
 		checkOpenAPIFields(t, name, schemas, schemas.get(name), value)
 	}

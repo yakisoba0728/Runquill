@@ -52,7 +52,7 @@ scrape_configs:
 
 For K3s, add `RUNQUILL_METRICS_ADDR=127.0.0.1:9090` to the manager configuration and restart it. Use a collector in the same Pod or `kubectl -n runquill-system port-forward deployment/runquill 9090:9090` for local inspection. To scrape a non-loopback address, mount the token as a Kubernetes Secret and restrict network access to the collector. The bundled `runquill-manager` NetworkPolicy admits only ports 8080 and 8081, so add the metrics port to it with the collector as the allowed source.
 
-Metric values describe the fleet as a whole. Samples carry no repository, job or runner identifiers. Only the elastic gauges below carry a host label, and only the job stage histograms carry pool and backend labels. `runquill_build_info` carries the manager version, and `runquill_jobs_finished_total` a fixed set of [job outcomes](#freshness-and-job-outcomes).
+Metric values describe the fleet as a whole. Samples carry no repository, job or runner identifiers. Only the elastic gauges below carry a host label, only the job stage histograms carry pool and backend labels, and only the notification counters carry a channel label. `runquill_build_info` carries the manager version, and `runquill_jobs_finished_total` a fixed set of [job outcomes](#freshness-and-job-outcomes).
 
 | Gauge | Meaning |
 | --- | --- |
@@ -64,7 +64,9 @@ Metric values describe the fleet as a whole. Samples carry no repository, job or
 
 Counters `runquill_runner_starts_total`, `runquill_runner_launch_errors_total`, `runquill_runner_lease_releases_total`, and `runquill_scheduler_tick_errors_total` reset on manager restart. Lease releases include cleanup before a retry and can include jobs that did not finish successfully.
 
-With [notifications](operations.md#send-notifications) configured, `runquill_notifications_sent_total`, `runquill_notifications_failed_total` and `runquill_notifications_dropped_total` count events delivered to the webhook, events not delivered after all attempts, and events discarded because the in-memory queue was full or the manager was stopping. These counters are absent without `RUNQUILL_NOTIFY_URL` and also reset on manager restart.
+With [notification channels](notifications.md) configured, `runquill_notifications_sent_total`, `runquill_notifications_failed_total` and `runquill_notifications_dropped_total` count notifications delivered, notifications not delivered after all attempts, and notifications discarded because a channel had 500 waiting or the manager was stopping. Each channel has its own series, labelled `channel="env"` for `RUNQUILL_NOTIFY_URL` and with the channel ID for a channel added in the panel, so `sum()` gives the totals earlier releases reported. The counters are absent while no channel is configured and also reset on manager restart.
+
+`runquill_incidents_open{severity="critical"|"warning"|"info"}` reports the [incidents](notifications.md#incidents) that are open, whether or not a channel is configured.
 
 The [elastic limits](elastic-limits.md) loop adds `runquill_elastic_changes_total{applied="true"|"false"}` for applied and observed-only decisions and `runquill_elastic_update_errors_total` for changes Docker rejected. With `RUNQUILL_ELASTIC` set to `observe` or `apply`, the gauges `runquill_elastic_surplus_cpus`, `runquill_elastic_lent_cpus`, `runquill_elastic_surplus_memory_bytes`, `runquill_elastic_extra_memory_bytes` and `runquill_elastic_held_slots` report each managed local host, labelled `host`, when its pool sets `cpus` or `memory_mib`. The counters reset on manager restart.
 

@@ -56,7 +56,7 @@ Panel v2 brings the live queue and job history together under **Jobs** and moves
 | Publish the panel and receive signed webhooks over HTTPS | [Cloudflare Tunnel](docs/cloudflare-tunnel.md), [Tailscale and other proxies](docs/install.md#use-an-existing-github-app-or-configure-webhooks) |
 | Run a job, migrate a workflow, or choose an OS | [Workflows](docs/workflows.md), [Migration](docs/workflow-migration.md), [Runner images and cache](docs/runner-images.md) |
 | Scale to more hosts or tune capacity | [Workers and pools](docs/workers.md), [Outbound workers](docs/outbound-workers.md), [Container engines](docs/container-engines.md), [Elastic limits](docs/elastic-limits.md) |
-| Inspect, troubleshoot, upgrade, or back up a deployment | [Operations](docs/operations.md), [Web panel](docs/panel.md), [Backups](docs/backups.md), [Metrics](docs/metrics.md) |
+| Inspect, troubleshoot, upgrade, or back up a deployment | [Operations](docs/operations.md), [Web panel](docs/panel.md), [Backups](docs/backups.md), [Metrics](docs/metrics.md), [Notifications and incidents](docs/notifications.md) |
 | Operate via scripts or a coding agent | [Remote CLI](docs/remote-cli.md), [MCP](docs/mcp.md), [Panel API](api/openapi.yaml) |
 | Work on the repository | [AGENTS.md](AGENTS.md), [Development and release](docs/development.md) |
 

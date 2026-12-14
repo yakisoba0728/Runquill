@@ -25,18 +25,13 @@ func run(ctx context.Context) error {
 		return err
 	}
 	api.ready = &readiness{}
-	// The notify URL is a secret: its errors never include it.
-	notify, err := notifierFromEnv(os.Getenv)
+	// The notify URL is a secret: its errors never include it. The settings
+	// are checked before the queue opens; the notifier, which keeps its
+	// outbox and incidents in the queue, starts once the queue is open.
+	notifySettings, _, err := notifyConfigFromEnv(os.Getenv)
 	if err != nil {
 		return fmt.Errorf("configure RUNQUILL_NOTIFY_*: %w", err)
 	}
-	defer func() {
-		closing, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := notify.Close(closing); err != nil {
-			slog.Warn("deliver pending notifications", "error", err)
-		}
-	}()
 	runners, err := configureRunnerRuntime(cfg.runnerImage)
 	if err != nil {
 		return err
@@ -122,6 +117,25 @@ func run(ctx context.Context) error {
 			return fmt.Errorf("listen for panel: %w", err)
 		}
 		defer panelListener.Close()
+		notifySettings.PanelURL = access.cfg.origin
+	}
+	notifySettings.DB = q.DB
+	notify, err := newNotifier(notifySettings)
+	if err != nil {
+		return fmt.Errorf("start notifications: %w", err)
+	}
+	// Deferred after q.close, so it runs first: pending deliveries get their
+	// last chance while the queue is still open.
+	defer func() {
+		closing, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := notify.Close(closing); err != nil {
+			slog.Warn("deliver pending notifications", "error", err)
+		}
+	}()
+	if panel != nil {
+		panel.notify = notify
+		notify.incidents.listen(panel.setIncidents)
 	}
 	s := &scheduler{queue: q, github: api, panel: panel, operations: ops,
 		alerts: &fleetAlerts{notifier: notify}, maxPerRepository: cfg.maxPerRepository, workers: cfg.workers}

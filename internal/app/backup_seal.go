@@ -153,7 +153,8 @@ func sealedQueueBackup(ctx context.Context, source, destination string, identity
 	}
 	defer os.RemoveAll(staging)
 	plain := filepath.Join(staging, "queue.sqlite3")
-	if err := publishQueueCopy(ctx, source, plain, identity, queueArchiveID, false); err != nil {
+	// A sealed backup keeps the notification secrets: the passphrase protects them.
+	if err := publishQueueCopy(ctx, source, plain, identity, queueArchiveID, queueCopyOmit{}); err != nil {
 		return err
 	}
 	if err := verifyQueueBackup(ctx, plain, identity); err != nil {

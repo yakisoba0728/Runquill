@@ -55,6 +55,18 @@ var queueBackupTables = []struct {
 	{"worker_authorities", "host engine token_digest", 3},
 	{"metric_series", "id name scope", 3},
 	{"metric_points", "series resolution ts avg min max sum p50 p95 n", 10},
+	{"incidents", "id kind scope severity title detail opened_at last_seen_at resolved_at occurrences acked_by acked_at silenced_until", 13},
+	{"incident_notes", "id incident author at body", 5},
+	{"notify_channels", "id name kind enabled settings created_at updated_at", 7},
+	{"notify_secrets", "channel name value", 3},
+}
+
+// queueCopyOmit names the credentials a queue copy leaves out. Unsealed
+// backups never hold notification secrets, which are the webhook URLs and
+// tokens themselves, and unsealed restores bring back neither kind.
+type queueCopyOmit struct {
+	workers       bool // worker_authorities
+	notifySecrets bool // notify_secrets
 }
 
 // queueBackupFilters limits the rows a backup copies from a table. Backups keep only hourly points: a
@@ -64,7 +76,8 @@ var queueBackupFilters = map[string]string{
 }
 
 // queueBackupOptionalTables may be missing from an older queue or archive; the copy then leaves them empty.
-var queueBackupOptionalTables = []string{"operation_settings", "worker_authorities", "metric_series", "metric_points"}
+var queueBackupOptionalTables = []string{"operation_settings", "worker_authorities", "metric_series", "metric_points",
+	"incidents", "incident_notes", "notify_channels", "notify_secrets"}
 
 func runQueueBackup(ctx context.Context, out io.Writer, command string, args []string) error {
 	flags := flag.NewFlagSet("runquill "+command, flag.ExitOnError)
@@ -127,12 +140,13 @@ func sealedBackupCommand(ctx context.Context, out io.Writer, source, destination
 	return err
 }
 
+// backupQueue writes an unsealed backup, without notification secrets.
 func backupQueue(ctx context.Context, out io.Writer, source, destination string) error {
 	identity, err := currentQueueBackupIdentity()
 	if err != nil {
 		return err
 	}
-	if err := publishQueueCopy(ctx, source, destination, identity, queueArchiveID, false); err != nil {
+	if err := publishQueueCopy(ctx, source, destination, identity, queueArchiveID, queueCopyOmit{notifySecrets: true}); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(out, "Created Runquill queue backup %s.\n", destination)
@@ -197,11 +211,24 @@ func restoreQueueFrom(ctx context.Context, out io.Writer, source, destination, p
 		return errPlaintextRestore
 	}
 	dropWorkers = dropWorkers || !sealed
-	if err := publishQueueCopy(ctx, source, path, identity, queueFencedID, dropWorkers); err != nil {
+	if err := publishQueueCopy(ctx, source, path, identity, queueFencedID, queueCopyOmit{workers: dropWorkers, notifySecrets: !sealed}); err != nil {
 		return err
 	}
 	if _, err := fmt.Fprintf(out, "Prepared recovery queue %s. Stop the prior manager, check for outstanding runners, then run restore --activate with RUNQUILL_DB set to this queue.\n", path); err != nil {
 		return err
+	}
+	if !sealed {
+		if channels, err := restoredNotifyChannels(ctx, path); err != nil {
+			return err
+		} else if channels > 0 {
+			which := "the restored notification channel"
+			if channels > 1 {
+				which = fmt.Sprintf("each of the %d restored notification channels", channels)
+			}
+			if _, err := fmt.Fprintf(out, "Notification channel secrets are never in an unsealed backup. After activation, enter the webhook URL, bot token or signing secret again for %s with PUT /api/notify/channels/{id}. A channel without its secret sends nothing.\n", which); err != nil {
+				return err
+			}
+		}
 	}
 	if dropWorkers {
 		reason := "this unsealed backup"
@@ -220,6 +247,20 @@ func restoreQueueFrom(ctx context.Context, out io.Writer, source, destination, p
 		"After activation, revoke such a worker on Hosts or enroll it again, or restore with --drop-worker-credentials to enroll every worker again.\n",
 		strings.Join(hosts, ", "))
 	return err
+}
+
+// restoredNotifyChannels counts the notification channels a prepared queue holds.
+func restoredNotifyChannels(ctx context.Context, path string) (int, error) {
+	db, err := openQueueDB(path, "ro")
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+	var count int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM notify_channels").Scan(&count); err != nil {
+		return 0, fmt.Errorf("count restored notification channels: %w", err)
+	}
+	return count, nil
 }
 
 // restoredWorkerHosts lists the workers whose credentials a prepared queue holds.
@@ -245,7 +286,7 @@ func restoredWorkerHosts(ctx context.Context, path string) ([]string, error) {
 	return hosts, rows.Err()
 }
 
-func publishQueueCopy(ctx context.Context, source, destination string, identity queueBackupIdentity, artifactID int, dropWorkers bool) error {
+func publishQueueCopy(ctx context.Context, source, destination string, identity queueBackupIdentity, artifactID int, omit queueCopyOmit) error {
 	source, err := filepath.Abs(source)
 	if err != nil {
 		return err
@@ -273,7 +314,7 @@ func publishQueueCopy(ctx context.Context, source, destination string, identity 
 		return err
 	}
 	defer file.Close()
-	if err := copyQueueFile(ctx, source, target, identity, artifactID, dropWorkers); err != nil {
+	if err := copyQueueFile(ctx, source, target, identity, artifactID, omit); err != nil {
 		return err
 	}
 	if err := file.Sync(); err != nil {
@@ -313,7 +354,7 @@ func checkNewQueuePath(path string) error {
 	return nil
 }
 
-func copyQueueFile(ctx context.Context, source, target string, identity queueBackupIdentity, artifactID int, dropWorkers bool) error {
+func copyQueueFile(ctx context.Context, source, target string, identity queueBackupIdentity, artifactID int, omit queueCopyOmit) error {
 	db, err := openQueueDB(target, "rw")
 	if err != nil {
 		return err
@@ -354,9 +395,10 @@ func copyQueueFile(ctx context.Context, source, target string, identity queueBac
 		return errors.New("back up an active Runquill queue; this file has another format")
 	}
 
-	// Copy a single read snapshot of the allowlisted queue data. Do not copy enrollment codes or other credentials.
+	// Copy a single read snapshot of the allowlisted queue data. Do not copy
+	// enrollment codes, sessions, the notification outbox or other credentials.
 	for _, table := range queueBackupTables {
-		if dropWorkers && table.name == "worker_authorities" {
+		if omit.workers && table.name == "worker_authorities" || omit.notifySecrets && table.name == "notify_secrets" {
 			continue
 		}
 		columns := strings.Fields(table.columns)

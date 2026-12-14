@@ -137,6 +137,9 @@ func (q *queue) migrate() error {
 	if _, err := q.Exec(workerAuthoritySchema); err != nil {
 		return err
 	}
+	if _, err := q.Exec(notifySchema + incidentSchema); err != nil {
+		return err
+	}
 	for _, column := range []struct{ name, definition string }{
 		{"retry_reason", "TEXT NOT NULL DEFAULT ''"},
 		{"runner_host", "TEXT"},

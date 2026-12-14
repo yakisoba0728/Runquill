@@ -1,0 +1,184 @@
+POST https://hooks.slack.com/services/T000/B000/slack-secret
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "🔴 호스트 오프라인: builder-1",
+        "type": "plain_text"
+      },
+      "type": "header"
+    },
+    {
+      "text": {
+        "text": "이 호스트의 러너 목록을 읽지 못했습니다. 다시 응답할 때까지 러너 슬롯을 그대로 잡아 둡니다.",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    },
+    {
+      "fields": [
+        {
+          "text": "*심각도*\ncritical",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*범위*\n호스트 builder-1",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*인시던트*\n#7",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*발생 횟수*\n2번(흔들림)",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "section"
+    },
+    {
+      "elements": [
+        {
+          "text": {
+            "text": "패널에서 보기",
+            "type": "plain_text"
+          },
+          "type": "button",
+          "url": "https://runquill.example.com/#/incidents/7"
+        }
+      ],
+      "type": "actions"
+    }
+  ],
+  "text": "🔴 [critical] 호스트 오프라인: builder-1\n이 호스트의 러너 목록을 읽지 못했습니다. 다시 응답할 때까지 러너 슬롯을 그대로 잡아 둡니다.\n\u003chttps://runquill.example.com/#/incidents/7|패널에서 보기\u003e"
+}
+
+POST https://hooks.slack.com/services/T000/B000/slack-secret
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "✅ 호스트 복구: builder-1",
+        "type": "plain_text"
+      },
+      "type": "header"
+    },
+    {
+      "text": {
+        "text": "호스트가 다시 응답합니다. 28분 동안 열려 있었습니다.",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    },
+    {
+      "fields": [
+        {
+          "text": "*심각도*\nresolved",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*범위*\n호스트 builder-1",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*인시던트*\n#7",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*발생 횟수*\n2번(흔들림)",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "section"
+    },
+    {
+      "elements": [
+        {
+          "text": {
+            "text": "패널에서 보기",
+            "type": "plain_text"
+          },
+          "type": "button",
+          "url": "https://runquill.example.com/#/incidents/7"
+        }
+      ],
+      "type": "actions"
+    }
+  ],
+  "text": "✅ [resolved] 호스트 복구: builder-1\n호스트가 다시 응답합니다. 28분 동안 열려 있었습니다.\n\u003chttps://runquill.example.com/#/incidents/7|패널에서 보기\u003e"
+}
+
+POST https://hooks.slack.com/services/T000/B000/slack-secret
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "🟠 작업 실패: acme/app",
+        "type": "plain_text"
+      },
+      "type": "header"
+    },
+    {
+      "text": {
+        "text": "Runquill이 작업 \"build \u0026amp; test \u0026lt;linux\u0026gt;\"(42)을(를) 실패로 기록했습니다: not started within 24 hours; last error: auth_failed",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    },
+    {
+      "fields": [
+        {
+          "text": "*심각도*\nwarning",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*범위*\n저장소 acme/app",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*인시던트*\n#8",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "section"
+    }
+  ],
+  "text": "🟠 [warning] 작업 실패: acme/app\nRunquill이 작업 \"build \u0026amp; test \u0026lt;linux\u0026gt;\"(42)을(를) 실패로 기록했습니다: not started within 24 hours; last error: auth_failed"
+}
+
+POST https://hooks.slack.com/services/T000/B000/slack-secret
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "text": "🔴 [critical] 호스트 오프라인: builder-1\n이 호스트의 러너 목록을 읽지 못했습니다. 다시 응답할 때까지 러너 슬롯을 그대로 잡아 둡니다.\n\u003chttps://runquill.example.com/#/incidents/7|패널에서 보기\u003e"
+}
+
+POST https://hooks.slack.com/services/T000/B000/slack-secret
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "text": "✅ [resolved] 호스트 복구: builder-1\n호스트가 다시 응답합니다. 28분 동안 열려 있었습니다.\n\u003chttps://runquill.example.com/#/incidents/7|패널에서 보기\u003e"
+}
+
+POST https://hooks.slack.com/services/T000/B000/slack-secret
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "text": "🟠 [warning] 작업 실패: acme/app\nRunquill이 작업 \"build \u0026amp; test \u0026lt;linux\u0026gt;\"(42)을(를) 실패로 기록했습니다: not started within 24 hours; last error: auth_failed"
+}
+

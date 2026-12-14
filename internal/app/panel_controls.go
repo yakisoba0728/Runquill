@@ -69,6 +69,10 @@ func panelPermission(user panelIdentity, required string) bool {
 		return true
 	case "hosts:write", "jobs:write":
 		return user.Role == "operator" || user.Role == "admin"
+	case "operator":
+		// Operator routes, such as acknowledging an incident, take a session:
+		// a token carries one scope and never matches this one.
+		return user.Role == "operator" || user.Role == "admin"
 	case "admin", "audit:read":
 		// audit:read is the one administrator route a token may reach: reading the audit log.
 		return user.Role == "admin"
@@ -135,6 +139,8 @@ func (a *panelAccess) register(mux *http.ServeMux, panel *panelState) {
 	registerRunnerLogRoutes(mux, a, panel)
 	registerBackupRoutes(mux, a)
 	registerMCPRoutes(mux, a, panel)
+	registerIncidentRoutes(mux, a, panel)
+	registerNotifyRoutes(mux, a, panel)
 }
 
 func panelJSON(w http.ResponseWriter, status int, value any) {

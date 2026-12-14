@@ -159,6 +159,8 @@ var queueBackupExclusions = map[string]string{
 	"runner_assets": "host-local image and cache records that cleanup rebuilds",
 	// Backups keep the hourly points, which the rollup reaches again from what it finds.
 	"metric_rollups": "time series rollup progress",
+	// A restore must never send old notifications again.
+	"notify_deliveries": "the notification outbox and delivery history",
 }
 
 func TestQueueBackupCoversEveryManagerColumn(t *testing.T) {

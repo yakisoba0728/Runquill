@@ -52,7 +52,7 @@ scrape_configs:
 
 K3s에서는 매니저 설정에 `RUNQUILL_METRICS_ADDR=127.0.0.1:9090`을 추가하고 매니저를 재시작합니다. 같은 Pod의 수집기를 쓰거나, 로컬에서 확인할 때는 `kubectl -n runquill-system port-forward deployment/runquill 9090:9090`을 사용합니다. 루프백이 아닌 주소에서 수집하려면 토큰을 Kubernetes Secret으로 마운트하고 네트워크 접근을 수집기로 제한합니다. 기본 매니페스트의 `runquill-manager` NetworkPolicy는 8080과 8081 포트만 허용하므로 메트릭 포트를 추가하고 허용 출처를 수집기로 지정합니다.
 
-메트릭 값은 운영 현황 전체를 나타냅니다. 샘플에는 저장소, 작업, 러너 식별자가 없습니다. 아래의 탄력적 한도 게이지만 호스트 라벨을 가지며, 작업 단계 히스토그램만 풀과 백엔드 라벨을 가집니다. `runquill_build_info`는 매니저 버전을, `runquill_jobs_finished_total`은 정해진 [작업 결과](#최신성과-작업-결과) 값을 라벨로 가집니다.
+메트릭 값은 운영 현황 전체를 나타냅니다. 샘플에는 저장소, 작업, 러너 식별자가 없습니다. 아래의 탄력적 한도 게이지만 호스트 라벨을, 작업 단계 히스토그램만 풀과 백엔드 라벨을, 알림 카운터만 채널 라벨을 가집니다. `runquill_build_info`는 매니저 버전을, `runquill_jobs_finished_total`은 정해진 [작업 결과](#최신성과-작업-결과) 값을 라벨로 가집니다.
 
 | 게이지 | 의미 |
 | --- | --- |
@@ -64,7 +64,9 @@ K3s에서는 매니저 설정에 `RUNQUILL_METRICS_ADDR=127.0.0.1:9090`을 추�
 
 카운터 `runquill_runner_starts_total`, `runquill_runner_launch_errors_total`, `runquill_runner_lease_releases_total`, `runquill_scheduler_tick_errors_total`은 매니저를 재시작하면 초기화됩니다. 리스 해제에는 재시도 전 정리가 포함되며, 성공적으로 끝나지 않은 작업이 포함될 수 있습니다.
 
-[알림](operations.ko.md#알림-보내기)을 설정하면 `runquill_notifications_sent_total`, `runquill_notifications_failed_total`, `runquill_notifications_dropped_total`이 각각 웹훅에 전달한 이벤트, 모든 시도 후에도 전달하지 못한 이벤트, 메모리 대기열이 가득 찼거나 매니저가 종료 중이어서 버린 이벤트를 셉니다. 이 카운터는 `RUNQUILL_NOTIFY_URL`이 없으면 나타나지 않으며, 역시 매니저를 재시작하면 초기화됩니다.
+[알림 채널](notifications.ko.md)을 설정하면 `runquill_notifications_sent_total`, `runquill_notifications_failed_total`, `runquill_notifications_dropped_total`이 각각 전달한 알림, 모든 시도 후에도 전달하지 못한 알림, 채널에 500개가 쌓여 있었거나 매니저가 종료 중이어서 버린 알림을 셉니다. 채널마다 시계열이 따로 있으며, `RUNQUILL_NOTIFY_URL`은 `channel="env"`, 패널에서 추가한 채널은 채널 ID를 라벨로 가집니다. 따라서 `sum()`이 이전 릴리스가 보고하던 합계입니다. 채널이 하나도 없으면 이 카운터는 나타나지 않으며, 역시 매니저를 재시작하면 초기화됩니다.
+
+`runquill_incidents_open{severity="critical"|"warning"|"info"}`는 열린 [인시던트](notifications.ko.md#인시던트) 수를 보고합니다. 알림 채널이 없어도 나타납니다.
 
 [탄력적 한도](elastic-limits.ko.md) 루프는 적용한 결정과 관측만 한 결정을 세는 `runquill_elastic_changes_total{applied="true"|"false"}`, Docker가 거부한 변경을 세는 `runquill_elastic_update_errors_total`을 추가합니다. `RUNQUILL_ELASTIC`이 `observe` 또는 `apply`이면 `runquill_elastic_surplus_cpus`, `runquill_elastic_lent_cpus`, `runquill_elastic_surplus_memory_bytes`, `runquill_elastic_extra_memory_bytes`, `runquill_elastic_held_slots` 게이지가 관리 중인 로컬 호스트마다 `host` 라벨을 붙여 값을 보고합니다. 단, 그 호스트의 풀에 `cpus`나 `memory_mib`가 설정되어 있어야 합니다. 이 카운터들도 매니저를 재시작하면 초기화됩니다.
 

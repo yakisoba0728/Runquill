@@ -1,0 +1,42 @@
+POST https://api.telegram.org/bot123456:ABCDEFGHIJKLMNOPQRSTUVWXYZ/sendMessage
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "chat_id": "-1001234567890",
+  "link_preview_options": {
+    "is_disabled": true
+  },
+  "message_thread_id": 15,
+  "parse_mode": "HTML",
+  "text": "\u003cb\u003e🔴 [critical] Host offline: builder-1\u003c/b\u003e\nRunquill cannot read this host\u0026#39;s runner inventory. Its runner slots stay reserved until it answers again.\n\n\u003cb\u003eSeverity:\u003c/b\u003e critical\n\u003cb\u003eScope:\u003c/b\u003e host builder-1\n\u003cb\u003eIncident:\u003c/b\u003e #7\n\u003cb\u003eOccurrences:\u003c/b\u003e 2 (flapping)\n\n\u003ca href=\"https://runquill.example.com/#/incidents/7\"\u003eOpen in panel\u003c/a\u003e"
+}
+
+POST https://api.telegram.org/bot123456:ABCDEFGHIJKLMNOPQRSTUVWXYZ/sendMessage
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "chat_id": "-1001234567890",
+  "link_preview_options": {
+    "is_disabled": true
+  },
+  "message_thread_id": 15,
+  "parse_mode": "HTML",
+  "text": "\u003cb\u003e✅ [resolved] Host back online: builder-1\u003c/b\u003e\nThe host answers again. It was open for 28m.\n\n\u003cb\u003eSeverity:\u003c/b\u003e resolved\n\u003cb\u003eScope:\u003c/b\u003e host builder-1\n\u003cb\u003eIncident:\u003c/b\u003e #7\n\u003cb\u003eOccurrences:\u003c/b\u003e 2 (flapping)\n\n\u003ca href=\"https://runquill.example.com/#/incidents/7\"\u003eOpen in panel\u003c/a\u003e"
+}
+
+POST https://api.telegram.org/bot123456:ABCDEFGHIJKLMNOPQRSTUVWXYZ/sendMessage
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "chat_id": "-1001234567890",
+  "link_preview_options": {
+    "is_disabled": true
+  },
+  "message_thread_id": 15,
+  "parse_mode": "HTML",
+  "text": "\u003cb\u003e🟠 [warning] Job failed: acme/app\u003c/b\u003e\nRunquill marked job \u0026#34;build \u0026amp; test \u0026lt;linux\u0026gt;\u0026#34; (42) failed: not started within 24 hours; last error: docker: Error response from daemon: pull access denied for \u0026#34;ghcr.io/acme/runner\u0026#34; \u0026lt;img\u0026gt;\n\n\u003cb\u003eSeverity:\u003c/b\u003e warning\n\u003cb\u003eScope:\u003c/b\u003e repository acme/app\n\u003cb\u003eIncident:\u003c/b\u003e #8"
+}
+

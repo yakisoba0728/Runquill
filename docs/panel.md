@@ -54,20 +54,21 @@ The panel rewrites old bookmarks when it opens them.
 | View the Operations screens, create a `fleet:read` token | Yes | Yes | Yes |
 | Pause or resume a host, cancel or retry a waiting job, create `hosts:write` and `jobs:write` tokens | | Yes | Yes |
 | Read runner logs (signed-in session only) | | Yes | Yes |
-| Team, Audit, Settings, usage cost rates, Migrate, Backups, queue backup download, repository check, create an `audit:read` token | | | Yes |
+| Acknowledge [incidents](notifications.md#events-and-incidents) and add notes (signed-in session only) | | Yes | Yes |
+| Team, Audit, Settings, usage cost rates, Migrate, Backups, queue backup download, repository check, [notification channels](notifications.md#channels), create an `audit:read` token | | | Yes |
 
-A token has exactly one scope and reaches only the routes of that scope. A `hosts:write`, `jobs:write` or `audit:read` token cannot read the fleet. Tokens never reach browser-only routes or other administrator routes, including runner logs, team, settings, migration and backups.
+A token has exactly one scope and reaches only the routes of that scope. A `hosts:write`, `jobs:write` or `audit:read` token cannot read the fleet. Tokens never reach browser-only routes, incident acknowledgement and notes, or other administrator routes, including runner logs, team, settings, notification channels, migration and backups.
 
 | Scope | Routes |
 | --- | --- |
-| `fleet:read` | `GET /snapshot`, `GET /api/events`, `GET /api/jobs`, `GET /api/jobs/{id}`, `GET /api/elastic`, `GET /api/hosts/resources`, `GET /api/usage`, `GET /api/usage/rightsizing`, `GET /api/metrics/catalog`, `GET /api/metrics/query`, `POST /mcp` |
+| `fleet:read` | `GET /snapshot`, `GET /api/events`, `GET /api/jobs`, `GET /api/jobs/{id}`, `GET /api/elastic`, `GET /api/hosts/resources`, `GET /api/usage`, `GET /api/usage/rightsizing`, `GET /api/metrics/catalog`, `GET /api/metrics/query`, `GET /api/incidents`, `GET /api/incidents/{id}`, `POST /mcp` |
 | `hosts:write` | `POST /api/hosts/cordon` |
 | `jobs:write` | `POST /api/jobs/{id}/cancel`, `POST /api/jobs/{id}/retry` |
 | `audit:read` | `GET /api/audit`, for [`runquill audit tail`](remote-cli.md) or a log collector |
 
 `audit:read` is the only token that reaches an administrator route, and only to read the audit log. Only an administrator can create one, the owner must still be an administrator on every request, and lowering the owner's role deletes it like other tokens the new role does not permit. The audit log holds the same entries the **Audit log** screen shows, including setting changes and host names, so treat the token like an administrator credential.
 
-API tokens read error codes instead of raw error text. In `GET /snapshot`, `GET /api/events`, `GET /api/jobs` and `GET /api/jobs/{id}`, the fields `docker_error`, host `error`, job `retry_reason` and `pool_error`, a diagnostic `message` that quotes a retry or validation error, and the last error quoted in an expired job's `failure` hold one of `host_unreachable`, `auth_failed`, `timeout`, `github_api` or `unknown`, because that text can name hosts, paths and engine output. Runquill's own waits read `runner_image_pending`, `runner_image_rejected` or `waiting_for_github_queue`. Signed-in panel sessions keep the text. Check the manager logs or the panel for the details.
+API tokens read error codes instead of raw error text. In `GET /snapshot`, `GET /api/events`, `GET /api/jobs` and `GET /api/jobs/{id}`, the fields `docker_error`, host `error`, job `retry_reason` and `pool_error`, a diagnostic `message` that quotes a retry or validation error, and the last error quoted in an expired job's `failure` hold one of `host_unreachable`, `auth_failed`, `timeout`, `github_api` or `unknown`, because that text can name hosts, paths and engine output. Runquill's own waits read `runner_image_pending`, `runner_image_rejected` or `waiting_for_github_queue`. An incident's `detail.reason` in `GET /api/incidents` and `GET /api/incidents/{id}` is classified the same way. Signed-in panel sessions keep the text. Check the manager logs or the panel for the details.
 
 Each member may hold at most 50 unexpired tokens; revoke one before creating another. `GET /api/tokens` returns 100 tokens per page, newest first. Pass the last ID as `before` for the next page. When an administrator lowers a member's role, Runquill deletes that member's tokens whose scope the new role no longer permits. Promoting the member again does not restore them. A signed-in member keeps their session through a role change: the panel reads the role again after a refused request and when its tab becomes visible, and then shows the screens and controls of the new role.
 

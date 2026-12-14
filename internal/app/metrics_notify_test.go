@@ -17,8 +17,9 @@ func TestMetricsReportNotificationCountersOnlyWithNotifier(t *testing.T) {
 	notifyTestClose(t, n)
 	var with strings.Builder
 	(&fleetMetrics{notify: n}).writePrometheus(&with)
-	for _, line := range []string{"runquill_notifications_sent_total 1", "runquill_notifications_failed_total 0",
-		"runquill_notifications_dropped_total 0"} {
+	// RUNQUILL_NOTIFY_URL is channel "env"; the totals are the sums over channels.
+	for _, line := range []string{`runquill_notifications_sent_total{channel="env"} 1`, `runquill_notifications_failed_total{channel="env"} 0`,
+		`runquill_notifications_dropped_total{channel="env"} 0`} {
 		if !strings.Contains(with.String(), line+"\n") {
 			t.Errorf("missing %q in:\n%s", line, with.String())
 		}

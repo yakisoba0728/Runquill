@@ -35,6 +35,9 @@ type panelSnapshot struct {
 	Webhook       bool             `json:"webhook"`
 	FirstJobSeen  bool             `json:"first_job_seen"`
 	FirstJobClean *panelCompleted  `json:"first_job_clean,omitempty"`
+	// Incidents summarizes the open incidents: how many, the highest
+	// severity, and the most recent few.
+	Incidents *incidentSummary `json:"incidents,omitempty"`
 }
 
 type panelCompleted struct {
@@ -64,6 +67,8 @@ type panelState struct {
 	hostSeen map[string]time.Time
 	// series records the time series the metrics API serves; nil serves the built-in catalog without points.
 	series *metricSampler
+	// notify sends notifications and tracks incidents; nil in tests that need neither.
+	notify *notifier
 }
 
 func newPanel(cfg config) *panelState {
@@ -79,6 +84,13 @@ func (p *panelState) markWebhook(at time.Time) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.snapshot.LastWebhook = &at
+}
+
+// setIncidents replaces the open-incident summary in the snapshot.
+func (p *panelState) setIncidents(summary incidentSummary) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.snapshot.Incidents = &summary
 }
 
 func (p *panelState) markPoll(at time.Time, ok bool) {
