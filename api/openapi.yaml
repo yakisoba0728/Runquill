@@ -901,6 +901,19 @@ components:
           description: Experimental. sysbox-runc starts the pool's runners with --runtime sysbox-runc, and Docker-in-Docker runners without --privileged. It needs rootful Docker with Sysbox on each host; saving refuses a local or SSH host that is rootless, uses Podman or does not list the runtime. Absent uses the engine's default runtime.
         max_per_repository:
           type: integer
+        docker_store:
+          type: boolean
+          description: Keeps each repository's Docker-in-Docker data root in Docker store volumes on each host, so pulled images and build cache outlive the runner. A store is leased to one runner at a time; a runner that finds every store busy, or whose run may not write the shared cache (cache_writes), starts with an empty one. Needs Docker-in-Docker and Docker, and cannot be combined with warm.
+        docker_store_volumes:
+          type: integer
+          minimum: 0
+          maximum: 32
+          description: Docker stores one repository may hold on each host, 1 to 32; absent or 0 uses 2.
+        docker_store_max_gb:
+          type: integer
+          minimum: 0
+          maximum: 100000
+          description: The runner empties a Docker store whose images and build cache exceed this many GB when it starts; absent or 0 uses 20.
         images:
           type: [array, 'null']
           description: Runner image catalogue names jobs in this pool may select with os__NAME__; absent allows every name.

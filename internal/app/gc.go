@@ -438,7 +438,8 @@ const gcUsage = `Usage: runquill gc (--dry-run | --remove-orphans [--grace DURAT
   --remove-orphans           remove untracked idle runners and their GitHub registrations
   --grace DURATION           with --remove-orphans, keep runners created more recently (default 10m, at least 1m)
   --unused                   remove runner images Runquill pulled itself and Runquill cache volumes unused for
-                             RUNQUILL_CLEANUP_AFTER (default 30d); the same selection as the automatic cleanup
+                             RUNQUILL_CLEANUP_AFTER (default 30d, and 7d for Docker stores); the same selection
+                             as the automatic cleanup
   --unused --dry-run         only list what --unused would remove
   --older-than DURATION      with --unused, use this retention instead (at least 1h, such as 720h or 30d);
                              required when RUNQUILL_CLEANUP_AFTER=off
@@ -500,7 +501,7 @@ func gcUnused(ctx context.Context, out io.Writer, dryRun bool, olderThan time.Du
 		return err
 	}
 	if olderThan > 0 {
-		policy.Images, policy.Cache = olderThan, olderThan
+		policy.Images, policy.Cache, policy.DockerStores = olderThan, olderThan, olderThan
 	} else if !policy.enabled() {
 		return errors.New("automatic cleanup is off (RUNQUILL_CLEANUP_AFTER=off); pass --older-than DURATION")
 	}

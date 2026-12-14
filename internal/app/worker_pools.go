@@ -67,6 +67,12 @@ type workerPool struct {
 	Sizes map[string]runnerSize `json:"sizes,omitempty"`
 	// Egress is experimental: when set, runners reach only its hosts and GitHub through an allowlist proxy.
 	Egress *egressPolicy `json:"egress,omitempty"`
+	// DockerStore keeps each repository's Docker-in-Docker data root in volumes on every host; see docker_store.go.
+	DockerStore bool `json:"docker_store,omitempty"`
+	// DockerStoreVolumes is how many stores one repository may hold on each host; 0 uses defaultDockerStores.
+	DockerStoreVolumes int `json:"docker_store_volumes,omitempty"`
+	// DockerStoreMaxGB empties a store whose images and build cache outgrow it; 0 uses defaultDockerStoreMaxGB.
+	DockerStoreMaxGB int `json:"docker_store_max_gb,omitempty"`
 
 	schedule *warmSchedule // WarmSchedule once configurePools has checked it
 }
@@ -139,6 +145,9 @@ func (f *dockerFleet) configurePools(raw string) (workerPools, error) {
 		if err := checkKeepFailed(pool.KeepFailedMinutes, pool.KeepFailedMax); err != nil {
 			return nil, fmt.Errorf("worker pool %q: %w", name, err)
 		}
+		if err := checkDockerStorePool(pool); err != nil {
+			return nil, fmt.Errorf("worker pool %q: %w", name, err)
+		}
 		if err := checkPoolImageNames(pool.Images); err != nil {
 			return nil, fmt.Errorf("worker pool %q: %w", name, err)
 		}
@@ -198,7 +207,11 @@ func (f *dockerFleet) configurePools(raw string) (workerPools, error) {
 		if pool.Image != "" {
 			host.image = pool.Image
 		}
+		host.dockerStores, host.dockerStoreMaxGB = pool.dockerStores()
 		if err := host.runtimeEngineConflict(); err != nil && host.agentName() == "" {
+			return nil, fmt.Errorf("worker pool %q: %w", host.pool, err)
+		}
+		if err := host.dockerStoreEngineConflict(); err != nil && host.agentName() == "" {
 			return nil, fmt.Errorf("worker pool %q: %w", host.pool, err)
 		}
 		if pool.maxWarm() > 0 && host.agentName() != "" {
@@ -352,10 +365,10 @@ const (
 	cacheWritesDefaultBranch = "default_branch"
 )
 
-// cacheWritesRestricted reports whether only default-branch runs of repo may write the pool's cache.
-// Public repositories default to it because anyone can trigger some of their workflows.
+// cacheWritesRestricted reports whether only default-branch runs of repo may write the pool's shared cache
+// volumes and Docker stores. Public repositories default to it because anyone can trigger some of their workflows.
 func (p workerPool) cacheWritesRestricted(repo repository) bool {
-	return p.Cache && (p.CacheWrites == cacheWritesDefaultBranch || p.CacheWrites == "" && !repo.Private)
+	return (p.Cache || p.DockerStore) && (p.CacheWrites == cacheWritesDefaultBranch || p.CacheWrites == "" && !repo.Private)
 }
 
 func (p workerPool) allows(repo string) bool {

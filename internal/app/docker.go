@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -157,6 +158,11 @@ type docker struct {
 	egress *egressConfig
 	// egressRoute is the running proxy a runner start uses, set once ensureEgress has checked it.
 	egressRoute *egressRoute
+	// dockerStores is how many Docker stores a repository may hold on this host, 0 for none, and
+	// dockerStoreMaxGB the size at which the runner empties one; see docker_store.go.
+	dockerStores, dockerStoreMaxGB int
+	// dockerStoreVolume is the store start leased for this runner's /var/lib/docker.
+	dockerStoreVolume string
 }
 
 func (d docker) command(ctx context.Context, input []byte, args ...string) (string, error) {
@@ -294,6 +300,17 @@ func (d docker) createPlan(engine *containerEngine, name, cacheVolume, toolVolum
 			// Only the DinD entrypoint starts a dockerd that reads it; older images ignore it.
 			args = append(args, "--env", "RUNQUILL_REGISTRY_MIRROR="+d.mirror)
 		}
+		if d.dockerStoreVolume != "" {
+			// nocopy: the image's own /var/lib/docker must not seed a store.
+			mount := "type=volume,src=" + d.dockerStoreVolume + ",dst=" + dockerStorePath
+			if engine.mountLabelsVolume {
+				mount += ",volume-label=" + cacheVolumeLabel + ",volume-nocopy"
+			} else {
+				plan.volumes = append(plan.volumes, []string{"volume", "create", "--ignore", "--label", cacheVolumeLabel, "--opt", "nocopy", d.dockerStoreVolume})
+			}
+			args = append(args, "--mount", mount, "--env", "RUNQUILL_DOCKER_STORE=1",
+				"--env", "RUNQUILL_DOCKER_STORE_MAX_GB="+strconv.Itoa(cmp.Or(d.dockerStoreMaxGB, defaultDockerStoreMaxGB)))
+		}
 	}
 	if d.size != "" {
 		args = append(args, "--label", runnerSizeLabel+"="+d.size, "--label", runnerCPUsLabel+"="+strconv.FormatFloat(d.cpus, 'f', -1, 64),
@@ -372,15 +389,30 @@ func (d docker) start(ctx context.Context, name, jit string) (err error) {
 			return err
 		}
 	}
+	// The store follows the cache_writes rules of the shared cache, whether or not the pool also has one.
+	d.dockerStoreVolume = ""
+	release := func() {}
+	if d.dockerStores > 0 && !unprivileged && !scratchCache(ctx) {
+		// Hold the lock until the runner container mounts the store it picked.
+		release = d.lockDockerStores()
+		defer release()
+		if d.dockerStoreVolume, err = d.dockerStore(ctx, engine); err != nil {
+			return err
+		}
+	}
 	plan := d.createPlan(engine, name, volume, toolVolume, unprivileged)
 	for _, create := range plan.volumes {
 		if _, err := d.command(ctx, nil, create...); err != nil {
 			return err
 		}
 	}
-	noteRunnerAssets(d.label(), imageRef, volume, toolVolume)
+	noteRunnerAssets(d.label(), imageRef, volume, toolVolume, d.dockerStoreVolume)
 	if _, err := d.command(ctx, nil, plan.create...); err != nil {
 		return err
+	}
+	release()
+	if d.dockerStoreVolume != "" {
+		slog.Info("runner leased Docker store", "runner", name, "host", d.label(), "volume", d.dockerStoreVolume)
 	}
 	defer func() {
 		if err != nil {

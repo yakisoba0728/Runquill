@@ -341,6 +341,13 @@ func (f *dockerFleet) startOn(ctx context.Context, target, name, jit string) err
 			}
 			task.ScratchCache = scratchCache(ctx)
 		}
+		if host.dockerStores > 0 && !host.unprivileged && !scratchCache(ctx) {
+			// Sent only when the runner may use a store, so a job that may not still runs on an older agent.
+			if task.DockerStoreRepository, err = runnerCacheRepository(ctx); err != nil {
+				return err
+			}
+			task.DockerStores, task.DockerStoreMaxGB = host.dockerStores, host.dockerStoreMaxGB
+		}
 		return f.workers.execute(ctx, host, task)
 	}
 	return host.start(ctx, name, jit)

@@ -25,8 +25,9 @@ import (
 // image or cache volume, and whether Runquill's own puller pulled the image.
 // Only two kinds of object are ever removed:
 //   - a cache volume with the io.runquill.cache=1 label whose name is
-//     runquill-cache-<digits> or runquill-cache-<digits>-tools-<hash>, mounted by no
-//     container, and unused for the retention;
+//     runquill-cache-<digits> or runquill-cache-<digits>-tools-<hash>, or a Docker
+//     store named runquill-docker-<digits>-<digits>, mounted by no container, and
+//     unused for its retention;
 //   - an image Runquill pulled itself on that host (with the image ID it pulled),
 //     not configured, used by no container, and unused for the retention.
 //
@@ -38,9 +39,11 @@ const (
 
 	cacheVolumeLabel = "io.runquill.cache=1"
 
-	defaultCleanupAfter    = 30 * 24 * time.Hour
-	defaultCleanupInterval = 6 * time.Hour
-	minimumCleanupAfter    = time.Hour
+	defaultCleanupAfter = 30 * 24 * time.Hour
+	// defaultDockerStoreCleanupAfter is shorter because a Docker store holds whole images.
+	defaultDockerStoreCleanupAfter = 7 * 24 * time.Hour
+	defaultCleanupInterval         = 6 * time.Hour
+	minimumCleanupAfter            = time.Hour
 
 	// assetFlushInterval bounds how long a recorded use stays only in memory.
 	assetFlushInterval = 30 * time.Second
@@ -50,14 +53,22 @@ const (
 	assetRemoveTimeout   = 2 * time.Minute
 )
 
-var cacheVolumeName = regexp.MustCompile(`^runquill-cache-[0-9]+(-tools-[a-f0-9]{64})?$`)
+var cacheVolumeName = regexp.MustCompile(`^(runquill-cache-[0-9]+(-tools-[a-f0-9]{64})?|runquill-docker-[0-9]+-[0-9]+)$`)
 
-// assetPolicy is the retention per kind; zero disables that kind.
+// assetPolicy is the retention per kind; zero disables that kind. Docker stores are cache volumes with their own.
 type assetPolicy struct {
-	Images, Cache, Interval time.Duration
+	Images, Cache, DockerStores, Interval time.Duration
 }
 
-func (p assetPolicy) enabled() bool { return p.Images > 0 || p.Cache > 0 }
+func (p assetPolicy) enabled() bool { return p.Images > 0 || p.Cache > 0 || p.DockerStores > 0 }
+
+// volumeRetention is the retention of the cache volume name.
+func (p assetPolicy) volumeRetention(name string) time.Duration {
+	if dockerStoreVolumeName.MatchString(name) {
+		return p.DockerStores
+	}
+	return p.Cache
+}
 
 func (p assetPolicy) String() string {
 	if !p.enabled() {
@@ -69,7 +80,8 @@ func (p assetPolicy) String() string {
 		}
 		return name + " unused for " + formatRetention(d)
 	}
-	return fmt.Sprintf("%s, %s, checked every %s", kind("images", p.Images), kind("cache volumes", p.Cache), formatRetention(p.Interval))
+	return fmt.Sprintf("%s, %s, %s, checked every %s", kind("images", p.Images), kind("cache volumes", p.Cache),
+		kind("Docker stores", p.DockerStores), formatRetention(p.Interval))
 }
 
 func formatRetention(d time.Duration) string {
@@ -107,20 +119,23 @@ func parseRetention(name, raw string) (time.Duration, error) {
 	return d, nil
 }
 
-// loadAssetPolicy reads RUNQUILL_CLEANUP_AFTER (default 30d), its per-kind overrides and RUNQUILL_CLEANUP_INTERVAL.
+// loadAssetPolicy reads RUNQUILL_CLEANUP_AFTER (default 30d, and 7d for Docker stores), its per-kind overrides
+// and RUNQUILL_CLEANUP_INTERVAL.
 func loadAssetPolicy(getenv func(string) string) (assetPolicy, error) {
-	policy := assetPolicy{Images: defaultCleanupAfter, Cache: defaultCleanupAfter, Interval: defaultCleanupInterval}
+	policy := assetPolicy{Images: defaultCleanupAfter, Cache: defaultCleanupAfter, DockerStores: defaultDockerStoreCleanupAfter,
+		Interval: defaultCleanupInterval}
 	if raw := getenv("RUNQUILL_CLEANUP_AFTER"); strings.TrimSpace(raw) != "" {
 		d, err := parseRetention("RUNQUILL_CLEANUP_AFTER", raw)
 		if err != nil {
 			return policy, err
 		}
-		policy.Images, policy.Cache = d, d
+		policy.Images, policy.Cache, policy.DockerStores = d, d, d
 	}
 	for _, override := range []struct {
 		name  string
 		value *time.Duration
-	}{{"RUNQUILL_CLEANUP_IMAGES_AFTER", &policy.Images}, {"RUNQUILL_CLEANUP_CACHE_AFTER", &policy.Cache}} {
+	}{{"RUNQUILL_CLEANUP_IMAGES_AFTER", &policy.Images}, {"RUNQUILL_CLEANUP_CACHE_AFTER", &policy.Cache},
+		{"RUNQUILL_CLEANUP_DOCKER_STORES_AFTER", &policy.DockerStores}} {
 		if raw := getenv(override.name); strings.TrimSpace(raw) != "" {
 			d, err := parseRetention(override.name, raw)
 			if err != nil {
@@ -440,7 +455,7 @@ func (c assetCleaner) plan(ctx context.Context, target docker) ([]assetCandidate
 	}
 	var candidates []assetCandidate
 	var failures []error
-	if c.policy.Cache > 0 {
+	if c.policy.Cache > 0 || c.policy.DockerStores > 0 {
 		volumes, err := c.planVolumes(ctx, target, rows)
 		candidates = append(candidates, volumes...)
 		failures = append(failures, err)
@@ -485,8 +500,9 @@ func (c assetCleaner) planVolumes(ctx context.Context, target docker, rows map[a
 	var failures []error
 	for _, name := range names {
 		row, known := rows[assetKey{host, assetKindCache, name}]
+		retention := c.policy.volumeRetention(name)
 		// A volume without a record is first seen now.
-		if !known || c.now.Sub(row.idleSince()) <= c.policy.Cache {
+		if !known || retention == 0 || c.now.Sub(row.idleSince()) <= retention {
 			continue
 		}
 		used, err := c.volumeInUse(ctx, target, name)
@@ -784,7 +800,8 @@ func runAssetCleanup(ctx context.Context, deps assetCleanupDeps) {
 		slog.Info("unused runner images and cache volumes are cleaned on local and SSH Docker hosts only; not here", "hosts", skipped)
 	}
 	slog.Info("runner image and cache volume cleanup enabled", "images_after", formatRetention(deps.Policy.Images),
-		"cache_after", formatRetention(deps.Policy.Cache), "interval", formatRetention(deps.Policy.Interval))
+		"cache_after", formatRetention(deps.Policy.Cache), "docker_stores_after", formatRetention(deps.Policy.DockerStores),
+		"interval", formatRetention(deps.Policy.Interval))
 	ticker := time.NewTicker(deps.Policy.Interval)
 	defer ticker.Stop()
 	for {
@@ -987,6 +1004,9 @@ func reportRunnerAssetsWith(ctx context.Context, run imageCommand, path string, 
 		if target.cache && err == nil {
 			info(fmt.Sprintf("worker pool %q cache volumes on %s: %d", target.pool, target.label(), use.CacheVolumes))
 		}
+		if target.dockerStores > 0 && err == nil {
+			info(fmt.Sprintf("worker pool %q Docker stores on %s: %d, counted among the cache volumes", target.pool, target.label(), use.dockerStores))
+		}
 		if err != nil {
 			report(name, err)
 			continue
@@ -1006,6 +1026,8 @@ type runnerDiskUse struct {
 	CacheBytes *int64 `json:"cache_bytes,omitempty"`
 	Images     int    `json:"images"`
 	ImageBytes int64  `json:"image_bytes"`
+	// dockerStores counts the cache volumes that are Docker stores, for doctor.
+	dockerStores int
 }
 
 // measureRunnerDisk runs docker system df -v and one image inspect per pulled image: call it on demand, not in a loop.
@@ -1017,6 +1039,11 @@ func measureRunnerDisk(ctx context.Context, cleaner assetCleaner, db *sql.DB, ta
 		return use, fmt.Errorf("list cache volumes: %w", err)
 	}
 	use.CacheVolumes = len(volumes)
+	for _, name := range volumes {
+		if dockerStoreVolumeName.MatchString(name) {
+			use.dockerStores++
+		}
+	}
 	if size, ok := volumeSizes(ctx, cleaner, target, volumes); ok {
 		use.CacheBytes = &size
 	} else if len(volumes) == 0 {

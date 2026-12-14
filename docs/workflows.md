@@ -100,6 +100,8 @@ jobs:
 - Jobs of one repository that run at the same time on one host write the same directory. Give each image its own directory and a workflow `concurrency` group, as above. GitHub then runs one build at a time and keeps only the newest waiting run, cancelling older pending ones.
 - Jobs from one repository share the volume, so any of them can change cached layers that later builds use. Do not use this for workflows that build untrusted code.
 
+A pool with [`docker_store`](workers.md#keep-docker-images-between-jobs) instead keeps the inner Docker data root between jobs, so `docker build` with the default builder, and images that jobs pull or build, are reused on that host without any cache step. A `docker-container` builder keeps its cache in its own container and volume, which the next job removes, so use the default builder or the local cache above with it.
+
 [Docker local cache](https://docs.docker.com/build/cache/backends/local/) · [Local cache in GitHub Actions](https://docs.docker.com/build/ci/github-actions/cache/)
 
 ### Move existing workflows

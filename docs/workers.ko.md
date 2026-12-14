@@ -71,7 +71,7 @@ runs-on: ${{ format('runquill-{0}-{1}-pool__build__compile-{2}', github.run_id, 
 
 라벨에 설정되지 않은 풀을 지정했거나 풀이 허용하지 않는 저장소라면 작업은 `worker pool "build" is not configured` 같은 재시도 이유와 함께 대기합니다. 패널의 **설정**에서 풀을 고치면 매니저를 재시작하지 않아도 이후 스케줄링에서 작업이 시작됩니다. 실패로 기록되는 경우는 24시간 기한이 지났을 때뿐입니다.
 
-풀에는 다음 일곱 가지 선택 항목도 쓸 수 있습니다.
+풀에는 다음 열한 가지 선택 항목도 쓸 수 있습니다.
 
 ```dotenv
 RUNQUILL_WORKER_POOLS='{"lint":{"hosts":["local"],"privileged":false,"cache":true,"cache_writes":"default_branch","max_per_repository":2,"images":["ubuntu22.04"]}}'
@@ -79,16 +79,17 @@ RUNQUILL_WORKER_POOLS='{"lint":{"hosts":["local"],"privileged":false,"cache":tru
 
 - `privileged`의 기본값은 `true`이며, 러너마다 자체 Docker 데몬을 실행합니다. 런타임이 `sysbox-runc`일 때를 제외하고 `--privileged`를 붙입니다. `false`로 설정하면 러너를 UID 1001로 실행하고 모든 capability를 제거하며 `no-new-privileges`를 적용합니다. 이 풀의 작업은 `docker`, 서비스 컨테이너, 작업 컨테이너, `sudo`를 사용할 수 없습니다. 이런 풀에 사용자 지정 `image`를 쓰려면 `/home/runner`를 소유한 UID 1001 러너 사용자가 이미지에 있어야 합니다.
 - `cache: true`는 `runquill-cache-<저장소 ID>`라는 Docker 볼륨을 `/home/runner/.cache`에 마운트합니다. 같은 호스트의 같은 저장소 작업은 패키지와 빌드 도구 캐시를 공유하며, 러너가 이 볼륨으로 옮기는 npm, Go 모듈, NuGet, Bun 캐시도 여기에 포함됩니다. `RUNNER_TOOL_CACHE` 경로인 `/home/runner/.cache/tools`에는 저장소, 이미지 ID, 플랫폼별 볼륨을 따로 마운트하므로 `actions/setup-*`가 받은 도구는 같은 이미지를 쓰는 작업에서 재사용합니다. 각 호스트는 자체 볼륨을 유지합니다. 로컬과 SSH 호스트에서는 매니저가 30일 동안 러너가 쓰지 않은 볼륨을 삭제합니다. 목록은 `docker volume ls -f label=io.runquill.cache=1`로 확인합니다. [도구 캐시와 정리](runner-images.ko.md#도구-캐시) · [Docker 빌드 레이어 캐시](workflows.ko.md#다음-작업에서-docker-빌드-레이어-재사용)
-- `cache_writes`는 `cache: true` 풀에서 공유 캐시 볼륨을 쓸 작업을 정합니다. `all`은 모든 작업이 읽고 쓰게 합니다. `default_branch`는 기본 브랜치 실행에만 공유 캐시를 주고, 나머지 작업은 빈 캐시로 시작합니다. 생략하면 비공개 저장소는 `all`, 공개 저장소는 `default_branch`를 씁니다. [공유 캐시 보호](#공유-캐시-보호)
+- `cache_writes`는 `cache: true`나 `docker_store: true` 풀에서 공유 캐시 볼륨과 Docker 저장소를 쓸 작업을 정합니다. `all`은 모든 작업이 읽고 쓰게 합니다. `default_branch`는 기본 브랜치 실행에만 이를 주고, 나머지 작업은 빈 캐시와 빈 Docker 저장소로 시작합니다. 생략하면 비공개 저장소는 `all`, 공개 저장소는 `default_branch`를 씁니다. [공유 캐시 보호](#공유-캐시-보호)
+- `docker_store`, `docker_store_volumes`, `docker_store_max_gb`는 Docker-in-Docker 러너의 이미지와 빌드 캐시를 같은 호스트의 같은 저장소 작업 사이에 유지합니다. `docker_store`의 기본값은 `false`입니다. [작업 간 Docker 이미지 유지](#작업-간-docker-이미지-유지)
 - `runtime`은 실험 기능입니다. `sysbox-runc`로 설정하면 풀의 러너를 Sysbox에서 시작하므로 Docker-in-Docker가 `--privileged` 없이 실행됩니다. 생략하면 엔진의 기본 런타임을 씁니다. [특권 없이 Docker-in-Docker 실행](#특권-없이-docker-in-docker-실행)
 - `egress`는 실험 기능입니다. `{"allow":["registry.npmjs.org","*.docker.io"]}`처럼 설정하면 Docker 워커에 있는 풀의 러너가 프록시를 거쳐 그 호스트와 GitHub에만 접속합니다. 생략하면 기본 네트워크를 씁니다. [러너 외부 접속 제한](#러너-외부-접속-제한)
 - `max_per_repository`는 해당 풀에서 저장소 하나가 사용할 수 있는 러너 수를 제한하며, 그 풀에서는 `RUNQUILL_MAX_PER_REPOSITORY`보다 우선합니다. 둘 다 없으면 저장소 하나가 빈 슬롯을 모두 쓸 수 있습니다.
 - `images`는 풀의 작업이 `os__NAME__`으로 고를 수 있는 [러너 OS](workflows.ko.md#러너-os-선택) 이름 목록입니다. 생략하면 모든 이름을 허용합니다.
 - `sizes`는 풀의 작업이 `size__NAME__`으로 고를 수 있는 [러너 크기](#작업마다-더-크거나-작은-러너-쓰기)와 각 크기의 `cpus`, `memory_mib`입니다.
 
-`privileged: false`, `cache: true`, `cache_writes`, `runtime`, `egress` 중 하나를 설정한 풀의 [아웃바운드 워커](outbound-workers.ko.md)는 매니저와 같은 Runquill 릴리스를 실행해야 합니다. 이전 버전 에이전트는 이 설정이 담긴 러너 작업을 거부하므로 매니저와 함께 워커도 업그레이드하세요. [`keep_failed_minutes`와 `keep_failed_max`](#실패한-러너를-디버깅용으로-남겨-두기)는 업그레이드가 필요 없습니다. 러너를 남길지는 매니저가 정하며 이 값을 워커에 보내지 않습니다.
+`privileged: false`, `cache: true`, `cache_writes`, `runtime`, `egress`, `docker_store` 중 하나를 설정한 풀의 [아웃바운드 워커](outbound-workers.ko.md)는 매니저와 같은 Runquill 릴리스를 실행해야 합니다. 이전 버전 에이전트는 이 설정이 담긴 러너 작업을 거부하므로 매니저와 함께 워커도 업그레이드하세요. [`keep_failed_minutes`와 `keep_failed_max`](#실패한-러너를-디버깅용으로-남겨-두기)는 업그레이드가 필요 없습니다. 러너를 남길지는 매니저가 정하며 이 값을 워커에 보내지 않습니다.
 
-관리자 패널의 풀 편집기에서 Docker-in-Docker, 공유 캐시, 실험 기능인 컨테이너 런타임과 외부 접속 허용 목록, 허용할 러너 OS 이름, [러너 크기](#작업마다-더-크거나-작은-러너-쓰기), `warm`, `warm_max_idle_minutes`, `warm_schedule`, `warm_timezone`, `keep_failed_minutes`, `keep_failed_max`를 설정할 수 있습니다. 저장할 때 `cache_writes`와 `max_per_repository` 값은 유지됩니다. 패널에서 설정을 한 번 저장하면 그 값이 `RUNQUILL_WORKER_POOLS`보다 우선합니다.
+관리자 패널의 풀 편집기에서 Docker-in-Docker, 공유 캐시, Docker 이미지 유지와 저장소 수·크기 한도, 실험 기능인 컨테이너 런타임과 외부 접속 허용 목록, 허용할 러너 OS 이름, [러너 크기](#작업마다-더-크거나-작은-러너-쓰기), `warm`, `warm_max_idle_minutes`, `warm_schedule`, `warm_timezone`, `keep_failed_minutes`, `keep_failed_max`를 설정할 수 있습니다. 저장할 때 `cache_writes`와 `max_per_repository` 값은 유지됩니다. 패널에서 설정을 한 번 저장하면 그 값이 `RUNQUILL_WORKER_POOLS`보다 우선합니다.
 
 ### 공유 캐시 보호
 
@@ -98,7 +99,7 @@ RUNQUILL_WORKER_POOLS='{"lint":{"hosts":["local"],"privileged":false,"cache":tru
 - 실행의 head 브랜치가 저장소의 기본 브랜치입니다.
 - 실행의 head 저장소가 그 저장소 자신입니다.
 
-나머지 작업은 대신 `/home/runner/.cache`에 빈 익명 볼륨을 받으며, 캐시 변수와 `RUNNER_TOOL_CACHE`는 같게 설정됩니다. `pull_request`, `pull_request_target`, `merge_group`, `issue_comment`, `workflow_run`, 다른 브랜치로의 push가 여기에 해당합니다. 도구는 평소처럼 이 볼륨에 쓰고, 엔진이 러너와 함께 볼륨을 지우므로 여기에 쓴 내용은 다른 작업에 남지 않습니다. 이 작업은 공유 캐시를 읽지도 않습니다. 읽기 전용 마운트를 쓰지 않은 이유는 npm, Go, `actions/setup-*`가 캐시에 쓰지 못하면 실패하고, 특권 러너는 읽기 전용 마운트를 쓰기 가능으로 다시 마운트할 수 있기 때문입니다.
+나머지 작업은 대신 `/home/runner/.cache`에 빈 익명 볼륨을 받으며, 캐시 변수와 `RUNNER_TOOL_CACHE`는 같게 설정됩니다. [`docker_store`](#작업-간-docker-이미지-유지) 풀에서는 Docker 저장소 대신 빈 Docker 데이터 루트를 받습니다. `pull_request`, `pull_request_target`, `merge_group`, `issue_comment`, `workflow_run`, 다른 브랜치로의 push가 여기에 해당합니다. 도구는 평소처럼 이 볼륨에 쓰고, 엔진이 러너와 함께 볼륨을 지우므로 여기에 쓴 내용은 다른 작업에 남지 않습니다. 이 작업은 공유 캐시를 읽지도 않습니다. 읽기 전용 마운트를 쓰지 않은 이유는 npm, Go, `actions/setup-*`가 캐시에 쓰지 못하면 실패하고, 특권 러너는 읽기 전용 마운트를 쓰기 가능으로 다시 마운트할 수 있기 때문입니다.
 
 Runquill은 러너를 등록하기 직전에 판단합니다. 이벤트, head 브랜치, head 저장소는 GitHub 워크플로 실행 API에서, 기본 브랜치는 저장소 API에서 설치 토큰으로 읽습니다. 작업이 실행하는 어떤 코드도 이 값을 바꿀 수 없습니다. GitHub는 러너가 가진 레이블만 요청한 저장소의 대기 중인 작업이면 어느 것에나 러너를 주므로, 기본 브랜치 실행이면 Runquill은 저장소의 끝나지 않은 워크플로 실행과 그 작업도 조회합니다. 러너에는 작업 레이블 외에도 GitHub가 모든 self-hosted 러너에 붙이는 `self-hosted`, `Linux`, 그리고 `X64` 또는 `ARM64` 레이블이 있습니다. 캐시에 쓸 수 없는 실행에 `runs-on: self-hosted`나 같은 Runquill 레이블처럼 레이블이 대소문자 구분 없이 모두 이 안에 드는 미완료 작업이 있으면 그 작업은 대신 빈 캐시를 받습니다. 풀의 실행마다 실행 조회 한 번이 들고, 기본 브랜치 실행이면 실행 목록 조회 다섯 번과 캐시에 쓸 수 없는 미완료 실행마다 작업 목록 조회가 더 듭니다. 조회에 실패하면 작업은 기다렸다가 다시 시도합니다.
 
@@ -106,6 +107,40 @@ Runquill은 러너를 등록하기 직전에 판단합니다. 이벤트, head �
 - GitHub는 실행의 head 브랜치가 브랜치인지 태그인지 알려 주지 않습니다. 쓰기 권한이 있는 사람이 기본 브랜치와 이름이 같은 태그를 푸시하면 기본 브랜치로 취급됩니다. 태그 룰셋으로 그런 태그를 막으세요.
 - `--privileged`로 시작한 러너의 작업은 호스트의 공유 볼륨에 접근할 수 있습니다. 악의적인 작업까지 막아야 한다면 `privileged: false`를 쓰세요.
 - 아웃바운드 워커는 이 릴리스가 필요합니다. 이전 버전 에이전트는 작업을 거부하고, 작업은 워커를 업그레이드할 때까지 다시 시도합니다.
+
+### 작업 간 Docker 이미지 유지
+
+Docker-in-Docker 러너는 빈 데이터 루트로 자체 `dockerd`를 시작하므로, 작업마다 이미지를 다시 받고 레이어를 다시 빌드합니다. 풀에 `docker_store`를 설정하면 그 데이터 루트인 `/var/lib/docker`를 호스트의 볼륨에 유지합니다. 작업이 받거나 빌드한 이미지와 빌드 캐시를 같은 호스트에서 실행되는 같은 저장소의 다음 작업이 그대로 씁니다.
+
+```dotenv
+RUNQUILL_WORKER_POOLS='{"build":{"hosts":["ssh://builder@worker.example.com"],"docker_store":true,"docker_store_volumes":2,"docker_store_max_gb":20,"cache_writes":"default_branch"}}'
+```
+
+- `docker_store`로 기능을 켭니다. 기본값은 `false`이며, 설정하지 않은 풀은 이전과 같이 동작합니다.
+- `docker_store_volumes`는 저장소 하나가 호스트마다 가질 수 있는 Docker 저장소 수이며 1부터 32까지입니다. 기본값은 2입니다. 각 저장소는 `runquill-docker-<저장소 ID>-<번호>`라는 Docker 볼륨입니다.
+- `docker_store_max_gb`는 Docker 저장소 하나의 크기 한도(GB)이며 1부터 100000까지입니다. 기본값은 20입니다. 이미지와 빌드 캐시가 한도를 넘은 저장소에서 러너가 시작하면 먼저 저장소를 비우므로, 그 작업은 빈 저장소로 시작합니다. 크기는 `docker system df`가 보고하는 값이며, 같은 레이어를 이미지와 빌드 캐시로 두 번 셀 수 있습니다.
+- 로컬과 SSH 호스트에서는 매니저가 7일 동안 러너가 쓰지 않은 Docker 저장소를 삭제합니다. [정리](runner-images.ko.md#사용하지-않는-이미지와-캐시-볼륨-정리)
+- 패널의 풀 편집기에서 **작업 간 Docker 이미지 유지**를 선택하고 **저장소·호스트당 Docker 저장소 수**와 **Docker 저장소 크기 한도(GB)**를 정합니다.
+
+Docker 저장소를 빌려주는 방식은 다음과 같습니다.
+
+- `dockerd`는 데이터 루트를 혼자 써야 하므로 Docker 저장소는 한 번에 러너 하나에만 속합니다. 저장소를 마운트한 러너 컨테이너가 생성부터 삭제까지, 실행 중이든 종료됐든 저장소를 붙잡습니다. Runquill은 러너를 시작하기 전에 어느 볼륨을 컨테이너가 마운트하고 있는지 엔진에 물으므로, 매니저가 재시작되거나 러너가 비정상 종료돼도 저장소 하나를 두 러너에 주지 않습니다. 한 호스트에서 저장소를 고르는 동안 다른 시작은 기다립니다.
+- 러너는 저장소의 Docker 저장소 중 어떤 컨테이너도 마운트하지 않은 첫 번째 것을 씁니다. 모두 사용 중이면 `docker_store`가 없을 때처럼 빈 데이터 루트로 시작하고, 거기에 쓴 내용은 남지 않습니다.
+- [`cache_writes`](#공유-캐시-보호)에 따라 공유 캐시에 쓸 수 없는 실행의 작업도 빈 데이터 루트로 시작합니다. Docker 저장소와 캐시 볼륨은 같은 판단을 따르며, `cache_writes`가 없으면 공개 저장소는 `default_branch`를 씁니다.
+- Docker 저장소에는 이미지와 빌드 캐시가 남습니다. 러너가 저장소에서 시작하면 이전 작업이 남긴 컨테이너, 네트워크, 볼륨을 지웁니다.
+
+요구 사항과 제한:
+
+- Docker-in-Docker를 실행하는 풀, 즉 특권 러너나 `sysbox-runc` 런타임 러너만 Docker 저장소를 쓸 수 있습니다. 매니저는 `docker_store`를 `privileged: false`, `warm`이나 `warm_schedule`과 함께 설정하는 것과, `RUNQUILL_CONTAINER_ENGINE=podman`인 로컬·SSH 호스트에서 쓰는 것을 거부합니다. rootless 엔진에서는 러너가 Docker-in-Docker 없이, Docker 저장소 없이 시작합니다. K3s는 워커 풀을 쓰지 않으므로 Docker 저장소도 없습니다.
+- 내부 `dockerd`는 Docker 저장소에서 모든 이미지 레이어를 통째로 복사하는 `vfs` 대신 볼륨에서 동작하는 `overlay2` 스토리지 드라이버를 씁니다. 호스트에서 `dockerd`가 `overlay2`로 시작하지 못하면 작업은 빈 데이터 루트로 시작하고 저장소의 내용은 그대로 남습니다.
+- 이 릴리스의 러너 이미지가 필요합니다. 매니저는 `io.runquill.docker-store=1` 레이블이 있는 이미지에만 Docker 저장소를 마운트하고, 이전 사용자 지정 이미지 같은 다른 이미지는 빈 데이터 루트로 시작하며 로그에 경고를 남깁니다. Runquill 러너 이미지를 `FROM`으로 빌드한 사용자 지정 이미지는 레이블과 엔트리포인트를 그대로 물려받습니다.
+- 이런 풀의 아웃바운드 `agent://` 워커는 이 릴리스를 실행해야 합니다. 이전 버전 에이전트는 작업을 거부하고, 작업은 워커를 업그레이드할 때까지 다시 시도합니다. Docker 저장소를 쓸 수 없는 작업에는 저장소 설정이 담기지 않으므로 이전 버전 에이전트도 그 작업은 실행합니다. Podman을 쓰는 에이전트는 Docker 저장소 없이 러너를 시작합니다. 매니저는 아웃바운드 워커의 쓰지 않는 Docker 저장소를 지우지 않습니다. 워커에서 `docker volume ls -f label=io.runquill.cache=1`로 확인하고 `docker volume rm`으로 지우세요.
+- 호스트마다 저장소 하나에 최대 `docker_store_volumes` × `docker_store_max_gb`만큼 디스크를 잡아 두세요. Docker 저장소는 `runquill doctor`와 **호스트** 화면에서 캐시 볼륨에 포함해 셉니다.
+
+> [!WARNING]
+> Docker 저장소에는 작업이 쓴 내용이 그대로 남습니다. `cache_writes: all`이면 풀 리퀘스트 작업이 남긴 이미지나 빌드 캐시 항목을 나중에 기본 브랜치 작업이 쓸 수 있습니다. 예를 들어 기본 브랜치 빌드가 받는 이름으로 다른 베이스 이미지에 태그를 붙여 둘 수 있습니다. `docker_store` 풀에는 `"cache_writes":"default_branch"`를 설정해 기본 브랜치의 push, schedule, 수동 실행만 Docker 저장소를 쓰게 하세요. 공개 저장소는 기본으로 이렇게 동작합니다. 특권 러너는 호스트의 다른 볼륨, 다른 저장소의 Docker 저장소에도 접근할 수 있으므로 서로 신뢰하지 않는 저장소는 다른 호스트에 두세요.
+
+한 호스트에서 실제 Docker로 확인한 내용은 다음과 같습니다. 같은 저장소의 러너 두 개를 차례로 실행했을 때 두 번째 작업이 첫 작업이 빌드한 이미지를 찾았고 첫 작업의 컨테이너는 남아 있지 않았습니다. 첫 러너의 컨테이너가 유일한 저장소를 붙잡고 있는 동안 시작한 러너는 빈 데이터 루트를 받았습니다. 크기 한도를 넘은 저장소는 비워졌습니다. Sysbox 호스트, SSH 호스트, 아웃바운드 워커, 실제 작업에서 오래 쓴 저장소는 아직 확인하지 않았습니다.
 
 ### 특권 없이 Docker-in-Docker 실행
 
@@ -147,7 +182,7 @@ docker run --rm --runtime=sysbox-runc --entrypoint bash runquill-runner:local -c
 `runquill-runner:local`은 사용하는 러너 이미지로 바꿉니다. Docker-in-Docker가 동작하면 `ok`가 출력됩니다. 그다음 이 풀에서 `docker build`와 서비스 컨테이너를 쓰는 워크플로를 실행하고, `cache: true`라면 두 번째 실행이 캐시를 재사용하는지 확인합니다.
 
 - `privileged: false`이면 일반 러너를 Sysbox에서 실행합니다.
-- 내부 Docker 데몬은 계속 `RUNQUILL_REGISTRY_MIRROR`를 받으며 `vfs` 스토리지 드라이버를 씁니다.
+- 내부 Docker 데몬은 계속 `RUNQUILL_REGISTRY_MIRROR`를 받으며 `vfs` 스토리지 드라이버를 씁니다. [Docker 저장소](#작업-간-docker-이미지-유지)에서는 `overlay2`를 쓰며, Sysbox에서는 검증되지 않았습니다.
 - Runquill은 `sysbox-runc`만 받습니다. 다른 런타임은 Docker-in-Docker에 여전히 `--privileged`가 필요하기 때문입니다.
 - 미리 띄운 러너도 풀의 런타임을 쓰며, 런타임을 바꾸면 새로 띄웁니다. K3s는 워커 풀을 쓰지 않습니다.
 
@@ -212,7 +247,7 @@ RUNQUILL_WORKER_POOLS='{"default":{"warm":2,"warm_max_idle_minutes":30}}'
 - 매니저는 스케줄러 패스마다 호스트당 최대 하나씩 러너를 미리 띄웁니다. cordon되었거나 연결되지 않았거나 러너 이미지를 기다리는 호스트는 건너뛰며, 호스트를 cordon하면 대기 중인 러너도 제거합니다. 이미지가 이 기능을 지원하지 않는 등의 이유로 러너가 일찍 종료되면 매니저는 그 호스트에서 15초부터 두 배씩 최대 10분까지 다시 시도를 미룹니다.
 - 작업은 풀의 현재 이미지 이름, CPU·메모리·프로세스 제한, Docker-in-Docker 모드, 대기 시간과 일치하는 러너만 가져갑니다. 일치하지 않는 러너는 매니저가 교체합니다. 같은 태그가 새 이미지를 가리키게 되면 러너가 대기 시간에 도달해 교체될 때 반영됩니다.
 - 재시작한 매니저는 이미 실행 중인 러너를 그대로 이어받습니다. 매니저가 없으면 러너는 대기 시간보다 5분 뒤에 스스로 종료됩니다.
-- 캐시 볼륨은 작업 저장소의 것인데 작업이 오기 전에는 저장소를 알 수 없으므로 `warm`은 `cache: true`와 함께 쓸 수 없습니다. 매니저는 아웃바운드 `agent://` 워커가 있는 풀의 `warm`을 거부하며, K3s는 워커 풀을 쓰지 않습니다.
+- 캐시 볼륨과 Docker 저장소는 작업 저장소의 것인데 작업이 오기 전에는 저장소를 알 수 없으므로 `warm`은 `cache: true`나 `docker_store`와 함께 쓸 수 없습니다. 매니저는 아웃바운드 `agent://` 워커가 있는 풀의 `warm`을 거부하며, K3s는 워커 풀을 쓰지 않습니다.
 - 이 기능에는 이번 릴리스 이후의 러너 이미지가 필요합니다. 풀의 사용자 지정 이미지는 기본 엔트리포인트를 유지해야 합니다.
 - 미리 띄운 러너도 다른 러너처럼 작업을 최대 하나만 받고 끝나면 제거됩니다. 대기 중에도 메모리를 쓰고 Docker-in-Docker라면 데몬도 실행 중이므로 `warm`은 호스트 용량 안에서 정하세요.
 - 미리 띄운 러너의 이름은 `runquill-warm-…`입니다. 대기 중인 수와 현재 목표 수는 **호스트** 화면이나 `runquill status --json`의 `warm`, `warm_target` 항목에서 확인할 수 있고, [일정](#시간대별로-웜-러너-수-바꾸기) 구간이 정한 목표에는 `warm_scheduled`가 붙습니다. `gc --dry-run` 목록과 `gc --remove-orphans` 삭제 대상에서는 대기 중인 웜 러너가 제외됩니다. `docker ps --filter name=runquill-warm-`으로 확인하세요. Podman에서는 아직 시험하지 않았습니다.
@@ -232,7 +267,7 @@ RUNQUILL_WORKER_POOLS='{"default":{"warm":1,"warm_timezone":"Asia/Seoul","warm_s
 - 구간은 서로 겹칠 수 없으므로 어느 순간이든 수를 정하는 구간은 많아야 하나입니다. 매니저는 겹치는 구간이 있는 일정을 거부하고 처음 겹치는 시각을 알려 줍니다. 풀마다 구간은 최대 32개이고, 각 구간의 `warm`은 `0`부터 `100`까지입니다.
 - 구간은 `warm_timezone`의 벽시계 시각을 따릅니다. 시계가 앞당겨지는 날에는 건너뛴 시간에 시작하는 구간이 바뀐 시각부터 시작하고, 건너뛴 시간 안에만 있는 구간은 그날 적용되지 않습니다. 시계가 늦춰지는 날에는 반복되는 시간 안의 구간이 두 번 모두 적용되고, 그 시간을 가로지르는 구간은 계속 적용됩니다. 매니저에 표준 시간대 데이터가 들어 있으므로 컨테이너의 설정과 관계없습니다.
 - 스케줄러는 패스마다 일정을 확인합니다. 구간이 수를 늘리면 평소처럼 패스마다 호스트당 최대 하나씩 러너를 띄웁니다. 구간이 끝나거나 수를 줄이면 같은 패스에서 남는 대기 러너를 오래된 것부터 제거합니다. 이미 작업을 가져간 러너에는 영향이 없습니다.
-- 어느 구간이나 `warm`이 0보다 크면 `cache: true`와 아웃바운드 워커 제한이 적용됩니다.
+- 어느 구간이나 `warm`이 0보다 크면 `cache: true`, `docker_store`, 아웃바운드 워커 제한이 적용됩니다.
 - 패널 **설정**에서 풀마다 구간과 표준 시간대를 편집합니다. **호스트**에는 현재 목표가 나오고 구간이 정한 값이면 표시가 붙으며, `runquill doctor`는 풀마다 일정을 보여 줍니다.
 
 ## 실패한 러너를 디버깅용으로 남겨 두기

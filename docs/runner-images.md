@@ -207,7 +207,7 @@ The overlay deliberately configures no Docker Hub login. With upstream credentia
 
 ### Limits
 
-- **It saves the download, not the extraction.** Each job still unpacks every layer into the fresh `vfs` storage of its inner `dockerd`, which takes time and disk.
+- **It saves the download, not the extraction.** Each job still unpacks every layer into the fresh `vfs` storage of its inner `dockerd`, which takes time and disk. A pool with [`docker_store`](workers.md#keep-docker-images-between-jobs) keeps the unpacked images between jobs instead.
 - **Docker Hub only.** Docker applies mirrors to `docker.io` images. Images from `ghcr.io`, `quay.io` or other registries still download directly.
 - **It needs the runner image of this release.** The runner entrypoint adds `--registry-mirror`. Older runner images ignore the variable and pull from Docker Hub.
 - **BuildKit containers are not covered.** `docker pull`, `docker run` and `docker build` with the default builder use the mirror. A `docker-container` builder, such as the one `docker/setup-buildx-action` creates by default, runs its own BuildKit with its own registry configuration and needs the mirror in its [`buildkitd.toml`](https://docs.docker.com/build/buildkit/toml-configuration/).
@@ -216,20 +216,22 @@ The overlay deliberately configures no Docker Hub login. With upstream credentia
 
 ## Cleanup of unused images and cache volumes
 
-The manager removes runner images and cache volumes that nobody has used for a while on the `local` host and `ssh://` hosts. It records, per host, when it last started a runner with each image and cache volume, and which images its own puller pulled.
+The manager removes runner images, cache volumes and [Docker stores](workers.md#keep-docker-images-between-jobs) that nobody has used for a while on the `local` host and `ssh://` hosts. It records, per host, when it last started a runner with each image, cache volume and Docker store, and which images its own puller pulled.
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `RUNQUILL_CLEANUP_AFTER` | `30d` | Retention for both kinds. `off` or `0` turns the automatic cleanup off. |
+| `RUNQUILL_CLEANUP_AFTER` | `30d` | Retention for every kind. `off` or `0` turns the automatic cleanup off. |
 | `RUNQUILL_CLEANUP_IMAGES_AFTER` | the value above | Retention for images only, or `off`. |
 | `RUNQUILL_CLEANUP_CACHE_AFTER` | the value above | Retention for cache volumes only, or `off`. |
+| `RUNQUILL_CLEANUP_DOCKER_STORES_AFTER` | `7d`, or `RUNQUILL_CLEANUP_AFTER` when that is set | Retention for Docker stores only, or `off`. Stores are shorter-lived by default because each one can hold up to `docker_store_max_gb`. |
 | `RUNQUILL_CLEANUP_INTERVAL` | `6h` | Time between passes, from `5m` to `7d`. The first pass runs at startup. |
 
 A retention is a Go duration such as `720h` or a whole number of days such as `30d`, and at least `1h`.
 
-Only two kinds of object are ever removed:
+Only these kinds of object are ever removed:
 
 - a cache volume labelled `io.runquill.cache=1` and named `runquill-cache-<digits>` or `runquill-cache-<digits>-tools-<hash>`, mounted by no container and unused for the retention;
+- a Docker store labelled `io.runquill.cache=1` and named `runquill-docker-<digits>-<digits>`, mounted by no container and unused for the Docker store retention;
 - an image that Runquill's puller pulled on that host and that still has the image ID it pulled, which no configuration uses, no container uses and nobody has started a runner from for the retention.
 
 Never removed:
@@ -251,12 +253,12 @@ docker compose exec manager runquill gc --unused
 docker compose exec manager runquill gc --unused --older-than 7d
 ```
 
-`--dry-run` lists host, kind, name, idle time and size and changes nothing, not even the records. Without it, the command removes and prints a result per object. `--older-than` replaces the retention for both kinds and is required when `RUNQUILL_CLEANUP_AFTER=off`. `--unused` cannot be combined with `--remove-orphans`.
+`--dry-run` lists host, kind, name, idle time and size and changes nothing, not even the records. Docker stores are listed with the `cache` kind. Without it, the command removes and prints a result per object. `--older-than` replaces the retention for every kind and is required when `RUNQUILL_CLEANUP_AFTER=off`. `--unused` cannot be combined with `--remove-orphans`.
 
-`runquill doctor` prints the cleanup policy and, per `local` and `ssh://` host, how many cache volumes and Runquill-pulled images it holds and their size.
+`runquill doctor` prints the cleanup policy and, per `local` and `ssh://` host, how many cache volumes and Runquill-pulled images it holds and their size. Docker stores count among the cache volumes, and pools with `docker_store` also get a line with their number of stores.
 
 ## Feature status
 
-Exercised on a developer machine with real Docker: pulls from a registry, cleanup against real images and volumes, and all five OS variants started as runners. The Docker smoke test alternates between Ubuntu 24.04 and Debian 13 for the same repository, checks that each image reuses only its own tool cache, and verifies that the package cache stays shared. It runs in both plain and privileged mode. The Docker Hub mirror was exercised with `compose.mirror.yaml` and a privileged runner image on Docker Desktop: `docker pull` and `docker build` went through an `http://` mirror without `--insecure-registry`, and a later pull was served from the cache while the mirror could not reach Docker Hub.
+Exercised on a developer machine with real Docker: pulls from a registry, cleanup against real images and volumes, and all five OS variants started as runners. The Docker smoke test alternates between Ubuntu 24.04 and Debian 13 for the same repository, checks that each image reuses only its own tool cache, and verifies that the package cache stays shared. It runs in both plain and privileged mode. The Docker Hub mirror was exercised with `compose.mirror.yaml` and a privileged runner image on Docker Desktop: `docker pull` and `docker build` went through an `http://` mirror without `--insecure-registry`, and a later pull was served from the cache while the mirror could not reach Docker Hub. [Docker stores](workers.md#keep-docker-images-between-jobs) were exercised with privileged runners on one Linux host, including the `overlay2` storage driver on the store and emptying a store past its size limit.
 
 Not yet exercised: a real `actions/setup-*` job using the tool cache, real npm, Go, NuGet and Bun jobs using the package cache variables, on-demand pulls on `ssh://` hosts, private registries, outbound `agent://` workers with `os__` selectors, and the Docker Hub mirror on Linux hosts, `ssh://` hosts, outbound workers, K3s and with `docker-container` builders.

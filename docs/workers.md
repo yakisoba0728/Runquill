@@ -71,7 +71,7 @@ Waiting jobs use slots in their requested pool, and available pools can advance 
 
 A label that names an unconfigured pool, or a repository the pool does not allow, keeps the job waiting with a retry reason such as `worker pool "build" is not configured`. Fix the pool in the panel's **Settings** and the job starts on a later pass without a manager restart. Only the 24-hour expiry fails it.
 
-Pools accept seven more optional keys.
+Pools accept eleven more optional keys.
 
 ```dotenv
 RUNQUILL_WORKER_POOLS='{"lint":{"hosts":["local"],"privileged":false,"cache":true,"cache_writes":"default_branch","max_per_repository":2,"images":["ubuntu22.04"]}}'
@@ -79,16 +79,17 @@ RUNQUILL_WORKER_POOLS='{"lint":{"hosts":["local"],"privileged":false,"cache":tru
 
 - `privileged` defaults to `true`, which gives each runner its own Docker daemon and adds `--privileged` unless the runtime is `sysbox-runc`. Set it to `false` to run the runner as UID 1001 with all capabilities dropped and `no-new-privileges`. Those jobs cannot use `docker`, service containers, job containers or `sudo`. A custom `image` for such a pool needs a runner user with UID 1001 that owns `/home/runner`.
 - `cache: true` mounts a named Docker volume `runquill-cache-<repository ID>` at `/home/runner/.cache`. Jobs from the same repository on the same host share these package and build-tool caches, including the npm, Go module, NuGet and Bun caches that the runner points there. The runner mounts `RUNNER_TOOL_CACHE` at `/home/runner/.cache/tools` in a separate volume for the repository, image ID and platform, so `actions/setup-*` reuses tools for the same image. Each host keeps its own volumes. On local and SSH hosts the manager removes a volume that no runner has used for 30 days. List volumes with `docker volume ls -f label=io.runquill.cache=1`. [Tool cache and cleanup](runner-images.md#tool-cache) · [Docker build layers](workflows.md#reuse-docker-build-layers-across-jobs)
-- `cache_writes` chooses which jobs of a `cache: true` pool use the shared cache volumes. `all` lets every job read and write them. `default_branch` gives them only to runs on the default branch, and other jobs start with an empty cache. Without the key, private repositories use `all` and public repositories use `default_branch`. [Protect the shared cache](#protect-the-shared-cache)
+- `cache_writes` chooses which jobs of a `cache: true` or `docker_store: true` pool use the shared cache volumes and Docker stores. `all` lets every job read and write them. `default_branch` gives them only to runs on the default branch, and other jobs start with an empty cache and an empty Docker store. Without the key, private repositories use `all` and public repositories use `default_branch`. [Protect the shared cache](#protect-the-shared-cache)
+- `docker_store`, `docker_store_volumes` and `docker_store_max_gb` keep the images and build cache of Docker-in-Docker runners between jobs of the same repository on the same host. `docker_store` defaults to `false`. [Keep Docker images between jobs](#keep-docker-images-between-jobs)
 - `runtime` is experimental. `sysbox-runc` starts the pool's runners under Sysbox, so Docker-in-Docker runs without `--privileged`. Omit it to use the engine's default runtime. [Run Docker-in-Docker without privileged](#run-docker-in-docker-without-privileged)
 - `egress` is experimental. `{"allow":["registry.npmjs.org","*.docker.io"]}` lets the pool's runners on Docker workers reach only those hosts and GitHub, through a proxy. Omit it to keep the default network. [Limit runner egress](#limit-runner-egress)
 - `max_per_repository` caps how many runners one repository can hold in that pool. It overrides `RUNQUILL_MAX_PER_REPOSITORY` for the pool. Without either value, a repository can use every free slot.
 - `images` lists the [runner OS](workflows.md#choose-the-runner-os) names that jobs in the pool may select with `os__NAME__`. Omit it to allow every name.
 - `sizes` names [runner sizes](#give-jobs-bigger-or-smaller-runners) with their own `cpus` and `memory_mib`, which jobs in the pool select with `size__NAME__`.
 
-[Outbound workers](outbound-workers.md) in a pool with `privileged: false`, `cache: true`, `cache_writes`, `runtime` or `egress` must run the same Runquill release as the manager. Older agents reject runner tasks that carry these settings, so upgrade the workers along with the manager. [`keep_failed_minutes` and `keep_failed_max`](#keep-failed-runners-for-debugging) need no upgrade: the manager decides to keep a runner and never sends them to a worker.
+[Outbound workers](outbound-workers.md) in a pool with `privileged: false`, `cache: true`, `cache_writes`, `runtime`, `egress` or `docker_store` must run the same Runquill release as the manager. Older agents reject runner tasks that carry these settings, so upgrade the workers along with the manager. [`keep_failed_minutes` and `keep_failed_max`](#keep-failed-runners-for-debugging) need no upgrade: the manager decides to keep a runner and never sends them to a worker.
 
-The administrator panel's pool editor lets you set Docker-in-Docker, shared caching, the experimental container runtime and egress allowlist, allowed runner OS names, [runner sizes](#give-jobs-bigger-or-smaller-runners), `warm`, `warm_max_idle_minutes`, `warm_schedule`, `warm_timezone`, `keep_failed_minutes` and `keep_failed_max`. It preserves `cache_writes` and `max_per_repository` when you save. Once settings have been saved in the panel, they take precedence over `RUNQUILL_WORKER_POOLS`.
+The administrator panel's pool editor lets you set Docker-in-Docker, shared caching, kept Docker images with their number of stores and size limit, the experimental container runtime and egress allowlist, allowed runner OS names, [runner sizes](#give-jobs-bigger-or-smaller-runners), `warm`, `warm_max_idle_minutes`, `warm_schedule`, `warm_timezone`, `keep_failed_minutes` and `keep_failed_max`. It preserves `cache_writes` and `max_per_repository` when you save. Once settings have been saved in the panel, they take precedence over `RUNQUILL_WORKER_POOLS`.
 
 ### Protect the shared cache
 
@@ -98,7 +99,7 @@ With `cache_writes` set to `all`, every job of a repository on a host writes the
 - The run's head branch is the repository's default branch.
 - The run's head repository is the repository itself.
 
-Every other job gets an empty anonymous volume at `/home/runner/.cache` instead, with the same cache variables and `RUNNER_TOOL_CACHE`. This includes `pull_request`, `pull_request_target`, `merge_group`, `issue_comment`, `workflow_run` and pushes to other branches. Tools write to it as usual, and the engine removes it with the runner, so nothing it writes reaches another job. These jobs do not read the shared cache either. A read-only mount was not used, because npm, Go and `actions/setup-*` fail when they cannot write their cache, and a privileged runner can remount it writable.
+Every other job gets an empty anonymous volume at `/home/runner/.cache` instead, with the same cache variables and `RUNNER_TOOL_CACHE`, and in a pool with [`docker_store`](#keep-docker-images-between-jobs) an empty Docker data root instead of a store. This includes `pull_request`, `pull_request_target`, `merge_group`, `issue_comment`, `workflow_run` and pushes to other branches. Tools write to it as usual, and the engine removes it with the runner, so nothing it writes reaches another job. These jobs do not read the shared cache either. A read-only mount was not used, because npm, Go and `actions/setup-*` fail when they cannot write their cache, and a privileged runner can remount it writable.
 
 Runquill decides just before it registers the runner. It reads the event, head branch and head repository from GitHub's workflow run API, and the default branch from the repository API, with the installation token. Nothing the job runs can change these values. GitHub gives the runner to any queued job in the repository whose labels the runner has, so for a default-branch run Runquill also lists the repository's unfinished workflow runs and their jobs. Besides the job's label, the runner has the labels GitHub gives every self-hosted runner: `self-hosted`, `Linux`, and `X64` or `ARM64`. If a run that may not write the cache has an unfinished job whose labels are all among these, compared without case, such as `runs-on: self-hosted` or the same Runquill label, the job gets an empty cache instead. Each launch in the pool costs one run lookup, plus, for a default-branch run, five run listings and a job listing for each unfinished run that may not write the cache. If a lookup fails, the job waits and retries.
 
@@ -106,6 +107,40 @@ Runquill decides just before it registers the runner. It reads the event, head b
 - GitHub does not say whether a run's head branch is a branch or a tag. A tag with the default branch's name, pushed by someone with write access, counts as the default branch. Block such tags with a tag ruleset.
 - A job in a runner started with `--privileged` can reach shared volumes on the host. Use `privileged: false` where the protection must hold against a hostile job.
 - Outbound workers need this release. Older agents reject the task, and the job retries until the worker is upgraded.
+
+### Keep Docker images between jobs
+
+A Docker-in-Docker runner starts its own `dockerd` with an empty data root, so each job pulls its images and builds its layers again. Set `docker_store` on a pool to keep that data root, `/var/lib/docker`, in a volume on the host. The images a job pulls or builds and its build cache are then there for the next job of the same repository on the same host.
+
+```dotenv
+RUNQUILL_WORKER_POOLS='{"build":{"hosts":["ssh://builder@worker.example.com"],"docker_store":true,"docker_store_volumes":2,"docker_store_max_gb":20,"cache_writes":"default_branch"}}'
+```
+
+- `docker_store` turns the stores on. It defaults to `false`, and a pool without it runs as before.
+- `docker_store_volumes` is how many stores one repository can hold on each host, from 1 to 32. The default is 2. Each store is a Docker volume named `runquill-docker-<repository ID>-<n>`.
+- `docker_store_max_gb` is a store's size limit in GB, from 1 to 100000. The default is 20. A runner that starts on a store whose images and build cache take more empties it first, so that job starts with an empty store. The size is what `docker system df` reports, which can count a layer both as an image and as build cache.
+- The manager removes a store that no runner has used for 7 days on local and SSH hosts. [Cleanup](runner-images.md#cleanup-of-unused-images-and-cache-volumes)
+- In the panel's pool editor, check **Keep Docker images between jobs** and set **Docker stores per repository and host** and **Docker store size limit (GB)**.
+
+How a store is leased:
+
+- `dockerd` needs its data root to itself, so a store belongs to one runner at a time. The runner container that mounts it holds it from its creation until its removal, whether it is running or has exited. Before it starts a runner, Runquill asks the engine which volumes any container mounts, so a manager restart or a crashed runner cannot hand one store to two runners. Starts on one host wait for each other while a store is chosen.
+- A runner takes the first store of its repository that no container mounts. If every store is in use, the job starts with an empty data root, as without `docker_store`, and nothing it writes is kept.
+- A job whose run may not write the shared cache under [`cache_writes`](#protect-the-shared-cache) also starts with an empty data root. The store and the cache volumes follow the same decision, and without `cache_writes` public repositories use `default_branch`.
+- A store keeps images and build cache. When a runner starts on it, it removes the containers, networks and volumes that the previous job left there.
+
+Requirements and limits:
+
+- Only pools that run Docker-in-Docker can keep a store: privileged runners, or runners with the `sysbox-runc` runtime. The manager refuses `docker_store` together with `privileged: false`, with `warm` or a `warm_schedule`, and on local and SSH hosts with `RUNQUILL_CONTAINER_ENGINE=podman`. On a rootless engine, runners start without Docker-in-Docker and without a store. K3s does not use worker pools, so it has no stores.
+- The inner `dockerd` uses the `overlay2` storage driver on a store, which works on a volume, instead of `vfs`, which copies every image layer in full. If `dockerd` cannot start with `overlay2` on a host, the job starts with an empty data root and the store keeps its contents.
+- It needs the runner image of this release. The manager mounts a store only into images labelled `io.runquill.docker-store=1`, and starts other images, such as an older custom image, with an empty data root and a warning in its log. A custom image built `FROM` a Runquill runner image keeps the label and the entrypoint.
+- An outbound `agent://` worker in such a pool must run this release. Older agents reject the task, and the job retries until the worker is upgraded. A job that may not use a store carries no store settings, so older agents still run it. An agent on Podman starts its runners without a store. The manager does not remove unused stores on outbound workers: list them there with `docker volume ls -f label=io.runquill.cache=1` and remove them with `docker volume rm`.
+- Plan disk space for up to `docker_store_volumes` × `docker_store_max_gb` per repository on each host. Stores count among the cache volumes in `runquill doctor` and on the **Hosts** screen.
+
+> [!WARNING]
+> A store keeps whatever a job wrote into it. With `cache_writes: all`, a pull request job can leave an image or build cache entry that a later default-branch job uses, such as a base image retagged under a name the default-branch build pulls. Set `"cache_writes":"default_branch"` on pools with `docker_store`, so that only push, schedule and manual runs on the default branch use the stores. Public repositories use it by default. A privileged runner can also reach other volumes on its host, including other repositories' stores, so keep repositories that do not trust each other on separate hosts.
+
+Exercised with real Docker on one host: two runners of one repository in turn, where the second job found the image the first one built and none of its containers, a runner started while the first runner's container still held the only store, which got an empty data root, and a store emptied when it passed its size limit. Not yet exercised: Sysbox hosts, SSH hosts, outbound workers and long-lived stores under real workloads.
 
 ### Run Docker-in-Docker without privileged
 
@@ -147,7 +182,7 @@ docker run --rm --runtime=sysbox-runc --entrypoint bash runquill-runner:local -c
 Replace `runquill-runner:local` with your runner image. The command prints `ok` when Docker-in-Docker works. Then run a workflow in the pool that uses `docker build` and a service container, and, with `cache: true`, check that a second run reuses the cache.
 
 - With `privileged: false`, the pool runs the plain runner under Sysbox.
-- The inner Docker daemon still receives `RUNQUILL_REGISTRY_MIRROR` and keeps the `vfs` storage driver.
+- The inner Docker daemon still receives `RUNQUILL_REGISTRY_MIRROR` and keeps the `vfs` storage driver, or `overlay2` on a [Docker store](#keep-docker-images-between-jobs), which is unverified under Sysbox.
 - Runquill accepts only `sysbox-runc`. Another runtime would still need `--privileged` for Docker-in-Docker.
 - Warm runners use the pool runtime, and changing it replaces them. K3s does not use worker pools.
 
@@ -212,7 +247,7 @@ RUNQUILL_WORKER_POOLS='{"default":{"warm":2,"warm_max_idle_minutes":30}}'
 - The manager starts at most one warm runner per host in each scheduler pass. It skips hosts that are cordoned, unreachable or waiting for their runner image, and cordoning a host removes its idle warm runners. A warm runner that exits early, for example from an image without warm support, makes the manager back off on that host, doubling from 15 seconds to 10 minutes.
 - A job takes a warm runner only if it matches the pool's current image name, CPU, memory and process limits, Docker-in-Docker mode and idle time. The manager replaces the others. A tag that moves to a new image is picked up as warm runners reach their idle time.
 - After a restart the manager adopts the warm runners already running. If the manager is gone, a warm runner exits on its own 5 minutes after its idle time.
-- `warm` cannot be combined with `cache: true`, because the cache volume belongs to the job's repository, which is unknown before the job arrives. The manager rejects `warm` for pools with outbound `agent://` workers, and K3s does not use worker pools.
+- `warm` cannot be combined with `cache: true` or `docker_store`, because the cache volume and the Docker store belong to the job's repository, which is unknown before the job arrives. The manager rejects `warm` for pools with outbound `agent://` workers, and K3s does not use worker pools.
 - Warm runners need the runner image from this release or later. A custom pool image must keep its entrypoint.
 - Each warm runner takes at most one job and is removed afterwards, like any runner. Idle warm runners still hold memory and, with Docker-in-Docker, a running daemon, so keep `warm` within the host's capacity.
 - Warm runners are named `runquill-warm-…`. See idle counts and current targets in **Hosts** or in the `warm` and `warm_target` fields of `runquill status --json`, where `warm_scheduled` marks a target set by a [schedule](#change-warm-runners-by-time-of-day) window. `gc --dry-run` omits idle warm runners, and `gc --remove-orphans` skips them. List them with `docker ps --filter name=runquill-warm-`. Podman has not been tested with warm runners.
@@ -232,7 +267,7 @@ This pool keeps 3 warm runners per host on weekdays from 09:00 to 18:00 Seoul ti
 - Windows may not overlap, so one window at most decides the count at any moment. The manager refuses a schedule whose windows overlap and names the first minute they share. A pool has at most 32 windows, each with a `warm` from `0` to `100`.
 - Windows follow the wall clock of `warm_timezone`. When clocks go forward, a window that starts in the skipped hour begins at the jump, and one inside it does not happen that day. When clocks go back, a window inside the repeated hour applies during both passes of it, and one that spans it stays on throughout. The manager carries its own time zone data, so it does not depend on the container's.
 - The scheduler checks the schedule on every pass. When a window raises the count, it starts at most one warm runner per host per pass, as usual. When a window ends or lowers the count, it removes the surplus idle warm runners in the same pass, oldest first. A job that already took a warm runner is not affected.
-- The `cache: true` and outbound worker restrictions apply when any window or `warm` is above 0.
+- The `cache: true`, `docker_store` and outbound worker restrictions apply when any window or `warm` is above 0.
 - The panel's **Settings** edits the windows and time zone of each pool. **Hosts** shows the current target, marked when a window sets it, and `runquill doctor` lists each pool's schedule.
 
 ## Keep failed runners for debugging

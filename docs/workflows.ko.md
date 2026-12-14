@@ -100,6 +100,8 @@ jobs:
 - 같은 호스트에서 동시에 실행되는 한 저장소의 작업은 같은 디렉터리에 씁니다. 위 예처럼 이미지마다 디렉터리를 따로 두고 워크플로 `concurrency` 그룹을 지정하세요. 그러면 GitHub는 빌드를 한 번에 하나씩 실행하고, 대기 중인 실행은 가장 최근 것만 남기고 취소합니다.
 - 한 저장소의 작업은 볼륨을 함께 쓰므로, 어느 작업이든 이후 빌드가 쓰는 캐시 레이어를 바꿀 수 있습니다. 신뢰할 수 없는 코드를 빌드하는 워크플로에는 쓰지 마세요.
 
+[`docker_store`](workers.ko.md#작업-간-docker-이미지-유지) 풀은 대신 내부 Docker 데이터 루트를 작업 사이에 유지하므로, 기본 빌더의 `docker build`와 작업이 받거나 빌드한 이미지를 캐시 단계 없이 그 호스트에서 재사용합니다. `docker-container` 빌더는 캐시를 자기 컨테이너와 볼륨에 두는데 다음 작업이 이를 지우므로, 이때는 기본 빌더나 위의 로컬 캐시를 함께 쓰세요.
+
 [Docker 로컬 캐시](https://docs.docker.com/build/cache/backends/local/) · [GitHub Actions의 로컬 캐시](https://docs.docker.com/build/ci/github-actions/cache/)
 
 ### 기존 워크플로 이전
