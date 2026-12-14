@@ -68,5 +68,10 @@
   "{key} appears more than once in the job",
   "the job ID is too long for a Runquill label (at most {n} characters with the pool)",
   "use at most {n} runs-on mappings",
-  "You already have {n} active API tokens. Revoke one before creating another."
+  "You already have {n} active API tokens. Revoke one before creating another.",
+  "invalid egress host {host}: use a host name such as registry.npmjs.org, a wildcard such as *.docker.io, or an IP address",
+  "egress allows at most {n} hosts",
+  "start the egress proxy of worker pool {pool}: {detail}",
+  "egress proxy image {image} is not on Docker host {host} yet",
+  "network {network} on {host} is not internal; remove it so Runquill can create it again"
 ]

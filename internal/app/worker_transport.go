@@ -20,6 +20,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/yakisoba0728/Runquill/internal/route"
 )
 
 const (
@@ -77,14 +79,27 @@ type workerTask struct {
 	MemoryMiB int64   `json:"memory_mib,omitempty"`
 	// Older agents reject these unknown fields, so a pool option is never silently dropped.
 	// An absent pids_limit makes the agent apply defaultRunnerPidsLimit itself.
-	PidsLimit       int64     `json:"pids_limit,omitempty"`
-	Unprivileged    bool      `json:"unprivileged,omitempty"`
-	CacheRepository int64     `json:"cache_repository_id,omitempty"`
-	ScratchCache    bool      `json:"scratch_cache,omitempty"`
-	Runtime         string    `json:"runtime,omitempty"`
-	Expires         time.Time `json:"expires_at"`
+	PidsLimit       int64  `json:"pids_limit,omitempty"`
+	Unprivileged    bool   `json:"unprivileged,omitempty"`
+	CacheRepository int64  `json:"cache_repository_id,omitempty"`
+	ScratchCache    bool   `json:"scratch_cache,omitempty"`
+	Runtime         string `json:"runtime,omitempty"`
+	// Egress puts the runner behind the pool's allowlist proxy; older agents reject the field.
+	Egress  *workerEgress `json:"egress,omitempty"`
+	Expires time.Time     `json:"expires_at"`
 	// Remaining milliseconds at delivery, sent only to workers that advertise workerFeatureTTL.
 	TTL *int64 `json:"ttl_ms,omitempty"`
+}
+
+// workerEgress is a pool's egress allowlist as the manager sends it: the runner's GitHub endpoints and
+// the pool's entries. The worker adds its own registry mirror.
+type workerEgress struct {
+	Pool  string   `json:"pool"`
+	Allow []string `json:"allow"`
+}
+
+func validWorkerEgress(egress *workerEgress) bool {
+	return egress == nil || route.ValidPoolName(egress.Pool) && checkEgressEntries(egress.Allow, maxEgressProxyEntries) == nil
 }
 
 type workerClaim struct {
@@ -514,11 +529,11 @@ func validWorkerTask(task workerTask) bool {
 		return validWorkerImage(task.Image) && len(task.JIT) > 0 && len(task.JIT) <= workerJITLimit &&
 			task.CPUs >= 0 && task.CPUs <= 1_000_000 && (task.CPUs == 0 || task.CPUs >= 0.01) &&
 			task.MemoryMiB >= 0 && task.MemoryMiB <= (1<<63-1)>>20 && (task.MemoryMiB == 0 || task.MemoryMiB >= 6) &&
-			validPidsLimit(task.PidsLimit) && validRuntime(task.Runtime) &&
+			validPidsLimit(task.PidsLimit) && validRuntime(task.Runtime) && validWorkerEgress(task.Egress) &&
 			task.CacheRepository >= 0 && (!task.ScratchCache || task.CacheRepository > 0)
 	case "remove":
 		return task.Image == "" && task.JIT == "" && task.CPUs == 0 && task.MemoryMiB == 0 && task.PidsLimit == 0 &&
-			!task.Unprivileged && task.CacheRepository == 0 && !task.ScratchCache && task.Runtime == ""
+			!task.Unprivileged && task.CacheRepository == 0 && !task.ScratchCache && task.Runtime == "" && task.Egress == nil
 	default:
 		return false
 	}

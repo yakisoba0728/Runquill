@@ -322,6 +322,11 @@ func (ops *operations) resolve(policy operationPolicy) (*operationState, error) 
 		fleet.workers, fleet.images = base.workers, base.images
 		runners.runtime, runners.hostCount, runners.hostLimits, runners.pools = fleet, len(fleet.hosts), maps.Clone(policy.HostLimits), pools
 	case *kubeRunners:
+		for _, pool := range policy.Pools {
+			if pool.Egress != nil {
+				return nil, errors.New("Runner egress allowlists need Docker workers and are unavailable in Kubernetes mode.")
+			}
+		}
 		if len(policy.Hosts) != 0 || len(policy.HostLimits) != 0 || len(policy.Pools) != 0 {
 			return nil, errors.New("Docker workers and pools are unavailable in Kubernetes mode.")
 		}

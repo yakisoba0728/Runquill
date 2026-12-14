@@ -112,6 +112,7 @@ func (a *panelAccess) saveOperationSettings(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "Could not save operation settings.", http.StatusServiceUnavailable)
 	default:
 		ops.publish(old, next)
+		warnExperimentalPools(next.runners.pools)
 		panel.mu.Lock()
 		panel.snapshot.Polling = next.interval > 0
 		if next.interval == 0 {

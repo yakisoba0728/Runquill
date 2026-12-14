@@ -153,6 +153,10 @@ type docker struct {
 	size string
 	// sizes are the pool's runner sizes, which doctor checks against the host.
 	sizes map[string]runnerSize
+	// egress is the pool's experimental egress allowlist; nil keeps the engine's default network.
+	egress *egressConfig
+	// egressRoute is the running proxy a runner start uses, set once ensureEgress has checked it.
+	egressRoute *egressRoute
 }
 
 func (d docker) command(ctx context.Context, input []byte, args ...string) (string, error) {
@@ -267,6 +271,15 @@ func (d docker) createPlan(engine *containerEngine, name, cacheVolume, toolVolum
 	if d.runtime != "" {
 		args = append(args, "--runtime", d.runtime)
 	}
+	if route := d.egressRoute; route != nil {
+		// The internal network has no way out; the proxy is the runner's only route, also for the inner
+		// dockerd, which reads the same variables, and for the entrypoint's Docker CLI configuration.
+		args = append(args, "--network", route.network, "--label", egressProxyLabel+"="+route.proxy)
+		for _, name := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"} {
+			args = append(args, "--env", name+"="+route.url)
+		}
+		args = append(args, "--env", "NO_PROXY="+egressNoProxy, "--env", "no_proxy="+egressNoProxy, "--env", "RUNQUILL_EGRESS_PROXY="+route.url)
+	}
 	if unprivileged {
 		plan.jitPath, plan.jitOwner = "run/runquill/jit", runnerUID
 		args = append(args, "--user", "1001:1001", "--security-opt", "no-new-privileges", "--cap-drop", "ALL",
@@ -342,6 +355,11 @@ func (d docker) start(ctx context.Context, name, jit string) (err error) {
 	unprivileged, err := d.runnerMode(ctx)
 	if err != nil {
 		return err
+	}
+	if d.egress != nil {
+		if d.egressRoute, err = d.ensureEgress(ctx); err != nil {
+			return fmt.Errorf("start the egress proxy of worker pool %q: %w", d.pool, err)
+		}
 	}
 	imageRef := d.image
 	var volume, toolVolume string

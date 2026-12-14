@@ -62,6 +62,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	warnExperimental(true)
+	warnExperimentalPools(ops.current.Load().runners.pools)
 	elastic := newElasticState(elasticConfig)
 	elasticLoop := elasticDeps{Config: elasticConfig, State: elastic, Hosts: elasticHostsFrom(ops)}
 	if elasticConfig.JobResources {
