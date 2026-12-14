@@ -731,11 +731,29 @@ func TestReleaseRunnerOSMatchesBuilds(t *testing.T) {
 	}
 	check("images.yml", strings.Split(strings.ReplaceAll(matrix[1], " ", ""), ","))
 
+	release := read("../../.github/workflows/release.yml")
 	var tags []string
-	for _, m := range regexp.MustCompile(`\$image-runner:\$GITHUB_REF_NAME-([a-z0-9.]+)"`).FindAllStringSubmatch(read("../../.github/workflows/release.yml"), -1) {
+	for _, m := range regexp.MustCompile(`\$image-runner:\$GITHUB_REF_NAME-([a-z0-9.]+)"`).FindAllStringSubmatch(release, -1) {
 		tags = append(tags, m[1])
 	}
 	check("release.yml", tags)
+
+	// Every published runner variant needs its SBOM before the release job accepts the release files.
+	sboms := regexp.MustCompile(`(?m)^\s+image: \[([^\]]+)\]`).FindStringSubmatch(release)
+	if sboms == nil {
+		t.Fatal("release.yml has no image SBOM matrix")
+	}
+	images := strings.Split(strings.Join(strings.Fields(sboms[1]), ""), ",")
+	var sbomVariants []string
+	for _, image := range images {
+		if variant, ok := strings.CutPrefix(image, "runquill-runner-"); ok {
+			sbomVariants = append(sbomVariants, variant)
+		}
+	}
+	if !slices.Contains(images, "runquill") || !slices.Contains(images, "runquill-runner") {
+		t.Errorf("release.yml image SBOM matrix %v lacks the manager or default runner image", images)
+	}
+	check("release.yml image SBOMs", sbomVariants)
 
 	codenames := map[string]string{
 		"ubuntu22.04": "ubuntu:jammy", "ubuntu26.04": "ubuntu:resolute", "debian12": "debian:bookworm", "debian13": "debian:trixie",

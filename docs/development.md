@@ -31,7 +31,34 @@ Run the nested Docker smoke test with `RUNQUILL_TEST_DOCKER_IMAGE=runquill-runne
 
 [CI](../.github/workflows/ci.yml) runs the Go checks in parallel with the native amd64 and arm64 image builds and nested Docker smoke tests. The amd64 runtime check also runs K3s to verify host maintenance, runner assignment, and Pod and Secret cleanup. Changes to the runner image or its build workflows trigger the four additional OS builds. A separate job lints the workflows with actionlint and zizmor, and the amd64 image jobs scan the built manager and runner images with Trivy. The scan reports HIGH and CRITICAL vulnerabilities that have fixes in the job summary without failing the build, because base images change outside this repository. The [two-account OAuth check](../internal/app/panel_live_oauth_test.go) can be run with a dedicated OAuth App and separate GitHub accounts for the administrator and viewer.
 
-On a version tag, the [release workflow](../.github/workflows/release.yml) builds each image once across native architecture and OS jobs. It publishes the tested images to GHCR and takes the standalone binaries from those same manager images. It attests the release files and the multi-architecture images with signed build provenance, lists the image digests in the `IMAGES` release file, and pins the manager image by digest in `runquill-k3s.yaml`, which it makes from [`deploy/k3s/runquill.yaml`](../deploy/k3s/runquill.yaml) by replacing the version tags there. Keep that repository copy at the latest release's tags, for anyone who applies it from a checkout, and update it with the documentation examples after each release. It then verifies the published release with the public installer on both architectures. Forks publish to their own GitHub owner's namespace. Set both packages to public to allow anonymous pulls. [GHCR access](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
+On a version tag, the [release workflow](../.github/workflows/release.yml) builds each image once across native architecture and OS jobs. It publishes the tested images to GHCR and takes the standalone binaries from those same manager images. It attests the release files and the multi-architecture images with signed build provenance, lists the image digests in the `IMAGES` release file, and pins the manager image by digest in `runquill-k3s.yaml`, which it makes from [`deploy/k3s/runquill.yaml`](../deploy/k3s/runquill.yaml) by replacing the version tags there. It scans each published image on each architecture and both binaries with [Syft](https://github.com/anchore/syft), attaches the SPDX JSON SBOMs as `image-IMAGE-ARCH.spdx.json` (such as `image-runquill-runner-debian12-arm64.spdx.json`) and `runquill-linux-ARCH.spdx.json`, lists them in `SHA256SUMS`, and attests each one against its binary or the platform image that a pull of the multi-architecture tag resolves to. Keep that repository copy at the latest release's tags, for anyone who applies it from a checkout, and update it with the documentation examples after each release. It then verifies the published release with the public installer on both architectures. Forks publish to their own GitHub owner's namespace. Set both packages to public to allow anonymous pulls. [GHCR access](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
+
+### Release candidates
+
+Publish a candidate before each release by tagging the commit with a suffix:
+
+```sh
+git tag -a v1.1.0-rc.1 -m "Release v1.1.0-rc.1"
+git push origin v1.1.0-rc.1
+```
+
+A tag with a suffix is published as a GitHub prerelease, after the same checks, builds, attestations and SBOMs as a release. The workflow then installs it with the public installer on both architectures and rehearses an upgrade to it from the previous full release. Nothing picks a prerelease unless asked: `install.sh` without `--version` and the `releases/latest/download/install.sh` links in the documentation follow GitHub's latest release, which is never a prerelease, upgrade rehearsals start only from full releases, and the workflow pushes no floating image tag such as `latest`. Install a candidate with `sh install.sh --version v1.1.0-rc.1`. Leave `deploy/k3s/runquill.yaml` and the documentation examples at the latest release.
+
+Fix a problem in a new candidate, `-rc.2`, on the fixed commit. Once a candidate is verified, tag the same commit with the release version:
+
+```sh
+git tag -a v1.1.0 -m "Release v1.1.0" 'v1.1.0-rc.1^{commit}'
+git push origin v1.1.0
+```
+
+The workflow builds the release again from that commit rather than copying the candidate's images. The binary and the manager image carry their version, which `runquill --version` reports and the workflow checks against the tag, so their digests differ from the candidate's. Check that the provenance of both names the same commit:
+
+```sh
+commit=$(git rev-parse 'v1.1.0^{commit}')
+for tag in v1.1.0-rc.1 v1.1.0; do
+  gh attestation verify "oci://ghcr.io/yakisoba0728/runquill:$tag" --repo yakisoba0728/Runquill --source-digest "$commit"
+done
+```
 
 ## Dependency updates
 

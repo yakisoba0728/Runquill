@@ -103,6 +103,13 @@ gh attestation verify runquill-linux-amd64 --repo yakisoba0728/Runquill
 gh attestation verify oci://ghcr.io/yakisoba0728/runquill:VERSION --repo yakisoba0728/Runquill
 ```
 
+Releases after v1.0.0 also attach an SPDX JSON SBOM for each binary, as `runquill-linux-ARCH.spdx.json`, and for each image on each architecture, as `image-IMAGE-ARCH.spdx.json`, each with a signed SBOM attestation. Check one by its predicate type. For an image, name the architecture tag, which is the image that `VERSION` resolves to on that architecture:
+
+```sh
+gh attestation verify runquill-linux-amd64 --repo yakisoba0728/Runquill --predicate-type https://spdx.dev/Document/v2.3
+gh attestation verify oci://ghcr.io/yakisoba0728/runquill:VERSION-amd64 --repo yakisoba0728/Runquill --predicate-type https://spdx.dev/Document/v2.3
+```
+
 1. Open the browser link printed by `setup`, `http://127.0.0.1:PORT/?key=…`. The `key` is a secret for this setup session, and the setup pages refuse requests without it, so keep the link private. `setup --panel` and the installer's `--panel` and `--organization` options print the same kind of link. If your browser is on another machine, use the SSH port-forwarding instructions printed by the command.
 2. In GitHub, approve creation of the private App. `setup` saves `.env` and `github-app.pem` with permissions `0600` and prints an installation link.
 3. Follow the link and install the App on your personal account with **All repositories** access so Runquill can discover new private repositories.

@@ -31,7 +31,34 @@ CGO_ENABLED=0 go build -o runquill .
 
 [CI](../.github/workflows/ci.yml)는 Go 점검을 amd64와 arm64 네이티브 이미지 빌드, 중첩 Docker 검증과 병렬로 실행합니다. amd64 런타임 점검에서는 K3s도 실행해 호스트 정비, 러너 배정, Pod와 Secret 정리를 확인합니다. 러너 이미지나 그 빌드 워크플로가 바뀌면 추가 OS 빌드 4개도 실행합니다. 별도 작업이 actionlint와 zizmor로 워크플로를 검사하고, amd64 이미지 작업은 빌드한 매니저와 러너 이미지를 Trivy로 스캔합니다. 기반 이미지는 이 저장소 밖에서 바뀌므로, 스캔은 수정판이 있는 HIGH·CRITICAL 취약점을 작업 요약에 보고만 하고 빌드를 실패시키지 않습니다. 관리자와 뷰어에 별도 GitHub 계정을 쓰는 [OAuth 검증](../internal/app/panel_live_oauth_test.go)은 전용 OAuth 앱을 준비해 실행할 수 있습니다.
 
-버전 태그를 올리면 [릴리스 워크플로](../.github/workflows/release.yml)가 아키텍처와 OS별 네이티브 작업에서 각 이미지를 한 번씩 빌드합니다. 테스트한 이미지를 GHCR에 게시하고, 단독 실행 파일은 같은 매니저 이미지에서 꺼냅니다. 릴리스 파일과 다중 아키텍처 이미지에는 서명된 빌드 출처 증명을 붙이고, 이미지 digest를 릴리스 파일 `IMAGES`에 나열하며, [`deploy/k3s/runquill.yaml`](../deploy/k3s/runquill.yaml)의 버전 태그를 바꿔 만든 `runquill-k3s.yaml`에서는 매니저 이미지를 digest로 고정합니다. 체크아웃에서 바로 적용하는 사용자를 위해 저장소 사본은 최신 릴리스 태그로 유지하고, 릴리스마다 문서 예시와 함께 갱신합니다. 그런 다음 두 아키텍처에서 공개 설치 스크립트로 게시된 릴리스를 검증합니다. 포크는 자기 GitHub 소유자의 네임스페이스에 게시합니다. 익명으로 받을 수 있게 하려면 두 패키지를 공개로 바꿉니다. [GitHub Container registry 접근](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
+버전 태그를 올리면 [릴리스 워크플로](../.github/workflows/release.yml)가 아키텍처와 OS별 네이티브 작업에서 각 이미지를 한 번씩 빌드합니다. 테스트한 이미지를 GHCR에 게시하고, 단독 실행 파일은 같은 매니저 이미지에서 꺼냅니다. 릴리스 파일과 다중 아키텍처 이미지에는 서명된 빌드 출처 증명을 붙이고, 이미지 digest를 릴리스 파일 `IMAGES`에 나열하며, [`deploy/k3s/runquill.yaml`](../deploy/k3s/runquill.yaml)의 버전 태그를 바꿔 만든 `runquill-k3s.yaml`에서는 매니저 이미지를 digest로 고정합니다. 게시한 이미지를 아키텍처마다, 그리고 두 실행 파일을 [Syft](https://github.com/anchore/syft)로 스캔해 SPDX JSON SBOM을 `image-IMAGE-ARCH.spdx.json`(예: `image-runquill-runner-debian12-arm64.spdx.json`)과 `runquill-linux-ARCH.spdx.json`으로 첨부하고 `SHA256SUMS`에 넣습니다. 각 SBOM은 해당 실행 파일이나, 다중 아키텍처 태그를 받을 때 그 아키텍처에서 선택되는 플랫폼 이미지에 대해 증명을 붙입니다. 체크아웃에서 바로 적용하는 사용자를 위해 저장소 사본은 최신 릴리스 태그로 유지하고, 릴리스마다 문서 예시와 함께 갱신합니다. 그런 다음 두 아키텍처에서 공개 설치 스크립트로 게시된 릴리스를 검증합니다. 포크는 자기 GitHub 소유자의 네임스페이스에 게시합니다. 익명으로 받을 수 있게 하려면 두 패키지를 공개로 바꿉니다. [GitHub Container registry 접근](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
+
+### 릴리스 후보
+
+릴리스마다 먼저 커밋에 접미사가 붙은 태그를 달아 후보를 게시합니다.
+
+```sh
+git tag -a v1.1.0-rc.1 -m "Release v1.1.0-rc.1"
+git push origin v1.1.0-rc.1
+```
+
+접미사가 있는 태그는 릴리스와 같은 점검, 빌드, 증명, SBOM을 거쳐 GitHub prerelease로 게시됩니다. 그런 다음 워크플로가 두 아키텍처에서 공개 설치 스크립트로 설치해 보고, 직전 정식 릴리스에서 이 후보로 업그레이드하는 리허설을 합니다. 따로 지정하지 않으면 prerelease를 고르는 곳은 없습니다. `--version` 없는 `install.sh`와 문서의 `releases/latest/download/install.sh` 링크는 GitHub의 최신 릴리스를 따르는데 prerelease는 최신 릴리스가 되지 않습니다. 업그레이드 리허설도 정식 릴리스에서만 시작하고, 워크플로는 `latest` 같은 움직이는 이미지 태그를 올리지 않습니다. 후보는 `sh install.sh --version v1.1.0-rc.1`로 설치합니다. `deploy/k3s/runquill.yaml`과 문서 예시는 최신 릴리스에 그대로 둡니다.
+
+문제를 고쳤다면 고친 커밋에 새 후보 `-rc.2`를 게시합니다. 후보를 검증했다면 같은 커밋에 릴리스 버전 태그를 답니다.
+
+```sh
+git tag -a v1.1.0 -m "Release v1.1.0" 'v1.1.0-rc.1^{commit}'
+git push origin v1.1.0
+```
+
+워크플로는 후보의 이미지를 복사하지 않고 그 커밋에서 릴리스를 다시 빌드합니다. 실행 파일과 매니저 이미지에는 버전이 들어 있고, `runquill --version`이 보여 주는 이 값을 워크플로가 태그와 대조하므로 다이제스트가 후보와 달라집니다. 두 출처 증명이 같은 커밋을 가리키는지 확인합니다.
+
+```sh
+commit=$(git rev-parse 'v1.1.0^{commit}')
+for tag in v1.1.0-rc.1 v1.1.0; do
+  gh attestation verify "oci://ghcr.io/yakisoba0728/runquill:$tag" --repo yakisoba0728/Runquill --source-digest "$commit"
+done
+```
 
 ## 의존성 업데이트
 
