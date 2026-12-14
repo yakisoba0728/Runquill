@@ -79,8 +79,8 @@ func doctor(ctx context.Context, out io.Writer, repo string, asJSON bool) error 
 		}
 		switch fleet := saved.runners.runtime.(type) {
 		case *dockerFleet:
-			reportDoctorPools(saved.runners.pools, info)
-			checkConfiguredDockerFleet(ctx, fleet, report, info)
+			reportDoctorPools(saved.runners.pools, info, warn)
+			checkConfiguredDockerFleet(ctx, fleet, report, info, warn)
 		case *kubeRunners:
 			fleet.check(ctx, report)
 		}
@@ -327,23 +327,28 @@ func checkDockerFleet(ctx context.Context, image, mirror string, report func(str
 		report("Docker worker pools", poolErr)
 	}
 	if poolErr == nil {
-		reportDoctorPools(pools, info)
+		reportDoctorPools(pools, info, warn)
 	}
 	fleet.recordPrivilegeRequests(pools)
-	checkConfiguredDockerFleet(ctx, fleet, report, info)
+	checkConfiguredDockerFleet(ctx, fleet, report, info, warn)
 }
 
-func reportDoctorPools(pools workerPools, info func(string)) {
+func reportDoctorPools(pools workerPools, info, warn func(string)) {
 	if len(pools) == 0 {
 		pools = workerPools{defaultWorkerPool: {}}
 	}
 	for _, name := range slices.Sorted(maps.Keys(pools)) {
 		pool := pools[name]
-		info(fmt.Sprintf("worker pool %q: cache=%t, %s%s", name, pool.Cache, describeWarmSchedule(pool), describeRunnerSizes(pool)))
+		line := fmt.Sprintf("worker pool %q: cache=%t, %s%s", name, pool.Cache, describeWarmSchedule(pool), describeRunnerSizes(pool))
+		if pool.Egress != nil {
+			line += fmt.Sprintf(", egress allowlist of %d hosts and the GitHub endpoints", len(pool.Egress.Allow))
+		}
+		info(line)
 	}
+	checkExperimentalPools(pools, warn)
 }
 
-func checkConfiguredDockerFleet(ctx context.Context, fleet *dockerFleet, report func(string, error), info func(string)) {
+func checkConfiguredDockerFleet(ctx context.Context, fleet *dockerFleet, report func(string, error), info, warn func(string)) {
 	for _, target := range fleet.hosts {
 		targetReport := report
 		if len(fleet.hosts) > 1 || target.host != "" {
@@ -356,6 +361,9 @@ func checkConfiguredDockerFleet(ctx context.Context, fleet *dockerFleet, report 
 			}
 		} else {
 			checkDocker(ctx, target, fleet.images, targetReport)
+			if target.egress != nil {
+				checkEgress(ctx, target, fleet.images, targetReport, warn)
+			}
 		}
 	}
 	if len(fleet.hosts) > 1 {

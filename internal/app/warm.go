@@ -83,6 +83,12 @@ func (d docker) warmPlan(ctx context.Context) (runnerCreate, string, error) {
 	if err != nil {
 		return runnerCreate{}, "", err
 	}
+	if d.egress != nil {
+		// The proxy address is part of the key, so warm runners behind a replaced proxy are replaced too.
+		if d.egressRoute, err = d.ensureEgress(ctx); err != nil {
+			return runnerCreate{}, "", fmt.Errorf("start the egress proxy of worker pool %q: %w", d.pool, err)
+		}
+	}
 	plan := d.createPlan(engine, "", "", "", unprivileged)
 	wait := "RUNQUILL_JIT_WAIT=" + strconv.Itoa(int((d.warmMaxIdle + warmExitGrace).Seconds()))
 	last := len(plan.create) - 1

@@ -150,13 +150,33 @@ test.describe("settings", () => {
     await page.goto("./#/admin/settings");
     const runtime = page.getByRole("combobox", { name: /^Container runtime/ });
     await expect(runtime).toContainText("Engine default");
-    await expect(page.locator("label", { has: page.getByText("Experimental", { exact: true }) })).toContainText("Container runtime");
+    await expect(page.locator("label", { has: page.getByText("Experimental", { exact: true }) }).first()).toContainText("Container runtime");
     await runtime.click();
     await page.getByRole("option", { name: /^sysbox-runc/ }).click();
     await expect(saveBar(page)).toContainText("Unsaved changes: 1");
     await page.keyboard.press("ControlOrMeta+s");
     await expect(saveBar(page)).toContainText('Not saved: worker pool "build": the sysbox-runc runtime needs a rootful Docker engine');
     expect((bodies[0].worker_pools as Record<string, unknown>).build).toMatchObject({ runtime: "sysbox-runc" });
+  });
+
+  test("the experimental egress allowlist turns on, takes hosts and saves them", async ({ page }) => {
+    await startLive(page, "admin");
+    const bodies: Record<string, unknown>[] = [];
+    await page.route("**/api/settings", (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ json: settings() });
+      bodies.push(route.request().postDataJSON());
+      return text(route, 400, 'worker pool "build": invalid egress host "bad_host": use a host name such as registry.npmjs.org, a wildcard such as *.docker.io, or an IP address');
+    });
+    await page.goto("./#/admin/settings");
+    const allow = page.getByRole("textbox", { name: /^Egress allowlist/ });
+    await expect(allow).toBeDisabled();
+    await expect(page.locator("label", { has: page.getByText("Experimental", { exact: true }) }).last()).toContainText("Egress allowlist");
+    await page.getByRole("checkbox", { name: "Limit runner egress" }).click();
+    await allow.fill("registry.npmjs.org\n*.docker.io\nbad_host");
+    await expect(saveBar(page)).toContainText("Unsaved changes: 1");
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(saveBar(page)).toContainText('Not saved: worker pool "build": invalid egress host "bad_host"');
+    expect((bodies[0].worker_pools as Record<string, unknown>).build).toMatchObject({ egress: { allow: ["registry.npmjs.org", "*.docker.io", "bad_host"] } });
   });
 
   test("a native check stops the save before any request", async ({ page }) => {

@@ -31,7 +31,15 @@ type workerClient struct {
 	target   docker
 	client   *http.Client
 	last     *workerResult
+	// egressImage is the manager image this worker runs egress proxies from.
+	egressImage string
+	// egressKeep is the proxy and network of the last start task, which a sweep keeps.
+	egressKeep egressKeep
+	// egressSwept is false until the first sweep; egressUsed is set once a task had an egress allowlist.
+	egressSwept, egressUsed bool
 }
+
+type egressKeep struct{ proxy, network string }
 
 func workerCommand(ctx context.Context, args []string) error {
 	if len(args) > 0 && args[0] == "enroll" {
@@ -64,6 +72,10 @@ func workerCommand(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	egressImage, err := egressProxyImage(os.Getenv)
+	if err != nil {
+		return err
+	}
 	warnExperimental(false)
 	target := docker{image: image, worker: *name, mirror: mirror}
 	var failures []error
@@ -80,7 +92,7 @@ func workerCommand(ctx context.Context, args []string) error {
 		return err
 	}
 	client := &workerClient{endpoint: endpoint, token: token, engine: engine, session: rand.Text(), target: target,
-		client: workerHTTPClient(),
+		client: workerHTTPClient(), egressImage: egressImage,
 	}
 	slog.Info("worker started", "host", workerHostPrefix+*name)
 	return client.run(ctx)
@@ -227,7 +239,38 @@ func (c *workerClient) exchange(ctx context.Context) error {
 	if err != nil {
 		slog.Warn("worker runner operation failed", "operation", task.Operation, "runner", task.Name, "error", err)
 	}
+	c.sweepEgress(ctx, task)
 	return nil
+}
+
+// sweepEgress removes egress proxies and networks this worker no longer uses: after its first task, which
+// cleans up after an earlier worker process, and after every task once it has started an egress pool's
+// runner. The manager sweeps only local and SSH hosts.
+func (c *workerClient) sweepEgress(ctx context.Context, task workerTask) {
+	if task.Operation == "start" {
+		c.egressKeep = egressKeep{}
+		if task.Egress != nil {
+			target := c.egressTarget(task.Egress)
+			c.egressKeep, c.egressUsed = egressKeep{target.egressProxyName(), target.egressNetwork()}, true
+		}
+	}
+	if c.egressSwept && !c.egressUsed {
+		return
+	}
+	c.egressSwept = true
+	sweep, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if err := c.target.sweepEgress(sweep, c.egressKeep.proxy, c.egressKeep.network); err != nil && ctx.Err() == nil {
+		slog.Warn("remove unused egress proxies", "error", err)
+	}
+}
+
+// egressTarget is the worker's engine set up for a pool's egress allowlist.
+func (c *workerClient) egressTarget(egress *workerEgress) docker {
+	target := c.target
+	target.pool = egress.Pool
+	target.egress = &egressConfig{allow: egress.Allow, image: c.egressImage}
+	return target
 }
 
 // workerTaskDeadline measures a ttl_ms task from its receipt on the worker's clock. Older managers
@@ -277,6 +320,10 @@ func (c *workerClient) apply(ctx context.Context, task workerTask, received time
 		return errors.New("runner already exists in an uncertain state")
 	}
 	target := c.target
+	if task.Egress != nil {
+		target = c.egressTarget(task.Egress)
+		logExperimentalFeatures(slog.Default(), &experimentalLogged, experimentalEgress(task.Egress.Pool))
+	}
 	target.cpus, target.memoryMiB, target.pidsLimit = task.CPUs, task.MemoryMiB, task.PidsLimit
 	target.unprivileged, target.cache, target.runtime = task.Unprivileged, task.CacheRepository > 0, task.Runtime
 	start := withRunnerRepository(ctx, task.CacheRepository)

@@ -333,9 +333,9 @@ Runquill 문서에서 설명하는 기능은 Go 테스트로 확인하며, CI의
 - 비공개 레지스트리에서 러너 이미지 받기
 - 아웃바운드 `agent://` 워커에서의 러너 OS 선택(`os__NAME__`)
 
-`RUNQUILL_ELASTIC=apply`나 `RUNQUILL_CONTAINER_ENGINE=podman`으로 실험 기능을 켜면 Runquill이 시작할 때 경고 로그를 한 번 남기고, `runquill doctor`도 각각을 경고 항목으로 보여 줍니다.
+`RUNQUILL_ELASTIC=apply`, `RUNQUILL_CONTAINER_ENGINE=podman`, 워커 풀의 [`egress`](workers.ko.md#러너-외부-접속-제한)로 실험 기능을 켜면 Runquill이 시작할 때 경고 로그를 한 번 남기고, `runquill doctor`도 각각을 경고 항목으로 보여 줍니다. 패널이 `egress`를 설정한 풀을 저장할 때도 매니저가 경고를 남깁니다.
 
-러너 이미지 자동 받기와 실제 Docker에서의 정리, 다섯 가지 OS 변형의 러너 실행, 저장소별 도구 캐시 디렉터리 유지는 개발자 컴퓨터의 실제 Docker로 확인했지만 운영 환경에서는 아직 확인하지 않았습니다.
+러너 이미지 자동 받기와 실제 Docker에서의 정리, 다섯 가지 OS 변형의 러너 실행, 저장소별 도구 캐시 디렉터리 유지, rootful Docker에서 외부 접속 프록시 뒤의 Docker-in-Docker 러너는 개발자 컴퓨터의 실제 Docker로 확인했지만 운영 환경에서는 아직 확인하지 않았습니다.
 
 암호화된 예약 백업의 업로드와 복구는 인증을 켠 로컬 SeaweedFS에서 확인했습니다. [S3 검증 테스트](backups.ko.md#s3-호환-스토리지에-업로드)
 

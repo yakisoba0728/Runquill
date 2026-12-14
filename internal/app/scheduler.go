@@ -205,6 +205,14 @@ func (s *scheduler) tickFleet(ctx context.Context, now time.Time, state *operati
 	if s.panel != nil {
 		s.panel.capture(ctx, s.queue, hosts, occupied, s.limit, s.pools, nil)
 	}
+	if sweeper, ok := unwrapRuntime(s.runtime).(egressSweeper); ok {
+		// After launches and warm runners, so a proxy is never removed while a runner is being started.
+		defer func() {
+			if ctx.Err() == nil {
+				sweeper.sweepEgress(ctx, hosts, now)
+			}
+		}()
+	}
 	warm, keepsWarm := unwrapRuntime(s.runtime).(warmRuntime)
 	if err := s.alerts.observe(ctx, s.queue, fleetObservation{hosts: hosts, unassigned: occupied, limit: s.limit,
 		pools: s.pools, warm: keepsWarm, capped: s.capped(), now: now}); err != nil && ctx.Err() == nil {

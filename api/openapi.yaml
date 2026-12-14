@@ -937,6 +937,11 @@ components:
           description: Runner sizes jobs in this pool may select with size__SIZE__ in their label, by name (1 to 32 lowercase letters, digits or hyphens). A runner of any size takes one slot. Absent or empty defines none.
           additionalProperties:
             $ref: '#/components/schemas/RunnerSize'
+        egress:
+          oneOf:
+            - $ref: '#/components/schemas/WorkerPoolEgress'
+            - type: 'null'
+          description: Experimental. Puts the pool's runners on an internal network and sends their traffic through an allowlist proxy on each Docker host. Runners reach only the listed hosts and the GitHub endpoints the runner needs, which Runquill adds. Absent keeps the engine's default network. Kubernetes mode refuses it.
     RunnerSize:
       type: object
       additionalProperties: false
@@ -949,6 +954,17 @@ components:
           type: integer
           format: int64
           description: Memory for each runner of this size, at least 6 MiB.
+    WorkerPoolEgress:
+      type: object
+      additionalProperties: false
+      required: [allow]
+      properties:
+        allow:
+          type: [array, 'null']
+          maxItems: 128
+          description: Host names the runners may reach, such as registry.npmjs.org, wildcards such as *.docker.io, which match every name below docker.io but not docker.io itself, or IP addresses. Empty allows only the GitHub endpoints.
+          items:
+            type: string
     WarmScheduleWindow:
       type: object
       additionalProperties: false

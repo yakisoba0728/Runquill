@@ -40,6 +40,9 @@ func configureRunnerRuntime(image string) (runnerConfiguration, error) {
 		fleet.recordPrivilegeRequests(pools)
 		return runnerConfiguration{runtime: fleet, kind: "docker", hostCount: len(fleet.hosts), hostLimits: limits, pools: pools, images: images}, nil
 	case "kubernetes":
+		if poolsSetEgress(os.Getenv("RUNQUILL_WORKER_POOLS")) {
+			return runnerConfiguration{}, errors.New("worker pool egress allowlists need Docker hosts and are not supported in Kubernetes mode; unset RUNQUILL_WORKER_POOLS")
+		}
 		if env("RUNQUILL_DOCKER_HOSTS", "local") != "local" || os.Getenv("RUNQUILL_DOCKER_HOST_LIMITS") != "" || os.Getenv("RUNQUILL_WORKER_POOLS") != "" {
 			return runnerConfiguration{}, errors.New("unset Docker host and worker pool settings for Kubernetes mode")
 		}

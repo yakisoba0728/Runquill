@@ -143,6 +143,11 @@ jobs:
         run: |
           docker pull "$RUNQUILL_TEST_DOCKER_ALTERNATE_IMAGE"
           go test ./internal/app -run '^(TestOutboundWorkerEnrollmentOnDocker|TestDockerRunnerToolCache)$' -v -timeout 8m
+      - name: Exercise the runner egress allowlist
+        env:
+          RUNQUILL_TEST_DOCKER_IMAGE: runquill-runner:ci
+          RUNQUILL_TEST_EGRESS_PROXY_IMAGE: runquill-manager:ci
+        run: go test ./internal/app -run '^TestDockerEgressRunner$' -v -timeout 7m
       - name: Exercise the K3s runner lifecycle and host maintenance
         if: matrix.arch == 'amd64'
         run: |

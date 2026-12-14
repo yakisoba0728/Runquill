@@ -333,9 +333,9 @@ The Go tests cover the features described in the Runquill documentation, and CI 
 - runner image pulls from private registries
 - runner OS selection (`os__NAME__`) with outbound `agent://` workers
 
-Runquill logs a warning once at startup when `RUNQUILL_ELASTIC=apply` or `RUNQUILL_CONTAINER_ENGINE=podman` turns on an experimental feature, and `runquill doctor` lists each as a warning.
+Runquill logs a warning once at startup when `RUNQUILL_ELASTIC=apply`, `RUNQUILL_CONTAINER_ENGINE=podman` or a worker pool's [`egress`](workers.md#limit-runner-egress) turns on an experimental feature, and `runquill doctor` lists each as a warning. The manager also warns when the panel saves a pool with `egress`.
 
-Automatic runner image pulls and the cleanup against real Docker, all five OS variants started as runners, and the tool cache directory persisting per repository have been exercised on a developer machine, but not yet on a production fleet.
+Automatic runner image pulls and the cleanup against real Docker, all five OS variants started as runners, the tool cache directory persisting per repository, and a Docker-in-Docker runner behind the egress proxy on rootful Docker have been exercised on a developer machine, but not yet on a production fleet.
 
 Sealed scheduled uploads and restores have been exercised against an authenticated local SeaweedFS service. [S3 smoke test](backups.md#upload-to-s3-compatible-storage)
 

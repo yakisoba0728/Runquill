@@ -81,13 +81,14 @@ RUNQUILL_WORKER_POOLS='{"lint":{"hosts":["local"],"privileged":false,"cache":tru
 - `cache: true`는 `runquill-cache-<저장소 ID>`라는 Docker 볼륨을 `/home/runner/.cache`에 마운트합니다. 같은 호스트의 같은 저장소 작업은 패키지와 빌드 도구 캐시를 공유하며, 러너가 이 볼륨으로 옮기는 npm, Go 모듈, NuGet, Bun 캐시도 여기에 포함됩니다. `RUNNER_TOOL_CACHE` 경로인 `/home/runner/.cache/tools`에는 저장소, 이미지 ID, 플랫폼별 볼륨을 따로 마운트하므로 `actions/setup-*`가 받은 도구는 같은 이미지를 쓰는 작업에서 재사용합니다. 각 호스트는 자체 볼륨을 유지합니다. 로컬과 SSH 호스트에서는 매니저가 30일 동안 러너가 쓰지 않은 볼륨을 삭제합니다. 목록은 `docker volume ls -f label=io.runquill.cache=1`로 확인합니다. [도구 캐시와 정리](runner-images.ko.md#도구-캐시) · [Docker 빌드 레이어 캐시](workflows.ko.md#다음-작업에서-docker-빌드-레이어-재사용)
 - `cache_writes`는 `cache: true` 풀에서 공유 캐시 볼륨을 쓸 작업을 정합니다. `all`은 모든 작업이 읽고 쓰게 합니다. `default_branch`는 기본 브랜치 실행에만 공유 캐시를 주고, 나머지 작업은 빈 캐시로 시작합니다. 생략하면 비공개 저장소는 `all`, 공개 저장소는 `default_branch`를 씁니다. [공유 캐시 보호](#공유-캐시-보호)
 - `runtime`은 실험 기능입니다. `sysbox-runc`로 설정하면 풀의 러너를 Sysbox에서 시작하므로 Docker-in-Docker가 `--privileged` 없이 실행됩니다. 생략하면 엔진의 기본 런타임을 씁니다. [특권 없이 Docker-in-Docker 실행](#특권-없이-docker-in-docker-실행)
+- `egress`는 실험 기능입니다. `{"allow":["registry.npmjs.org","*.docker.io"]}`처럼 설정하면 Docker 워커에 있는 풀의 러너가 프록시를 거쳐 그 호스트와 GitHub에만 접속합니다. 생략하면 기본 네트워크를 씁니다. [러너 외부 접속 제한](#러너-외부-접속-제한)
 - `max_per_repository`는 해당 풀에서 저장소 하나가 사용할 수 있는 러너 수를 제한하며, 그 풀에서는 `RUNQUILL_MAX_PER_REPOSITORY`보다 우선합니다. 둘 다 없으면 저장소 하나가 빈 슬롯을 모두 쓸 수 있습니다.
 - `images`는 풀의 작업이 `os__NAME__`으로 고를 수 있는 [러너 OS](workflows.ko.md#러너-os-선택) 이름 목록입니다. 생략하면 모든 이름을 허용합니다.
 - `sizes`는 풀의 작업이 `size__NAME__`으로 고를 수 있는 [러너 크기](#작업마다-더-크거나-작은-러너-쓰기)와 각 크기의 `cpus`, `memory_mib`입니다.
 
-`privileged: false`, `cache: true`, `cache_writes`, `runtime` 중 하나를 설정한 풀의 [아웃바운드 워커](outbound-workers.ko.md)는 매니저와 같은 Runquill 릴리스를 실행해야 합니다. 이전 버전 에이전트는 이 설정이 담긴 러너 작업을 거부하므로 매니저와 함께 워커도 업그레이드하세요. [`keep_failed_minutes`와 `keep_failed_max`](#실패한-러너를-디버깅용으로-남겨-두기)는 업그레이드가 필요 없습니다. 러너를 남길지는 매니저가 정하며 이 값을 워커에 보내지 않습니다.
+`privileged: false`, `cache: true`, `cache_writes`, `runtime`, `egress` 중 하나를 설정한 풀의 [아웃바운드 워커](outbound-workers.ko.md)는 매니저와 같은 Runquill 릴리스를 실행해야 합니다. 이전 버전 에이전트는 이 설정이 담긴 러너 작업을 거부하므로 매니저와 함께 워커도 업그레이드하세요. [`keep_failed_minutes`와 `keep_failed_max`](#실패한-러너를-디버깅용으로-남겨-두기)는 업그레이드가 필요 없습니다. 러너를 남길지는 매니저가 정하며 이 값을 워커에 보내지 않습니다.
 
-관리자 패널의 풀 편집기에서 Docker-in-Docker, 공유 캐시, 실험 기능인 컨테이너 런타임, 허용할 러너 OS 이름, [러너 크기](#작업마다-더-크거나-작은-러너-쓰기), `warm`, `warm_max_idle_minutes`, `warm_schedule`, `warm_timezone`, `keep_failed_minutes`, `keep_failed_max`를 설정할 수 있습니다. 저장할 때 `cache_writes`와 `max_per_repository` 값은 유지됩니다. 패널에서 설정을 한 번 저장하면 그 값이 `RUNQUILL_WORKER_POOLS`보다 우선합니다.
+관리자 패널의 풀 편집기에서 Docker-in-Docker, 공유 캐시, 실험 기능인 컨테이너 런타임과 외부 접속 허용 목록, 허용할 러너 OS 이름, [러너 크기](#작업마다-더-크거나-작은-러너-쓰기), `warm`, `warm_max_idle_minutes`, `warm_schedule`, `warm_timezone`, `keep_failed_minutes`, `keep_failed_max`를 설정할 수 있습니다. 저장할 때 `cache_writes`와 `max_per_repository` 값은 유지됩니다. 패널에서 설정을 한 번 저장하면 그 값이 `RUNQUILL_WORKER_POOLS`보다 우선합니다.
 
 ### 공유 캐시 보호
 
@@ -173,6 +174,30 @@ runs-on: ${{ format('runquill-{0}-{1}-pool__build__size__large__compile', github
 - 아웃바운드 워커는 업그레이드할 필요가 없습니다. 러너 작업은 크기의 한도를 풀 한도와 같은 필드에 담아 보냅니다.
 - `RUNQUILL_WORKER_POOLS`가 없을 때와 워커 풀을 쓰지 않는 K3s에서는 `size__NAME__`이 아무것도 고르지 않고, 작업은 평소 한도로 실행됩니다. `runquill workflow check`는 풀에 없는 크기를 경고합니다.
 - 패널의 **사용량** 화면은 리소스 적정성을 풀과 크기별로 묶어 보여 주며, 관리자는 제안을 그 크기에 바로 적용할 수 있습니다. [리소스 적정성](panel.ko.md#리소스-적정성)
+
+### 러너 외부 접속 제한
+
+**실험 기능입니다.** 풀에 `egress`를 설정하면 그 풀의 러너는 목록에 적은 호스트와 러너에 필요한 GitHub 엔드포인트에만 접속할 수 있습니다. 설정하지 않은 풀은 엔진의 기본 네트워크를 그대로 씁니다.
+
+```dotenv
+RUNQUILL_WORKER_POOLS='{"build":{"hosts":["local"],"egress":{"allow":["registry.npmjs.org","*.docker.io","*.docker.com"]}}}'
+```
+
+패널에서는 풀 편집기에서 **러너 외부 접속 제한**을 켜고 **외부 접속 허용 목록**에 한 줄에 호스트 하나씩 적습니다.
+
+- 항목은 `registry.npmjs.org` 같은 호스트 이름, `*.docker.io` 같은 와일드카드, 또는 IP 주소입니다. 와일드카드는 모든 하위 도메인과 일치하지만 그 이름 자체와는 일치하지 않습니다. `*.example.com`은 `a.example.com`과 `a.b.example.com`에 맞고 `example.com`에는 맞지 않습니다. 항목에는 포트를 적지 않으며, 허용한 호스트는 모든 포트로 접속할 수 있습니다. 풀마다 128개까지 적을 수 있습니다. 빈 목록이면 러너는 GitHub에만 접속합니다.
+- Runquill은 GitHub의 [self-hosted 러너가 접속하는 도메인](https://docs.github.com/en/actions/reference/runners/self-hosted-runners#accessible-domains-by-function) 중 러너 자신에게 필요한 것을 더합니다. `github.com`, `api.github.com`, `*.actions.githubusercontent.com`, `codeload.github.com`, 작업 요약·로그·아티팩트·캐시용 `*.blob.core.windows.net`, 러너 업데이트용 `objects.githubusercontent.com`, `objects-origin.githubusercontent.com`, `github-releases.githubusercontent.com`, `github-registry-files.githubusercontent.com`입니다. 작업이 쓴다면 GitHub Packages에는 `ghcr.io`, `*.pkg.github.com`, `pkg-containers.githubusercontent.com`을, Git LFS에는 `github-cloud.githubusercontent.com`과 `github-cloud.s3.amazonaws.com`을, 릴리스 파일 다운로드에는 `release-assets.githubusercontent.com`을 추가하세요. Docker Hub에는 `*.docker.io`, `*.docker.com`과 함께, 이미지 레이어를 내려주는 저장소도 필요합니다. 이 저장소는 워커가 있는 지역에 따라 `docker-images-prod.s3.dualstack.us-east-1.amazonaws.com`이나 `*.r2.cloudflarestorage.com` 아래의 호스트처럼 달라집니다. 이런 도메인 아래의 다른 버킷도 업로드를 받으므로 와일드카드 대신 `egress denied`에 나온 정확한 호스트를 추가하거나, [Docker Hub 미러](runner-images.ko.md#docker-hub-미러)를 거쳐 받으세요.
+- [GitHub Enterprise Server](install.ko.md#github-enterprise-server-사용)에서는 대신 `RUNQUILL_GITHUB_URL`의 호스트와 그 하위 도메인, API 호스트를 더합니다. 인스턴스가 쓰는 Actions 저장소를 추가하고, GitHub Connect로 GitHub.com의 액션을 쓴다면 `github.com`, `api.github.com`, `codeload.github.com`도 추가하세요. [GHES 러너 요구 사항](https://docs.github.com/en/enterprise-server@latest/actions/reference/runners/self-hosted-runners)
+- [Docker Hub 미러](runner-images.ko.md#docker-hub-미러)의 호스트도 더하므로 내부 Docker 데몬은 계속 미러를 거쳐 이미지를 받습니다.
+
+Runquill은 풀의 각 워커에 외부 경로가 없는 내부 Docker 네트워크 `runquill-egress-POOL`을 만들고, 이 네트워크와 기본 브리지에 함께 연결한 프록시 컨테이너 `runquill-egress-POOL-HASH`를 띄웁니다. 러너는 내부 네트워크에만 연결되어 외부 이름을 조회할 수 없으며, Actions 러너가 읽는 `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY=localhost,127.0.0.1,::1`을 소문자 이름으로도 받습니다. [러너의 프록시 변수](https://docs.github.com/en/actions/hosting-your-own-runners/managing-self-hosted-runners/using-a-proxy-server-with-self-hosted-runners) 프록시는 매니저 이미지의 `runquill egress-proxy`를 권한 없는 사용자와 읽기 전용 파일 시스템으로 실행합니다. 허용한 호스트로 가는 HTTPS는 터널로, 일반 HTTP는 전달하고, 나머지는 설명과 함께 `403`으로 거절합니다. 허용한 이름이라도 루프백과 링크 로컬 주소로는 연결하지 않으므로 작업이 이 프록시로 클라우드 메타데이터 서비스에 접속할 수 없습니다.
+
+- Docker-in-Docker에서는 내부 Docker 데몬이 프록시를 거쳐 이미지를 받고 빌드하며, 러너 이미지가 러너의 Docker CLI 설정에 프록시를 적어 두므로 작업 컨테이너, 서비스 컨테이너, `docker run` 컨테이너도 프록시 변수를 받습니다. 이전 릴리스의 러너 이미지에서는 이 컨테이너들이 변수를 받지 못해 외부로 나갈 수 없습니다. `http://search:9200`처럼 서비스 컨테이너를 이름과 HTTP로 부르는 작업은 그 이름을 `env`의 `no_proxy`와 `NO_PROXY`에 추가해야 합니다.
+- SSH, `git://`, 데이터베이스 클라이언트, `ping`처럼 프록시 변수를 쓰지 않는 도구는 외부에 연결할 수 없습니다. 허용한 호스트는 여전히 작업이 보내는 데이터를 받을 수 있고, `*.blob.core.windows.net` 아래의 어느 저장소 계정도 마찬가지입니다. 허용 목록은 작업이 어디에 연결하는지를 제한할 뿐, 거기로 무엇을 보내는지는 제한하지 않습니다.
+- Runquill은 워커에서 풀의 첫 러너를 시작할 때 네트워크와 프록시를 만들고 이후에는 재사용합니다. 프록시는 엔진과 함께 다시 시작합니다. 멈췄거나 네트워크에서 떨어진 프록시는 새로 띄웁니다. 허용 목록이나 프록시 이미지를 바꾸면 새 러너는 새 프록시를 쓰고, 미리 띄운 러너는 교체합니다. `local`과 `ssh://` 호스트에서는 매니저가 시작할 때와 10분마다, 현재 설정의 것이 아니면서 어느 러너도 쓰지 않는 프록시와, 더는 `egress`를 설정하지 않은 풀의 네트워크를 러너가 모두 끝난 뒤 지웁니다. 아웃바운드 워커는 러너 작업을 처리한 뒤 같은 정리를 합니다. 프록시에는 `io.runquill.egress=proxy`, 네트워크에는 `io.runquill.egress=network` 레이블이 붙습니다.
+- 프록시 이미지는 `RUNQUILL_EGRESS_PROXY_IMAGE`, 없으면 Compose가 시작한 `RUNQUILL_MANAGER_IMAGE`, 그것도 없으면 이 릴리스의 매니저 이미지입니다. 매니저는 러너 이미지와 함께 `local`과 `ssh://` 호스트에 이 이미지를 받습니다. 소스로 빌드한 `runquill-manager:local`이라면 SSH 워커에는 직접 빌드하거나 옮겨 두세요. [아웃바운드 워커](outbound-workers.ko.md)에는 워커 릴리스의 매니저 이미지를 받아 두거나 `runquill worker`에 `RUNQUILL_EGRESS_PROXY_IMAGE`를 설정합니다.
+- 프록시는 거절할 때마다 풀, 클라이언트, 메서드, 호스트, 포트와 함께 `egress denied`를 기록합니다. `docker logs runquill-egress-POOL-HASH`로 확인합니다. `runquill doctor`는 풀의 허용 목록 크기를 보여 주고, local·SSH 호스트마다 이미지와 프록시를 확인하며, 최근 24시간 동안 가장 많이 거절된 호스트를 경고로 알립니다. 풀을 실험 기능으로도 보고하며, 매니저는 시작할 때와 패널이 이런 풀을 저장한 뒤 경고를 기록합니다.
+- K3s는 워커 풀을 쓰지 않으며 `egress`를 거부합니다. 프록시는 rootful Docker에서 시험했으며 Podman과 rootless 엔진에서는 시험하지 않았습니다.
 
 ## 러너를 미리 띄워 두기
 

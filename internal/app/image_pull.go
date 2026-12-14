@@ -209,6 +209,17 @@ func (f *dockerFleet) imagePairs() []imagePair {
 		seen[key] = true
 		pairs = append(pairs, imagePair{target: host, image: host.image})
 	}
+	// An egress pool's hosts also need the manager image that runs its proxy.
+	for _, host := range f.hosts {
+		if host.egress == nil || host.agentName() != "" {
+			continue
+		}
+		key := imageKey{host.label(), host.egress.image}
+		if !seen[key] {
+			seen[key] = true
+			pairs = append(pairs, imagePair{target: host, image: host.egress.image})
+		}
+	}
 	// Catalogue images are pulled only on the hosts where a waiting job asked for them.
 	for _, key := range f.images.demanded(time.Now()) {
 		host, err := f.host(key.host)

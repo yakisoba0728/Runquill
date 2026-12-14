@@ -1,8 +1,11 @@
 package app
 
 import (
+	"fmt"
 	"log/slog"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -11,7 +14,7 @@ import (
 // output and has not been verified in a real environment. The docs mark the same features.
 type experimentalFeature struct {
 	Name    string // what the setting turns on
-	Setting string // the environment setting, as NAME=VALUE
+	Setting string // the environment setting, as NAME=VALUE, or the worker pool setting
 }
 
 func (f experimentalFeature) String() string {
@@ -32,6 +35,22 @@ func experimentalFeatures(getenv func(string) string, manager bool) []experiment
 	return features
 }
 
+// experimentalEgress is a worker pool's egress allowlist, from RUNQUILL_WORKER_POOLS or the panel.
+func experimentalEgress(pool string) []experimentalFeature {
+	return []experimentalFeature{{"runner egress allowlist", fmt.Sprintf("worker pool %q egress", pool)}}
+}
+
+// experimentalPoolFeatures returns the experimental settings of the worker pools.
+func experimentalPoolFeatures(pools workerPools) []experimentalFeature {
+	var features []experimentalFeature
+	for _, name := range slices.Sorted(maps.Keys(pools)) {
+		if pools[name].Egress != nil {
+			features = append(features, experimentalEgress(name)...)
+		}
+	}
+	return features
+}
+
 // experimentalLogged holds the settings already warned about, so a process warns about each one once.
 var experimentalLogged sync.Map
 
@@ -40,8 +59,18 @@ func warnExperimental(manager bool) {
 	logExperimental(slog.Default(), &experimentalLogged, os.Getenv, manager)
 }
 
+// warnExperimentalPools logs a warning for each experimental pool setting, once per process: at start and
+// when the panel saves a pool that turns one on.
+func warnExperimentalPools(pools workerPools) {
+	logExperimentalFeatures(slog.Default(), &experimentalLogged, experimentalPoolFeatures(pools))
+}
+
 func logExperimental(logger *slog.Logger, logged *sync.Map, getenv func(string) string, manager bool) {
-	for _, feature := range experimentalFeatures(getenv, manager) {
+	logExperimentalFeatures(logger, logged, experimentalFeatures(getenv, manager))
+}
+
+func logExperimentalFeatures(logger *slog.Logger, logged *sync.Map, features []experimentalFeature) {
+	for _, feature := range features {
 		if _, done := logged.LoadOrStore(feature.Setting, true); !done {
 			logger.Warn("experimental feature enabled; it has not been verified in a real environment",
 				"feature", feature.Name, "setting", feature.Setting)
@@ -52,6 +81,13 @@ func logExperimental(logger *slog.Logger, logged *sync.Map, getenv func(string) 
 // checkExperimentalSettings lists the experimental features the manager's environment turns on as doctor warnings.
 func checkExperimentalSettings(getenv func(string) string, warn func(string)) {
 	for _, feature := range experimentalFeatures(getenv, true) {
+		warn(feature.String())
+	}
+}
+
+// checkExperimentalPools lists the experimental worker pool settings as doctor warnings.
+func checkExperimentalPools(pools workerPools, warn func(string)) {
+	for _, feature := range experimentalPoolFeatures(pools) {
 		warn(feature.String())
 	}
 }

@@ -38,6 +38,9 @@ services:
       RUNQUILL_WORKER_ENROLLMENT_URL: ${RUNQUILL_WORKER_ENROLLMENT_URL:-}
       RUNQUILL_WORKER_PROXY_IP: ${RUNQUILL_WORKER_PROXY_IP:-}
       RUNQUILL_RUNNER_IMAGE: ${RUNQUILL_RUNNER_IMAGE:-runquill-runner:local}
+      # The image egress allowlist proxies run from; RUNQUILL_EGRESS_PROXY_IMAGE overrides it.
+      RUNQUILL_MANAGER_IMAGE: ${RUNQUILL_MANAGER_IMAGE:-runquill-manager:local}
+      RUNQUILL_EGRESS_PROXY_IMAGE: ${RUNQUILL_EGRESS_PROXY_IMAGE:-}
       RUNQUILL_KEY_FILE: /run/secrets/github-app-key
       RUNQUILL_BIND: 0.0.0.0
       RUNQUILL_DB: ${RUNQUILL_DB:-/data/runquill.sqlite3}

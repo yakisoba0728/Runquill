@@ -69,6 +69,31 @@ if [[ "${RUNQUILL_RUNNER_MODE:-dind}" == plain ]]; then
     ACTIONS_RUNNER_INPUT_JITCONFIG=$jit_config exec ./run.sh
 fi
 
+# A worker pool with an egress allowlist puts the runner on an internal network whose only way out is
+# the pool's proxy. dockerd reads HTTP_PROXY and HTTPS_PROXY from this environment for its pulls, and the
+# Docker CLI passes the proxy from its configuration to the job, service and build containers it creates.
+write_docker_proxy_config() {
+    local proxy=$RUNQUILL_EGRESS_PROXY bypass=${NO_PROXY:-} home config
+    if [[ ! "$proxy" =~ ^http://[][0-9A-Fa-f:.]+:[0-9]+$ || ! "$bypass" =~ ^[][0-9A-Za-z:.,*_-]*$ ]]; then
+        echo 'RUNQUILL_EGRESS_PROXY and NO_PROXY must hold the proxy address and host names Runquill sets' >&2
+        exit 1
+    fi
+    config=$(printf '{"proxies":{"default":{"httpProxy":"%s","httpsProxy":"%s","noProxy":"%s"}}}' "$proxy" "$proxy" "$bypass")
+    for home in /root /home/runner; do
+        if [[ -e "$home/.docker/config.json" ]]; then
+            echo "Keeping $home/.docker/config.json from the image; add the egress proxy to its \"proxies\" for containers that jobs start" >&2
+            continue
+        fi
+        install -d -m 0700 "$home/.docker"
+        printf '%s\n' "$config" >"$home/.docker/config.json"
+    done
+    chown -R runner:runner /home/runner/.docker
+}
+
+if [[ -n "${RUNQUILL_EGRESS_PROXY:-}" ]]; then
+    write_docker_proxy_config
+fi
+
 # VFS works when the outer Docker host also uses an overlay filesystem.
 docker_host=unix:///var/run/docker.sock
 dockerd_args=(--host="$docker_host" --storage-driver=vfs)

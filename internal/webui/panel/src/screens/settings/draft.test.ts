@@ -141,6 +141,25 @@ describe("settings draft", () => {
     expect(pools.lint).not.toHaveProperty("keep_failed_max");
   });
 
+  it("round-trips the experimental egress allowlist and leaves it absent when off", () => {
+    const loaded = settings();
+    loaded.policy.worker_pools!.lint.egress = { allow: ["registry.npmjs.org", "*.docker.io"] };
+    const draft = draftOf(loaded);
+    expect(draft.pools.map(({ egress, egressAllow }) => [egress, egressAllow])).toEqual([[false, ""], [true, "registry.npmjs.org\n*.docker.io"]]);
+    let pools = JSON.parse(JSON.stringify(settingsBody(draft).worker_pools));
+    expect(pools.build).not.toHaveProperty("egress");
+    expect(pools.lint.egress).toEqual({ allow: ["registry.npmjs.org", "*.docker.io"] });
+    Object.assign(draft.pools[0], { egress: true, egressAllow: " " });
+    Object.assign(draft.pools[1], { egress: false });
+    expect(listChanges(draftOf(loaded).pools, draft.pools)).toBe(2);
+    pools = JSON.parse(JSON.stringify(settingsBody(draft).worker_pools));
+    // On with no host: the runners reach GitHub only.
+    expect(pools.build.egress).toEqual({ allow: [] });
+    expect(pools.lint).not.toHaveProperty("egress");
+    draft.pools[0].egressAllow = "ghcr.io, *.docker.com\n\nregistry.npmjs.org";
+    expect(settingsBody(draft).worker_pools.build.egress).toEqual({ allow: ["ghcr.io", "*.docker.com", "registry.npmjs.org"] });
+  });
+
   it("drops empty warm, OS list and unrestricted repositories, and trims", () => {
     const draft = draftOf(settings());
     Object.assign(draft.pools[0], { warm: "", warmIdle: "0", images: " ", restrict: false, repositories: "o/x", name: " build " });

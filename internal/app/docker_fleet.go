@@ -28,6 +28,8 @@ type dockerFleet struct {
 	inspect imageCommand
 	// warm holds each host's warm runner backoff; set when the fleet is parsed.
 	warm *warmBackoff
+	// egressSweep spaces the removal of unused egress proxies and networks; set when the fleet is parsed.
+	egressSweep *egressSweepClock
 }
 
 type dockerHostSnapshot struct {
@@ -87,7 +89,7 @@ func parseDockerHosts(image, hosts, mirror string) (*dockerFleet, error) {
 	if err != nil {
 		return nil, err
 	}
-	fleet := &dockerFleet{warm: &warmBackoff{hosts: make(map[string]warmRetry)}}
+	fleet := &dockerFleet{warm: &warmBackoff{hosts: make(map[string]warmRetry)}, egressSweep: &egressSweepClock{}}
 	seen := make(map[string]bool)
 	for _, host := range strings.Split(hosts, ",") {
 		host = strings.TrimSpace(host)
@@ -329,6 +331,10 @@ func (f *dockerFleet) startOn(ctx context.Context, target, name, jit string) err
 		task := workerTask{Operation: "start", Name: name, JIT: jit,
 			Image: host.image, CPUs: host.cpus, MemoryMiB: host.memoryMiB, PidsLimit: host.pidsLimit, Unprivileged: host.unprivileged,
 			Runtime: host.runtime}
+		if host.egress != nil {
+			// The worker adds its own registry mirror and runs the proxy from its own manager image.
+			task.Egress = &workerEgress{Pool: host.pool, Allow: host.egress.allow}
+		}
 		if host.cache {
 			if task.CacheRepository, err = runnerCacheRepository(ctx); err != nil {
 				return err

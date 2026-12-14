@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 
@@ -64,6 +65,8 @@ type workerPool struct {
 	// Sizes are the runner sizes jobs in this pool may select instead of CPUs and MemoryMiB. A runner of
 	// any size takes one slot.
 	Sizes map[string]runnerSize `json:"sizes,omitempty"`
+	// Egress is experimental: when set, runners reach only its hosts and GitHub through an allowlist proxy.
+	Egress *egressPolicy `json:"egress,omitempty"`
 
 	schedule *warmSchedule // WarmSchedule once configurePools has checked it
 }
@@ -139,6 +142,14 @@ func (f *dockerFleet) configurePools(raw string) (workerPools, error) {
 		if err := checkPoolImageNames(pool.Images); err != nil {
 			return nil, fmt.Errorf("worker pool %q: %w", name, err)
 		}
+		if pool.Egress != nil {
+			allow, err := normalizeEgressEntries(pool.Egress.Allow)
+			if err != nil {
+				return nil, fmt.Errorf("worker pool %q: %w", name, err)
+			}
+			pool.Egress = &egressPolicy{Allow: allow}
+			pools[name] = pool
+		}
 		for i, nameInConfig := range pool.Repositories {
 			owner, _, _ := strings.Cut(nameInConfig, "/")
 			repo, valid := ownedRepositoryPath(nameInConfig, owner)
@@ -159,6 +170,10 @@ func (f *dockerFleet) configurePools(raw string) (workerPools, error) {
 	}
 	if _, ok := pools[defaultWorkerPool]; !ok {
 		pools[defaultWorkerPool] = workerPool{}
+	}
+	egress, err := f.egressSettings(pools)
+	if err != nil {
+		return nil, err
 	}
 	for name, pool := range pools {
 		schedule, err := compileWarmSchedule(pool)
@@ -191,8 +206,31 @@ func (f *dockerFleet) configurePools(raw string) (workerPools, error) {
 		}
 		host.warm, host.warmSchedule, host.warmMaxIdle = pool.Warm, pool.schedule, warmMaxIdle(pool)
 		host.keepFailed = keepFailedPolicyOf(pool.KeepFailedMinutes, pool.KeepFailedMax)
+		host.egress = nil
+		if pool.Egress != nil {
+			host.egress = &egressConfig{allow: egressAllowlistFor(egress.endpoints, pool.Egress.Allow), image: egress.image}
+		}
 	}
 	return pools, nil
+}
+
+// poolEgressSettings is what every egress pool shares: the GitHub instance and the proxy image.
+type poolEgressSettings struct {
+	endpoints githubEndpoints
+	image     string
+}
+
+// egressSettings reads the deployment's egress settings when a pool needs them.
+func (f *dockerFleet) egressSettings(pools workerPools) (poolEgressSettings, error) {
+	if !slices.ContainsFunc(slices.Collect(maps.Values(pools)), func(pool workerPool) bool { return pool.Egress != nil }) {
+		return poolEgressSettings{}, nil
+	}
+	endpoints, err := githubEndpointsFromEnv()
+	if err != nil {
+		return poolEgressSettings{}, err
+	}
+	image, err := egressProxyImage(os.Getenv)
+	return poolEgressSettings{endpoints: endpoints, image: image}, err
 }
 
 func validPidsLimit(limit int64) bool {
