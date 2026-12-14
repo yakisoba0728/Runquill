@@ -381,6 +381,9 @@ func checkDocker(ctx context.Context, target docker, images *imageReadiness, rep
 	default:
 		report("container engine "+summary, nil)
 	}
+	if target.runtime != "" {
+		report("experimental runtime "+target.runtime, target.runtimeReady(ctx))
+	}
 	if target.cpus > 0 && host.CPUs > 0 && target.cpus > float64(host.CPUs) {
 		// Docker refuses --cpus above the host's CPU count, so every runner start on this host fails.
 		report("runner CPU limit", fmt.Errorf("worker pool %q gives each runner %v CPUs, but %s host %q has only %d; lower the pool's cpus",

@@ -36,7 +36,9 @@ case "$1" in
     if [ "$3" = '{{json .}}' ]; then
       security='"name=seccomp,profile=builtin"'
       if [ "${FLEET_TEST_ROOTLESS:-}" = "$host" ]; then security="$security,\"name=rootless\""; fi
-      printf '{"ServerVersion":"29.0.0","OSType":"linux","Architecture":"x86_64","CgroupVersion":"2","SecurityOptions":[%s]}\n' "$security"
+      runtimes='"runc":{}'
+      if [ "${FLEET_TEST_SYSBOX:-}" = "$host" ]; then runtimes="$runtimes,\"sysbox-runc\":{}"; fi
+      printf '{"ServerVersion":"29.0.0","OSType":"linux","Architecture":"x86_64","CgroupVersion":"2","SecurityOptions":[%s],"Runtimes":{%s}}\n' "$security" "$runtimes"
     elif [ "$state" = duplicate-engine ]; then echo local; else printf '%s\n' "$host"; fi ;;
   ps)
     if [ "$host" = local ] || [ "$state" = duplicate-runner ]; then

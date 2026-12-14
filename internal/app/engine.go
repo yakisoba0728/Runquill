@@ -69,6 +69,8 @@ type engineInfo struct {
 	// CPUs and MemoryBytes are the engine host's totals; 0 when the engine did not report them.
 	CPUs        int
 	MemoryBytes int64
+	// Sysbox reports that Docker lists the sysbox-runc runtime; doctor reads it.
+	Sysbox bool
 }
 
 // parseEngineInfo reads "info --format {{json .}}" output, whose shape differs per engine.
@@ -81,12 +83,14 @@ func parseEngineInfo(engine, raw string) (engineInfo, error) {
 			SecurityOptions                                    []string
 			NCPU                                               int
 			MemTotal                                           int64
+			Runtimes                                           map[string]json.RawMessage
 		}
 		if err := json.Unmarshal([]byte(raw), &host); err != nil {
 			return info, fmt.Errorf("read docker info: %w", err)
 		}
 		info.Version, info.OS, info.Arch, info.Cgroup = host.ServerVersion, host.OSType, host.Architecture, host.CgroupVersion
 		info.CPUs, info.MemoryBytes = host.NCPU, host.MemTotal
+		_, info.Sysbox = host.Runtimes[sysboxRuntime]
 		info.Rootless = slices.ContainsFunc(host.SecurityOptions, func(option string) bool {
 			name, _, _ := strings.Cut(option, ",")
 			return name == "name=rootless"
@@ -184,8 +188,56 @@ func (d docker) privilegeConflict(ctx context.Context) error {
 	return d.rootlessPrivilegedError(info.Engine)
 }
 
+// runtimeEngineConflict refuses the experimental Sysbox runtime on an engine other than Docker: Sysbox
+// registers itself with Docker only. configurePools checks the manager's hosts; an outbound worker checks its own.
+func (d docker) runtimeEngineConflict() error {
+	if d.runtime == "" {
+		return nil
+	}
+	engine, err := d.containerEngine()
+	if err != nil {
+		return err
+	}
+	if engine.name != "docker" {
+		return fmt.Errorf("the %s runtime needs Docker, but host %q uses %s", d.runtime, d.label(), engine.name)
+	}
+	return nil
+}
+
+// runtimeConflict adds what only a probe shows: Sysbox runs as root and cannot serve a rootless engine.
+// It is nil when the probe fails, so create reports an unreachable engine as before.
+func (d docker) runtimeConflict(ctx context.Context) error {
+	if err := d.runtimeEngineConflict(); err != nil || d.runtime == "" {
+		return err
+	}
+	info, err := d.probe(ctx)
+	if err != nil || !info.Rootless {
+		return nil
+	}
+	return fmt.Errorf("the %s runtime needs a rootful Docker engine, but host %q is rootless", d.runtime, d.label())
+}
+
+// runtimeReady is runtimeConflict plus Docker listing the runtime. A settings save and doctor call it on a fresh
+// probe; the scheduler does not, because a fleet keeps its first probe and Sysbox may be installed later.
+func (d docker) runtimeReady(ctx context.Context) error {
+	if err := d.runtimeConflict(ctx); err != nil || d.runtime == "" {
+		return err
+	}
+	info, err := d.probe(ctx)
+	if err != nil {
+		return err
+	}
+	if !info.Sysbox {
+		return fmt.Errorf("Docker on host %q does not list the %s runtime; install Sysbox there", d.label(), d.runtime)
+	}
+	return nil
+}
+
 // runnerMode reports whether a runner starts in plain mode: configured so, or defaulted on a rootless engine.
 func (d docker) runnerMode(ctx context.Context) (bool, error) {
+	if err := d.runtimeConflict(ctx); err != nil {
+		return false, err
+	}
 	if d.unprivileged {
 		return true, nil
 	}

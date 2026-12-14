@@ -30,6 +30,14 @@ var packageCacheEnv = []string{
 	"BUN_INSTALL_CACHE_DIR=" + runnerCachePath + "/bun",
 }
 
+// sysboxRuntime runs Docker-in-Docker without --privileged; see https://github.com/nestybox/sysbox.
+// It is experimental: Runquill checks the engine arguments, not a real Sysbox host.
+const sysboxRuntime = "sysbox-runc"
+
+// validRuntime accepts a pool's runtime: empty for the engine's default, or Sysbox. Other runtimes would
+// still need --privileged for Docker-in-Docker, so they gain nothing and stay unsupported.
+func validRuntime(name string) bool { return name == "" || name == sysboxRuntime }
+
 type runnerRepositoryKey struct{}
 
 // withRunnerRepository scopes a runner start to a repository so cache-enabled pools can mount its volume.
@@ -113,6 +121,9 @@ type docker struct {
 	warmMaxIdle  time.Duration
 	// scratchCache replaces the shared cache volumes with one anonymous volume that "rm -v" removes.
 	scratchCache bool
+	// runtime is the pool's OCI runtime: empty for the engine's default, or sysboxRuntime, which runs
+	// Docker-in-Docker without --privileged.
+	runtime string
 }
 
 func (d docker) command(ctx context.Context, input []byte, args ...string) (string, error) {
@@ -224,13 +235,19 @@ func (d docker) createPlan(engine *containerEngine, name, cacheVolume, toolVolum
 	if d.worker != "" {
 		args = append(args, "--label", workerLabel+"="+d.worker)
 	}
+	if d.runtime != "" {
+		args = append(args, "--runtime", d.runtime)
+	}
 	if unprivileged {
 		plan.jitPath, plan.jitOwner = "run/runquill/jit", runnerUID
 		args = append(args, "--user", "1001:1001", "--security-opt", "no-new-privileges", "--cap-drop", "ALL",
 			"--env", "RUNQUILL_RUNNER_MODE=plain", "--env", "RUNQUILL_JIT_FILE=/"+plan.jitPath)
 		plan.dirs = append(plan.dirs, "run/runquill/")
 	} else {
-		args = append(args, "--privileged")
+		// Sysbox refuses --privileged; its user namespace lets the inner dockerd run without it.
+		if d.runtime != sysboxRuntime {
+			args = append(args, "--privileged")
+		}
 		if d.mirror != "" {
 			// Only the DinD entrypoint starts a dockerd that reads it; older images ignore it.
 			args = append(args, "--env", "RUNQUILL_REGISTRY_MIRROR="+d.mirror)

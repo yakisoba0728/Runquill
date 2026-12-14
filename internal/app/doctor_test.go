@@ -47,6 +47,15 @@ esac
 			[]string{`FAIL runner CPU limit: worker pool "big" gives each runner 12 CPUs, but docker host "local" has only 8; lower the pool's cpus`}},
 		{"pool cpus within host", "docker", dockerRootfulInfo, "linux/amd64", docker{image: "img", pool: "small", cpus: 8},
 			[]string{"OK   runner image img"}},
+		// The experimental Sysbox runtime needs Docker to list sysbox-runc, on a rootful engine.
+		{"sysbox listed", "docker", dockerSysboxInfo, "linux/amd64", docker{image: "img", pool: "build", runtime: sysboxRuntime},
+			[]string{"OK   experimental runtime sysbox-runc\n", "OK   runner image img"}},
+		{"sysbox missing", "docker", dockerRootfulInfo, "linux/amd64", docker{image: "img", pool: "build", runtime: sysboxRuntime},
+			[]string{`FAIL experimental runtime sysbox-runc: Docker on host "local" does not list the sysbox-runc runtime; install Sysbox there`}},
+		{"sysbox rootless", "docker", dockerRootlessInfo, "linux/arm64", docker{image: "img", pool: "build", runtime: sysboxRuntime},
+			[]string{`FAIL experimental runtime sysbox-runc: the sysbox-runc runtime needs a rootful Docker engine, but host "local" is rootless`}},
+		{"sysbox podman", "podman", podmanRootlessInfo, "linux/amd64", docker{image: "img", pool: "build", runtime: sysboxRuntime},
+			[]string{`FAIL experimental runtime sysbox-runc: the sysbox-runc runtime needs Docker, but host "local" uses podman`}},
 		{"unreadable", "docker", "not json", "", docker{image: "img"},
 			[]string{`FAIL container engine: container engine on "local": read docker info`}},
 	} {

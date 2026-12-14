@@ -22,7 +22,7 @@ import (
 
 func TestWorkerPoolsValidatePolicyAndSetDockerResources(t *testing.T) {
 	fleet, logPath := testDockerFleet(t)
-	raw := fmt.Sprintf(`{"build":{"hosts":[%q],"repositories":["Owner/project"],"cpus":2.5,"memory_mib":4096,"pids_limit":512,"image":"registry.example/runquill:build"}}`, fleetTestWorker)
+	raw := fmt.Sprintf(`{"build":{"hosts":[%q],"repositories":["Owner/project"],"cpus":2.5,"memory_mib":4096,"pids_limit":512,"image":"registry.example/runquill:build","runtime":"sysbox-runc"}}`, fleetTestWorker)
 	pools, err := fleet.configurePools(raw)
 	if err != nil {
 		t.Fatal(err)
@@ -52,11 +52,12 @@ func TestWorkerPoolsValidatePolicyAndSetDockerResources(t *testing.T) {
 	var buildFlags, defaultFlags bool
 	for line := range strings.SplitSeq(string(data), "\n") {
 		if strings.Contains(line, "create --name build-runner") {
-			buildFlags = strings.Contains(line, "--cpus 2.5 --memory 4096m --memory-swap 4096m --pids-limit 512 ") && strings.HasSuffix(line, " registry.example/runquill:build")
+			buildFlags = strings.Contains(line, "--cpus 2.5 --memory 4096m --memory-swap 4096m --pids-limit 512 ") && strings.HasSuffix(line, " registry.example/runquill:build") &&
+				strings.Contains(line, "--runtime sysbox-runc ") && !strings.Contains(line, "--privileged")
 		}
 		if strings.Contains(line, "create --name default-runner") {
 			defaultFlags = !strings.Contains(line, "--memory") && !strings.Contains(line, "--cpus") && strings.Contains(line, "--pids-limit 16384 ") &&
-				!strings.Contains(line, "registry.example/runquill:build")
+				!strings.Contains(line, "registry.example/runquill:build") && !strings.Contains(line, "--runtime") && strings.Contains(line, "--privileged")
 		}
 	}
 	if !buildFlags || !defaultFlags {
@@ -74,10 +75,21 @@ func TestWorkerPoolsValidatePolicyAndSetDockerResources(t *testing.T) {
 		`{"build": {"hosts":["local"],"cache":"/cache"}}`,
 		`{"build": {"hosts":["local"],"cache":true,"cache_writes":"main"}}`,
 		`{"build": {"hosts":["local"],"cache":true,"cache_writes":"Default_Branch"}}`,
+		// Only Sysbox is offered: another runtime would still need --privileged for Docker-in-Docker.
+		`{"build": {"hosts":["local"],"runtime":"runsc"}}`,
+		`{"build": {"hosts":["local"],"runtime":"Sysbox-runc"}}`,
+		`{"build": {"hosts":["local"],"runtime":"--privileged"}}`,
+		`{"build": {"hosts":["local"],"runtime":"/usr/bin/sysbox-runc"}}`,
+		`{"build": {"hosts":["local"],"runtime":true}}`,
 		raw + raw,
 	} {
 		if _, err := fleet.configurePools(input); err == nil {
 			t.Errorf("accepted invalid worker pools: %s", input)
+		}
+	}
+	for _, input := range []string{`{"build":{"hosts":["local"],"runtime":"sysbox-runc"}}`, `{"build":{"hosts":["local"],"runtime":""}}`} {
+		if _, err := fleet.configurePools(input); err != nil {
+			t.Errorf("rejected runtime in %s: %v", input, err)
 		}
 	}
 	for _, writes := range []string{"all", "default_branch"} {

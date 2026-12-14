@@ -11,12 +11,13 @@ import (
 )
 
 // "info --format {{json .}}" output trimmed to the fields Runquill reads. The rootful Docker sample is
-// captured from Docker 29 (version and architecture edited); the rootless and Podman samples are
+// captured from Docker 29 (version and architecture edited); the rootless, Sysbox and Podman samples are
 // hand-written from the engines' documented info fields and have not been checked against a live engine.
 const (
 	dockerRootfulInfo  = `{"ID":"57d3b200-8a04-4a38-93a7-7d896362765a","ServerVersion":"29.0.0","OSType":"linux","Architecture":"x86_64","CgroupVersion":"2","SecurityOptions":["name=seccomp,profile=builtin","name=cgroupns"],"NCPU":8,"MemTotal":16663138304}`
 	dockerRootlessInfo = `{"ID":"9a1f","ServerVersion":"28.5.1","OSType":"linux","Architecture":"aarch64","CgroupVersion":"2","SecurityOptions":["name=seccomp,profile=builtin","name=rootless","name=cgroupns"]}`
 	podmanRootlessInfo = `{"host":{"arch":"amd64","cgroupManager":"systemd","cgroupVersion":"v2","cpus":4,"memTotal":8227803136,"hostname":"build1","os":"linux","security":{"apparmorEnabled":false,"rootless":true,"seccompEnabled":true}},"store":{"graphRoot":"/home/ci/.local/share/containers/storage"},"version":{"APIVersion":"5.4.2","Version":"5.4.2","GoVersion":"go1.23.7"}}`
+	dockerSysboxInfo   = `{"ServerVersion":"29.0.0","OSType":"linux","Architecture":"x86_64","CgroupVersion":"2","Runtimes":{"io.containerd.runc.v2":{"path":"runc"},"runc":{"path":"runc"},"sysbox-runc":{"path":"/usr/bin/sysbox-runc"}}}`
 	podmanRootfulInfo  = `{"host":{"arch":"arm64","cgroupVersion":"v1","hostname":"build2","os":"linux","security":{"rootless":false}},"version":{"Version":"4.9.3"}}`
 )
 
@@ -25,10 +26,11 @@ func TestParseEngineInfo(t *testing.T) {
 		engine, raw string
 		want        engineInfo
 	}{
-		{"docker", dockerRootfulInfo, engineInfo{"docker", "29.0.0", "linux", "amd64", "2", false, 8, 16663138304}},
-		{"docker", dockerRootlessInfo, engineInfo{"docker", "28.5.1", "linux", "arm64", "2", true, 0, 0}},
-		{"podman", podmanRootlessInfo, engineInfo{"podman", "5.4.2", "linux", "amd64", "2", true, 4, 8227803136}},
-		{"podman", podmanRootfulInfo, engineInfo{"podman", "4.9.3", "linux", "arm64", "1", false, 0, 0}},
+		{"docker", dockerRootfulInfo, engineInfo{"docker", "29.0.0", "linux", "amd64", "2", false, 8, 16663138304, false}},
+		{"docker", dockerRootlessInfo, engineInfo{"docker", "28.5.1", "linux", "arm64", "2", true, 0, 0, false}},
+		{"podman", podmanRootlessInfo, engineInfo{"podman", "5.4.2", "linux", "amd64", "2", true, 4, 8227803136, false}},
+		{"podman", podmanRootfulInfo, engineInfo{"podman", "4.9.3", "linux", "arm64", "1", false, 0, 0, false}},
+		{"docker", dockerSysboxInfo, engineInfo{"docker", "29.0.0", "linux", "amd64", "2", false, 0, 0, true}},
 	} {
 		got, err := parseEngineInfo(test.engine, test.raw)
 		if err != nil || got != test.want {
@@ -89,6 +91,16 @@ func TestContainerEngineCreateArgs(t *testing.T) {
 			"run/runquill/jit", nil, []string{"run/runquill/", "home/runner/.cache/", "home/runner/.cache/tools/"}},
 		{"podman dind scratch cache mirror", "podman", "", "", false, docker{image: "img", scratchCache: true, mirror: "http://10.0.0.5:5000"},
 			common + podmanLogs + "--privileged --env RUNQUILL_REGISTRY_MIRROR=http://10.0.0.5:5000" + pids + packageEnv + " --mount type=volume,dst=/home/runner/.cache" + toolEnv,
+			"run/runquill-jit", nil, []string{"home/runner/.cache/", "home/runner/.cache/tools/"}},
+		// Sysbox refuses --privileged; the inner dockerd still gets the mirror, and pool limits still apply.
+		{"docker sysbox dind mirror", "docker", "", "", false, docker{image: "img", runtime: sysboxRuntime, mirror: "http://10.0.0.5:5000", cpus: 2, memoryMiB: 4096},
+			common + dockerLogs + "--runtime sysbox-runc --env RUNQUILL_REGISTRY_MIRROR=http://10.0.0.5:5000 --cpus 2 --memory 4096m --memory-swap 4096m" + pids + " img",
+			"run/runquill-jit", nil, nil},
+		{"docker sysbox plain cached", "docker", "runquill-cache-7", "runquill-cache-7-tools-key", true, docker{image: "img", runtime: sysboxRuntime},
+			common + dockerLogs + "--runtime sysbox-runc " + plain + pids + packageEnv + dockerMounts + toolEnv,
+			"run/runquill/jit", nil, []string{"run/runquill/", "home/runner/.cache/", "home/runner/.cache/tools/"}},
+		{"docker sysbox dind scratch cache", "docker", "", "", false, docker{image: "img", runtime: sysboxRuntime, scratchCache: true},
+			common + dockerLogs + "--runtime sysbox-runc" + pids + packageEnv + " --mount type=volume,dst=/home/runner/.cache" + toolEnv,
 			"run/runquill-jit", nil, []string{"home/runner/.cache/", "home/runner/.cache/tools/"}},
 		{"podman plain cached", "podman", "runquill-cache-7", "runquill-cache-7-tools-key", true, docker{image: "img"},
 			common + podmanLogs + plain + pids + packageEnv + podmanMounts + toolEnv, "run/runquill/jit",
@@ -286,6 +298,67 @@ func TestRootlessEngineRejectsExplicitPrivilege(t *testing.T) {
 	fleet.recordPrivilegeRequests(pools)
 	if err := fleet.prepare(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSysboxRuntimeNeedsRootfulDocker(t *testing.T) {
+	// A rootless host shows the reason in its snapshot, so the scheduler skips it, and a start creates nothing.
+	fleet, logPath := testDockerFleet(t)
+	t.Setenv("FLEET_TEST_ROOTLESS", fleetTestWorker)
+	if _, err := fleet.configurePools(`{"build":{"hosts":["` + fleetTestWorker + `"],"runtime":"sysbox-runc"}}`); err != nil {
+		t.Fatal(err)
+	}
+	const rootless = `the sysbox-runc runtime needs a rootful Docker engine, but host "ssh://builder@worker.example.com" is rootless`
+	hosts, err := fleet.snapshot(t.Context())
+	if err != nil || hosts[0].Err != nil || hosts[1].Err == nil || hosts[1].Err.Error() != rootless {
+		t.Fatalf("snapshot: %+v, %v", hosts, err)
+	}
+	if err := fleet.startOn(t.Context(), fleetTestWorker, "r1", "jit"); err == nil || err.Error() != rootless {
+		t.Fatalf("start: %v", err)
+	}
+	if data, err := os.ReadFile(logPath); err != nil || strings.Contains(string(data), "create --name r1") {
+		t.Fatalf("created a Sysbox runner on a rootless host (%v):\n%s", err, data)
+	}
+
+	// A rootful host that does not list sysbox-runc: a settings save and doctor refuse it. The scheduler keeps
+	// the host, because its probe is cached, and create reports the missing runtime per job.
+	t.Setenv("FLEET_TEST_ROOTLESS", "")
+	t.Setenv("FLEET_TEST_SYSBOX", "local")
+	fleet, err = parseDockerFleet("img", "local,"+fleetTestWorker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fleet.configurePools(`{"default":{"runtime":"sysbox-runc"},"build":{"hosts":["` + fleetTestWorker + `"],"runtime":"sysbox-runc"}}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := fleet.hosts[0].runtimeReady(t.Context()); err != nil {
+		t.Fatalf("local lists sysbox-runc: %v", err)
+	}
+	const missing = `Docker on host "ssh://builder@worker.example.com" does not list the sysbox-runc runtime; install Sysbox there`
+	if err := fleet.hosts[1].runtimeReady(t.Context()); err == nil || err.Error() != missing {
+		t.Fatalf("missing runtime: %v", err)
+	}
+	if hosts, err := fleet.snapshot(t.Context()); err != nil || hosts[0].Err != nil || hosts[1].Err != nil {
+		t.Fatalf("snapshot: %+v, %v", hosts, err)
+	}
+
+	// Sysbox registers itself with Docker only. The manager refuses its own Podman hosts; an outbound worker
+	// runs its own engine and refuses when it starts the runner.
+	t.Setenv("RUNQUILL_CONTAINER_ENGINE", "podman")
+	podman, err := parseDockerHosts("img", "local,agent://edge", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const onPodman = `the sysbox-runc runtime needs Docker, but host "local" uses podman`
+	if _, err := podman.configurePools(`{"default":{"runtime":"sysbox-runc"}}`); err == nil || err.Error() != `worker pool "default": `+onPodman {
+		t.Fatalf("podman pool: %v", err)
+	}
+	if _, err := podman.configurePools(`{"edge":{"hosts":["agent://edge"],"runtime":"sysbox-runc"}}`); err != nil {
+		t.Fatalf("outbound worker pool: %v", err)
+	}
+	worker := docker{image: "img", runtime: sysboxRuntime, unprivileged: true}
+	if _, err := worker.runnerMode(t.Context()); err == nil || err.Error() != onPodman {
+		t.Fatalf("worker on podman: %v", err)
 	}
 }
 

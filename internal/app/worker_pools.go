@@ -30,6 +30,9 @@ type workerPool struct {
 	Cache        bool     `json:"cache,omitempty"`
 	// CacheWrites is "all" or "default_branch"; empty means "all", or "default_branch" for public repositories.
 	CacheWrites string `json:"cache_writes,omitempty"`
+	// Runtime is the experimental OCI runtime passed to --runtime: empty keeps the engine's default, and
+	// sysboxRuntime runs Docker-in-Docker without --privileged on Docker hosts with Sysbox installed.
+	Runtime string `json:"runtime,omitempty"`
 	// MaxPerRepository caps one repository's runners in this pool; 0 uses RUNQUILL_MAX_PER_REPOSITORY.
 	MaxPerRepository int `json:"max_per_repository,omitempty"`
 	// Images limits the runner image catalogue names jobs in this pool may select; nil allows all.
@@ -100,6 +103,9 @@ func (f *dockerFleet) configurePools(raw string) (workerPools, error) {
 		if pool.CacheWrites != "" && pool.CacheWrites != cacheWritesAll && pool.CacheWrites != cacheWritesDefaultBranch {
 			return nil, fmt.Errorf("worker pool %q: cache_writes must be %q or %q", name, cacheWritesAll, cacheWritesDefaultBranch)
 		}
+		if !validRuntime(pool.Runtime) {
+			return nil, fmt.Errorf("worker pool %q: runtime must be %q or absent", name, sysboxRuntime)
+		}
 		if err := checkPoolImageNames(pool.Images); err != nil {
 			return nil, fmt.Errorf("worker pool %q: %w", name, err)
 		}
@@ -143,9 +149,12 @@ func (f *dockerFleet) configurePools(raw string) (workerPools, error) {
 		}
 		pool := pools[host.pool]
 		host.cpus, host.memoryMiB, host.pidsLimit = pool.CPUs, pool.MemoryMiB, pool.PidsLimit
-		host.unprivileged, host.cache = pool.Privileged != nil && !*pool.Privileged, pool.Cache
+		host.unprivileged, host.cache, host.runtime = pool.Privileged != nil && !*pool.Privileged, pool.Cache, pool.Runtime
 		if pool.Image != "" {
 			host.image = pool.Image
+		}
+		if err := host.runtimeEngineConflict(); err != nil && host.agentName() == "" {
+			return nil, fmt.Errorf("worker pool %q: %w", host.pool, err)
 		}
 		if pool.maxWarm() > 0 && host.agentName() != "" {
 			return nil, invalidWarmPoolError{fmt.Errorf("worker pool %q: warm runners are not supported on outbound worker %s", host.pool, host.label())}

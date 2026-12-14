@@ -262,6 +262,9 @@ func (f *dockerFleet) snapshot(ctx context.Context) ([]dockerHostSnapshot, error
 				result.Err = host.privilegeConflict(ctx)
 			}
 			if result.Err == nil {
+				result.Err = host.runtimeConflict(ctx)
+			}
+			if result.Err == nil {
 				result.OOMKilled, result.RunnerDiagnostics = host.exitedOOM(ctx, result.Containers)
 			}
 		})
@@ -318,7 +321,8 @@ func (f *dockerFleet) startOn(ctx context.Context, target, name, jit string) err
 	}
 	if host.agentName() != "" {
 		task := workerTask{Operation: "start", Name: name, JIT: jit,
-			Image: host.image, CPUs: host.cpus, MemoryMiB: host.memoryMiB, PidsLimit: host.pidsLimit, Unprivileged: host.unprivileged}
+			Image: host.image, CPUs: host.cpus, MemoryMiB: host.memoryMiB, PidsLimit: host.pidsLimit, Unprivileged: host.unprivileged,
+			Runtime: host.runtime}
 		if host.cache {
 			if task.CacheRepository, err = runnerCacheRepository(ctx); err != nil {
 				return err
