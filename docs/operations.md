@@ -176,18 +176,25 @@ To clean up, run `docker compose exec manager runquill gc --remove-orphans`. It 
 
 ## Upgrade
 
-With a release that supports `--upgrade`, download the new installer and point it at the existing installation directory. The default `--dir` is `./runquill`.
+Download the new installer and point it at the existing installation directory. The default `--dir` is `./runquill`.
 
 ```sh
 curl -fsSLO https://github.com/yakisoba0728/Runquill/releases/latest/download/install.sh
 sh install.sh --upgrade --dir "$HOME/runquill"
 ```
 
+The installer installs and upgrades to v0.5.0 or later. It refuses an older `--version` and links that release's own installer. It also reads the installed release from `./runquill --version` and refuses to upgrade one older than v0.5.0. Upgrade such an install to v0.7.1 with the v0.7.1 installer first, restart the manager as that installer explains, then run the new installer:
+
+```sh
+curl -fsSL -o install-v0.7.1.sh https://github.com/yakisoba0728/Runquill/releases/download/v0.7.1/install.sh
+sh install-v0.7.1.sh --upgrade --version v0.7.1 --dir "$HOME/runquill"
+```
+
 The installer verifies the checksums, updates changed release files, and moves the prior copies into `.previous/`. Restore the previous release files with `cp -p .previous/* .` from the installation directory. To roll back the manager, also restore the previous image tags and check the release notes for database compatibility. [Back up the queue](#back-up-and-recover-the-queue) before upgrading. `--upgrade` accepts `--version`, `--dir`, `--yes` and `--no-install` and operates on release files only.
 
 The installer does not restart anything. If `.env` names published images, it prints the new `RUNQUILL_MANAGER_IMAGE` and `RUNQUILL_RUNNER_IMAGE` values for you to set, followed by the pull, `docker compose up -d --no-build` and `doctor` commands. When `.env` has `COMPOSE_FILE`, these plain commands use the recorded overlays. Otherwise the installer reminds you to add your usual `-f` files. The manager pulls the new runner image onto the `local` host and `ssh://` hosts. On outbound workers, load the new image and upgrade the `runquill worker` binary. For a K3s install, which setup marks with `RUNQUILL_BACKEND=kubernetes` in `.env`, it prints only `kubectl apply -f runquill-k3s.yaml`. An older install with neither setting gets both the Compose and the K3s instructions.
 
-For a release without `--upgrade` or a manual install, set both image tags in `.env` to the new release and repeat the pull commands from [Start the manager](install.md#start-the-manager).
+For a manual install, set both image tags in `.env` to the new release and repeat the pull commands from [Start the manager](install.md#start-the-manager).
 
 For Compose, apply the new tags using the following commands. They read the Compose files from `COMPOSE_FILE` in `.env`. Without it, add `-f compose.yaml -f compose.panel.yaml` and your other overlays. Wait for running jobs to finish, keep the `queue` volume attached by running from the same directory with the same project name, and check that pending jobs are still present. Then [run the first job](workflows.md#verify-your-first-job).
 

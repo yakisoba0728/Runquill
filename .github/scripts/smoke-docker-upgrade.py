@@ -51,7 +51,7 @@ def previous_release(target=None):
     """Return the newest published stable release older than target (any, without target), or None."""
     tags = run("gh", "api", "--paginate", f"repos/{REPOSITORY}/releases?per_page=100", "--jq",
                '.[] | select(.draft == false and .prerelease == false) | .tag_name').splitlines()
-    candidates = [tag for tag in tags if re.fullmatch(r"v\d+\.\d+\.\d+", tag) and (0, 3, 4) <= version_key(tag)
+    candidates = [tag for tag in tags if re.fullmatch(r"v\d+\.\d+\.\d+", tag) and (0, 5, 0) <= version_key(tag)
                   and (target is None or version_key(tag) < version_key(target))]
     return max(candidates, key=version_key, default=None)
 

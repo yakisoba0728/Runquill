@@ -77,7 +77,7 @@ sh .github/scripts/test-install-offline.sh bash
 Docker, Compose와 로그인된 `gh`가 있다면 게시된 두 릴리스 사이의 업그레이드를 검증할 수 있습니다.
 
 ```sh
-python3 .github/scripts/smoke-docker-upgrade.py v0.3.4 v0.4.0
+python3 .github/scripts/smoke-docker-upgrade.py v0.7.1 v1.0.0
 ```
 
 이 검증은 이전 릴리스에서 패널 설정과 대기 작업을 만들고 같은 대기열 볼륨으로 업그레이드합니다. 그런 다음 별도의 Docker 워커를 등록해 원래 작업의 완료와 러너 정리를 확인합니다. 이 업그레이드 테스트는 로컬 GitHub API 대역을 사용합니다.

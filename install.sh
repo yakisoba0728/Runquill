@@ -19,6 +19,10 @@ no_install=false
 prepare_only=false
 no_docker=false
 no_tailscale=false
+# The oldest release this installer installs, and upgrades to or from.
+oldest_release=v0.5.0
+# The last release whose installer still upgrades installs older than oldest_release.
+bridge_release=v0.7.1
 
 # Docker's published signing keys (https://docs.docker.com/engine/install/).
 docker_apt_fingerprint=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
@@ -105,6 +109,17 @@ image_repository() {
     printf '%s' "$image_ref"
 }
 
+# release_before TAG FLOOR succeeds when TAG is a release tag older than FLOOR (vX.Y.Z).
+release_before() {
+    awk -v tag="$1" -v floor="$2" 'BEGIN {
+        if (tag !~ /^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$/) exit 1
+        split(substr(tag, 2), a, /[.-]/)
+        split(substr(floor, 2), b, /[.-]/)
+        for (i = 1; i <= 3; i++) if (a[i] + 0 != b[i] + 0) exit !(a[i] + 0 < b[i] + 0)
+        exit !index(tag, "-")
+    }'
+}
+
 original_args=
 for argument in "$@"; do original_args="$original_args $(quote "$argument")"; done
 case $0 in
@@ -144,6 +159,9 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
+if release_before "$tag" "$oldest_release"; then
+    fail "This installer supports Runquill $oldest_release and later. For $tag, use the installer from that release: $repo/releases/download/$tag/install.sh"
+fi
 if [ -n "$runner_group_id" ] && [ -z "$organization" ]; then
     printf '%s\n' '--runner-group-id requires --organization.' >&2
     exit 2
@@ -1040,6 +1058,17 @@ if [ "$upgrade" = true ]; then
     if [ ! -f "$directory/runquill" ] || [ -L "$directory/runquill" ]; then
         fail "No Runquill install found in $directory. Pass the existing install with --dir."
     fi
+    installed_tag=$("$directory/runquill" --version </dev/null 2>/dev/null) || installed_tag=
+    if release_before "$installed_tag" "$oldest_release"; then
+        directory=$(cd "$directory" && pwd)
+        printf 'runquill install: The install in %s runs Runquill %s. This installer upgrades from %s or later.\n' \
+            "$directory" "$installed_tag" "$oldest_release" >&2
+        printf 'Upgrade to %s with its installer first, restart the manager as it explains, then rerun this installer:\n' \
+            "$bridge_release" >&2
+        printf '  curl -fsSL -o install-%s.sh %s/releases/download/%s/install.sh\n' "$bridge_release" "$repo" "$bridge_release" >&2
+        printf '  sh install-%s.sh --upgrade --version %s --dir %s\n' "$bridge_release" "$bridge_release" "$(quote "$directory")" >&2
+        exit 1
+    fi
 fi
 
 umask 077
@@ -1178,10 +1207,6 @@ done
 printf 'Runquill %s is in %s\n' "$tag" "$(pwd)"
 if [ "$download_only" = true ]; then exit 0; fi
 if [ "$wizard" = true ]; then
-    if [ ! -f compose.panel.yaml ] || ! ./runquill --help 2>&1 | grep -q 'runquill wizard'; then
-        printf '%s\n' 'This release does not support browser setup. Select a newer release.' >&2
-        exit 1
-    fi
     relogin_note
     set -- wizard
     if [ -n "$listen_port" ]; then set -- "$@" --listen-port "$listen_port"; fi
@@ -1193,26 +1218,12 @@ fi
 set -- setup
 if [ -n "$webhook" ]; then set -- "$@" --webhook-url "$webhook"; fi
 if [ -n "$listen_port" ]; then set -- "$@" --listen-port "$listen_port"; fi
-if [ -n "$repository_scope" ]; then
-    if ! ./runquill setup --help 2>&1 | grep -q -- '--repository-scope'; then
-        printf '%s\n' 'This release does not support selecting repository scope. Select a newer release.' >&2
-        exit 1
-    fi
-    set -- "$@" --repository-scope "$repository_scope"
-fi
+if [ -n "$repository_scope" ]; then set -- "$@" --repository-scope "$repository_scope"; fi
 if [ -n "$organization" ]; then
-    if ! ./runquill setup --help 2>&1 | grep -q -- '--organization'; then
-        printf '%s\n' 'This release does not support organization setup. Select a newer release.' >&2
-        exit 1
-    fi
     set -- "$@" --organization "$organization"
     if [ -n "$runner_group_id" ]; then set -- "$@" --runner-group-id "$runner_group_id"; fi
 fi
 if [ "$panel" = true ]; then
-    if [ ! -f compose.panel.yaml ] || ! ./runquill setup --help 2>&1 | grep -q -- '--panel'; then
-        printf '%s\n' 'This release does not support guided panel setup. Select a newer release.' >&2
-        exit 1
-    fi
     set -- "$@" --panel
     if [ -n "$panel_url" ]; then set -- "$@" --panel-url "$panel_url"; fi
 fi
@@ -1225,8 +1236,6 @@ if ! printf '%s\n' "$runner_image" | grep -Eq '^ghcr\.io/[a-z0-9_./-]+:[A-Za-z0-
 fi
 set --
 if [ "$panel" = true ]; then set -- -f compose.yaml -f compose.panel.yaml; fi
-# Managers from v0.3.1 fetch missing runner images in the background.
-case ${tag%%-*} in v0.[012].*|v0.3.0) docker pull "$runner_image" ;; esac
 docker compose "$@" up -d --no-build --pull missing
 docker compose "$@" exec -T manager runquill doctor
 printf 'First job guide: %s/blob/%s/README.md#verify-your-first-job\n' "$repo" "$tag"

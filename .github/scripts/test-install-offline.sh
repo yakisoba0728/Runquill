@@ -280,61 +280,61 @@ check 'read-only host check leaves Tailscale alone' lacks_log 'tailscale'
 
 # This harness stops at the release manifest; reaching it means host prep continued.
 host $healthy tailscale
-run -- --wizard --version v0.3.2 --no-install
-check 'read-only wizard can download and start later' has_log 'v0.3.2/SHA256SUMS'
+run -- --wizard --version v1.0.0 --no-install
+check 'read-only wizard can download and start later' has_log 'v1.0.0/SHA256SUMS'
 check 'read-only wizard leaves Tailscale alone' lacks_log 'tailscale'
 
 host $healthy tailscale
-run -- --wizard --version v0.3.2
-check 'no TTY: optional Tailscale setup does not block the wizard' has_log 'v0.3.2/SHA256SUMS'
+run -- --wizard --version v1.0.0
+check 'no TTY: optional Tailscale setup does not block the wizard' has_log 'v1.0.0/SHA256SUMS'
 check 'no TTY: optional Tailscale setup needs consent' lacks_log 'tailscale set'
-run -- --wizard --version v0.3.2 --yes
+run -- --wizard --version v1.0.0 --yes
 check 'wizard --yes configures an unassigned operator' has_log 'tailscale set --operator=alice'
 
 host $healthy tailscale
-run STUB_TAILSCALE_OPERATOR=bob -- --wizard --version v0.3.2 --yes
+run STUB_TAILSCALE_OPERATOR=bob -- --wizard --version v1.0.0 --yes
 check 'wizard preserves a different Tailscale operator' lacks_log 'tailscale set'
 check 'wizard does not reauthenticate a running node' lacks_log 'tailscale up'
 
 host $healthy tailscale tsoperator
-run -- --wizard --version v0.3.2 --yes
+run -- --wizard --version v1.0.0 --yes
 check 'wizard preserves the current Tailscale operator' lacks_log 'tailscale set'
 
 host $healthy tailscale
-run STUB_TAILSCALE_PREFS_FAIL=1 -- --wizard --version v0.3.2 --yes
+run STUB_TAILSCALE_PREFS_FAIL=1 -- --wizard --version v1.0.0 --yes
 check 'wizard preserves the operator when preferences cannot be read' lacks_log 'tailscale set'
 
 host $healthy
-run STUB_TAILSCALE_STATE=NeedsLogin "$tailscale_script" -- --wizard --version v0.3.2 --yes
+run STUB_TAILSCALE_STATE=NeedsLogin "$tailscale_script" -- --wizard --version v1.0.0 --yes
 check 'wizard installs Tailscale after consent' has_log 'https://tailscale.com/install.sh'
 check 'wizard configures the operator of the newly installed node' has_log 'tailscale set --operator=alice'
 check 'headless wizard leaves Tailscale account sign-in to the user' lacks_log 'tailscale up'
 
 host $healthy
-run STUB_TAILSCALE_STATE=NeedsLogin -- --wizard --version v0.3.2 --yes
+run STUB_TAILSCALE_STATE=NeedsLogin -- --wizard --version v1.0.0 --yes
 check 'Tailscale script with another hash is downloaded' has_log 'https://tailscale.com/install.sh'
 check 'Tailscale script with another hash is not run' test ! -e "$case_dir/bin/tailscale"
 check 'Tailscale script with another hash is reported' has_out 'did not match the pinned SHA256 and was not run'
 check 'Tailscale hash mismatch links the manual install' has_out 'https://tailscale.com/download/linux'
 check 'Tailscale hash mismatch falls back to polling' has_out 'Runquill can find jobs by polling'
-check 'Tailscale hash mismatch continues to release' has_log 'v0.3.2/SHA256SUMS'
+check 'Tailscale hash mismatch continues to release' has_log 'v1.0.0/SHA256SUMS'
 
 host $healthy
-run STUB_TAILSCALE_INSTALL_FAIL=1 "$tailscale_script" -- --wizard --version v0.3.2 --yes
+run STUB_TAILSCALE_INSTALL_FAIL=1 "$tailscale_script" -- --wizard --version v1.0.0 --yes
 check 'optional Tailscale install failure falls back to polling' has_out 'Runquill can find jobs by polling'
-check 'optional Tailscale install failure continues to release' has_log 'v0.3.2/SHA256SUMS'
+check 'optional Tailscale install failure continues to release' has_log 'v1.0.0/SHA256SUMS'
 
 host $healthy
-run -- --wizard --version v0.3.2 --yes --no-tailscale
+run -- --wizard --version v1.0.0 --yes --no-tailscale
 check 'wizard can opt out of Tailscale' lacks_log 'tailscale'
-check 'Tailscale opt-out continues to release' has_log 'v0.3.2/SHA256SUMS'
+check 'Tailscale opt-out continues to release' has_log 'v1.0.0/SHA256SUMS'
 
 host $healthy tailscale
-run STUB_TAILSCALE_DOWN=1 -- --wizard --version v0.3.2 --yes
+run STUB_TAILSCALE_DOWN=1 -- --wizard --version v1.0.0 --yes
 check 'wizard starts an installed Tailscale service' has_log 'systemctl enable --now tailscaled'
 
 host systemd k3s
-run -- --wizard --version v0.3.2 --yes
+run -- --wizard --version v1.0.0 --yes
 check 'wizard skips managed Tailscale on K3s-only hosts' lacks_log 'tailscale'
 
 host systemd
@@ -477,7 +477,7 @@ check 'compose missing without sudo: fails' exit_is 1
 check 'compose missing without sudo: explains the permission issue' has_out 'Installing Docker Compose v2: this needs root'
 
 host systemd k3s
-run -- --version v0.3.2
+run -- --version v1.0.0
 check 'direct setup on K3s without Compose: fails' exit_is 1
 check 'direct setup on K3s without Compose: suggests wizard' has_out 'use --wizard for K3s'
 check 'direct setup on K3s without Compose: fails before download' lacks_log '/SHA256SUMS'
@@ -525,7 +525,7 @@ check '--no-docker: skipped' has_out 'skipped (--no-docker)'
 check '--no-docker: ready' exit_is 0
 
 host systemd
-run -- --upgrade --version v0.3.1 --dir ./missing
+run -- --upgrade --version v0.7.1 --dir ./missing
 check 'upgrade: skips Docker probes' lacks_log 'docker '
 check 'upgrade: no docker install' changed_nothing
 check 'upgrade: still requires an install' has_out 'No Runquill install found'
@@ -533,7 +533,7 @@ check 'upgrade: still requires an install' has_out 'No Runquill install found'
 host
 release
 mkdir -p "$case_dir/elsewhere/-run quill's"
-run CDPATH=../elsewhere -- --download-only --version v0.3.2 --dir "-run quill's"
+run CDPATH=../elsewhere -- --download-only --version v1.0.0 --dir "-run quill's"
 installed="$case_dir/home/-run quill's"
 check 'download: accepts a relative directory with shell punctuation' exit_is 0
 check 'download: verified binary installed in the requested directory' cmp "$fixture/runquill-linux-amd64" "$installed/runquill"
@@ -543,15 +543,32 @@ check 'download: removes staging on success' no_matches "$installed"/.runquill-i
 
 host
 release
-run -- --download-only --version "v0.3.2${newline}extra"
+run -- --download-only --version "v1.0.0${newline}extra"
 check 'download: rejects a multiline version' exit_is 1
 check 'download: invalid version does not fetch assets' lacks_log '/SHA256SUMS'
+
+host systemd
+run -- --version v0.4.0 --yes
+check 'old release: refused' exit_is 1
+check 'old release: names the oldest supported release' has_out 'This installer supports Runquill v0.5.0 and later'
+check "old release: points to that release's installer" has_out 'releases/download/v0.4.0/install.sh'
+check 'old release: refused before changing the host' changed_nothing
+check 'old release: refused before downloading' lacks_log '/SHA256SUMS'
+
+host systemd
+run -- --version v0.5.0-rc.1 --yes
+check 'prerelease of the oldest release: refused' has_out 'This installer supports Runquill v0.5.0 and later'
+
+host
+release
+run -- --download-only --version v0.5.0
+check 'oldest supported release: downloads' exit_is 0
 
 host $healthy
 release
 mkdir "$case_dir/home/temp"
 printf '%s\n' 'corrupt optional asset' >"$fixture/compose.panel.yaml"
-run TMPDIR=temp -- --wizard --yes --version v0.3.2
+run TMPDIR=temp -- --wizard --yes --version v1.0.0
 check 'download: rejects an optional asset with the wrong checksum' exit_is 1
 check 'download: checksum error identifies the asset' has_out 'compose.panel.yaml: FAILED'
 check 'download: no binary installed after checksum failure' test ! -e "$case_dir/home/runquill/runquill"
@@ -562,7 +579,7 @@ host
 release
 sed '/ LICENSE$/d' "$fixture/SHA256SUMS" >"$fixture/manifest"
 mv "$fixture/manifest" "$fixture/SHA256SUMS"
-run -- --download-only --version v0.3.2
+run -- --download-only --version v1.0.0
 check 'download: rejects a missing required checksum' exit_is 1
 check 'download: missing checksum identifies the asset' has_out 'Invalid or missing checksum for LICENSE'
 check 'download: no binary installed with an incomplete manifest' test ! -e "$case_dir/home/runquill/runquill"
@@ -570,21 +587,43 @@ check 'download: no binary installed with an incomplete manifest' test ! -e "$ca
 host
 release
 existing_install
-run -- --upgrade --version v0.3.2
+run -- --upgrade --version v1.0.0
 check 'upgrade: completes without Docker' exit_is 0
 check 'upgrade: replaces the binary' cmp "$fixture/runquill-linux-amd64" "$installed/runquill"
 check 'upgrade: backs up the replaced binary' grep -qx 'old binary' "$installed/.previous/runquill"
 check 'upgrade: backs up the replaced Compose file' grep -qx 'old compose' "$installed/.previous/compose.yaml"
 check 'upgrade: preserves .env' cmp "$case_dir/original.env" "$installed/.env"
-run -- --upgrade --version v0.3.2
+run -- --upgrade --version v1.0.0
 check 'upgrade: retry reports the release is already installed' has_out 'is already installed'
 check 'upgrade: retry keeps the rollback copy' grep -qx 'old binary' "$installed/.previous/runquill"
 
-images='RUNQUILL_MANAGER_IMAGE=ghcr.io/o/runquill:v0.3.1'
+host
+release
+existing_install
+printf '#!/bin/sh\necho v0.4.0\n' >"$installed/runquill"
+chmod 755 "$installed/runquill"
+cp "$installed/runquill" "$case_dir/installed-runquill"
+run -- --upgrade --version v1.0.0
+check 'upgrade from an old release: refused' exit_is 1
+check 'upgrade from an old release: names the installed release' has_out 'runs Runquill v0.4.0'
+check 'upgrade from an old release: points to the bridge release' has_out 'sh install-v0.7.1.sh --upgrade --version v0.7.1'
+check 'upgrade from an old release: keeps the install' cmp "$case_dir/installed-runquill" "$installed/runquill"
+check 'upgrade from an old release: refused before downloading' lacks_log '/SHA256SUMS'
+
+host
+release
+existing_install
+printf '#!/bin/sh\necho v0.5.0\n' >"$installed/runquill"
+chmod 755 "$installed/runquill"
+run -- --upgrade --version v1.0.0
+check 'upgrade from the oldest supported release: completes' exit_is 0
+check 'upgrade from the oldest supported release: replaces the binary' cmp "$fixture/runquill-linux-amd64" "$installed/runquill"
+
+images='RUNQUILL_MANAGER_IMAGE=ghcr.io/o/runquill:v0.7.1'
 host
 release
 existing_install "$images" 'COMPOSE_FILE=compose.yaml:compose.panel.yaml'
-run -- --upgrade --version v0.3.2
+run -- --upgrade --version v1.0.0
 check 'upgrade hint: recorded Compose files need no -f' has_out 'listed in COMPOSE_FILE in .env'
 check 'upgrade hint: recorded Compose files use plain commands' has_out '  docker compose up -d --no-build'
 check 'upgrade hint: Compose install gets no K3s line' lacks_out 'kubectl'
@@ -592,32 +631,32 @@ check 'upgrade hint: Compose install gets no K3s line' lacks_out 'kubectl'
 digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 host
 release
-existing_install "RUNQUILL_MANAGER_IMAGE=\"ghcr.io/o/runquill:v0.3.1@$digest\"" \
-    "RUNQUILL_RUNNER_IMAGE='registry.example:5000/o/runquill-runner:v0.3.1'" 'COMPOSE_FILE=compose.yaml'
-run -- --upgrade --version v0.3.2
-check 'upgrade hint: drops a pinned digest and quotes' has_out '  RUNQUILL_MANAGER_IMAGE=ghcr.io/o/runquill:v0.3.2'
-check 'upgrade hint: keeps a registry port' has_out '  RUNQUILL_RUNNER_IMAGE=registry.example:5000/o/runquill-runner:v0.3.2'
-check 'upgrade hint: pulls the runner without quotes' has_out '  docker pull registry.example:5000/o/runquill-runner:v0.3.2'
+existing_install "RUNQUILL_MANAGER_IMAGE=\"ghcr.io/o/runquill:v0.7.1@$digest\"" \
+    "RUNQUILL_RUNNER_IMAGE='registry.example:5000/o/runquill-runner:v0.7.1'" 'COMPOSE_FILE=compose.yaml'
+run -- --upgrade --version v1.0.0
+check 'upgrade hint: drops a pinned digest and quotes' has_out '  RUNQUILL_MANAGER_IMAGE=ghcr.io/o/runquill:v1.0.0'
+check 'upgrade hint: keeps a registry port' has_out '  RUNQUILL_RUNNER_IMAGE=registry.example:5000/o/runquill-runner:v1.0.0'
+check 'upgrade hint: pulls the runner without quotes' has_out '  docker pull registry.example:5000/o/runquill-runner:v1.0.0'
 check 'upgrade hint: never prints the old digest' lacks_out "$digest"
 
 host
 release
 existing_install "RUNQUILL_MANAGER_IMAGE=ghcr.io/o/runquill@$digest" 'RUNQUILL_RUNNER_IMAGE=registry.example:5000/runner' 'COMPOSE_FILE=compose.yaml'
-run -- --upgrade --version v0.3.2
-check 'upgrade hint: digest without a tag' has_out '  RUNQUILL_MANAGER_IMAGE=ghcr.io/o/runquill:v0.3.2'
-check 'upgrade hint: untagged image behind a registry port' has_out '  RUNQUILL_RUNNER_IMAGE=registry.example:5000/runner:v0.3.2'
+run -- --upgrade --version v1.0.0
+check 'upgrade hint: digest without a tag' has_out '  RUNQUILL_MANAGER_IMAGE=ghcr.io/o/runquill:v1.0.0'
+check 'upgrade hint: untagged image behind a registry port' has_out '  RUNQUILL_RUNNER_IMAGE=registry.example:5000/runner:v1.0.0'
 
 host
 release
 existing_install "$images"
-run -- --upgrade --version v0.3.2
+run -- --upgrade --version v1.0.0
 check 'upgrade hint: older install is reminded of overlays' has_out 'add -f compose.yaml -f compose.panel.yaml'
 check 'upgrade hint: older install still sees the K3s line' has_out 'On K3s, apply the new manifest instead'
 
 host
 release
 existing_install "$images" 'RUNQUILL_BACKEND=kubernetes'
-run -- --upgrade --version v0.3.2
+run -- --upgrade --version v1.0.0
 check 'upgrade hint: K3s install applies the manifest' has_out 'kubectl apply -f runquill-k3s.yaml'
 check 'upgrade hint: K3s install gets no Compose commands' lacks_out 'docker compose'
 
@@ -625,7 +664,7 @@ host
 release
 existing_install
 cp "$work/templates/mv" "$case_dir/bin/"
-run -- --upgrade --version v0.3.2
+run -- --upgrade --version v1.0.0
 check 'upgrade: backup publish failure aborts' exit_is 1
 check 'upgrade: backup publish failure restores the prior backup' grep -qx 'older binary' "$installed/.previous/runquill"
 check 'upgrade: backup publish failure leaves current files intact' grep -qx 'old binary' "$installed/runquill"
@@ -637,7 +676,7 @@ host
 release
 existing_install
 cp "$work/templates/mkdir" "$case_dir/bin/"
-run -- --upgrade --version v0.3.2
+run -- --upgrade --version v1.0.0
 check 'upgrade: interruption while locking exits' exit_is 130
 check 'upgrade: interruption while locking removes staging' no_matches "$installed"/.runquill-install.*
 check 'upgrade: interruption while locking releases the lock' test ! -e "$installed/.runquill-upgrade"
@@ -656,12 +695,12 @@ if [ -n "$script_bin" ] && "$script_bin" -qec true /dev/null >/dev/null 2>&1; th
     check 'TTY no: nothing changed' changed_nothing
 
     host $healthy tailscale
-    STUB_TAILSCALE_STATE=NeedsLogin run_tty y --wizard --version v0.3.2 --yes
+    STUB_TAILSCALE_STATE=NeedsLogin run_tty y --wizard --version v1.0.0 --yes
     check 'TTY wizard displays Tailscale sign-in instructions' has_out 'Open the Tailscale sign-in link'
     check 'TTY wizard starts a bounded login' has_log 'tailscale up --timeout=2m'
 
     host $healthy tailscale
-    STUB_STREAMED=1 run_tty y --wizard --version v0.3.2
+    STUB_STREAMED=1 run_tty y --wizard --version v1.0.0
     check 'streamed installer reads consent from the controlling terminal' has_log 'tailscale set --operator=alice'
 else
     printf 'skip: TTY cases (util-linux script not available)\n'

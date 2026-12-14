@@ -176,18 +176,25 @@ GitHub에서 작업이 대기 중이라면 `docker compose exec manager runquill
 
 ## 업그레이드
 
-`--upgrade`를 지원하는 릴리스에서는 새 설치 스크립트를 받아 기존 설치 디렉터리를 지정합니다. `--dir`의 기본값은 `./runquill`입니다.
+새 설치 스크립트를 받아 기존 설치 디렉터리를 지정합니다. `--dir`의 기본값은 `./runquill`입니다.
 
 ```sh
 curl -fsSLO https://github.com/yakisoba0728/Runquill/releases/latest/download/install.sh
 sh install.sh --upgrade --dir "$HOME/runquill"
 ```
 
+이 설치 스크립트로 설치하거나 업그레이드할 수 있는 최소 릴리스는 v0.5.0입니다. 그보다 오래된 `--version`은 거부하고 해당 릴리스의 설치 스크립트 링크를 보여 줍니다. 설치된 릴리스는 `./runquill --version`으로 확인하며, v0.5.0보다 오래된 설치는 업그레이드하지 않습니다. 이런 설치는 먼저 v0.7.1 설치 스크립트로 v0.7.1까지 올리고 그 안내에 따라 매니저를 재시작한 뒤 새 설치 스크립트를 실행합니다.
+
+```sh
+curl -fsSL -o install-v0.7.1.sh https://github.com/yakisoba0728/Runquill/releases/download/v0.7.1/install.sh
+sh install-v0.7.1.sh --upgrade --version v0.7.1 --dir "$HOME/runquill"
+```
+
 설치 스크립트는 체크섬을 검증하고 바뀐 릴리스 파일을 교체합니다. 이전 파일은 `.previous/`에 보관합니다. 릴리스 파일을 되돌리려면 설치 디렉터리에서 `cp -p .previous/* .`를 실행합니다. 매니저까지 되돌릴 때는 이전 이미지 태그도 복구하고, 데이터베이스 호환 여부는 해당 릴리스 노트를 확인합니다. 업그레이드 전에 [대기열을 백업](#대기열-백업과-복구)하세요. `--upgrade`는 릴리스 파일만 다루며 `--version`, `--dir`, `--yes`, `--no-install`과 함께 쓸 수 있습니다.
 
 설치 스크립트는 아무것도 재시작하지 않습니다. `.env`에 릴리스 이미지가 지정되어 있으면 새로 설정할 `RUNQUILL_MANAGER_IMAGE`와 `RUNQUILL_RUNNER_IMAGE` 값과 함께, 이미지 다운로드, `docker compose up -d --no-build`, `doctor` 명령을 출력합니다. `.env`에 `COMPOSE_FILE`이 있으면 이 명령만으로 기록된 오버레이를 사용하고, 없으면 평소 쓰는 `-f` 파일을 붙이라고 안내합니다. 새 러너 이미지는 매니저가 `local`과 `ssh://` 호스트에 받습니다. 아웃바운드 워커에서는 새 이미지를 받아 두고 `runquill worker` 실행 파일도 업그레이드합니다. `setup`이 `.env`에 `RUNQUILL_BACKEND=kubernetes`를 기록한 K3s 설치에서는 `kubectl apply -f runquill-k3s.yaml`만 안내합니다. 두 설정이 모두 없는 이전 설치에는 Compose와 K3s 안내를 함께 출력합니다.
 
-`--upgrade`가 없는 릴리스나 수동 설치에서는 `.env`의 두 이미지 태그를 새 릴리스로 바꾸고 [매니저 시작](install.ko.md#매니저-시작)의 다운로드 명령을 다시 실행합니다.
+수동 설치에서는 `.env`의 두 이미지 태그를 새 릴리스로 바꾸고 [매니저 시작](install.ko.md#매니저-시작)의 다운로드 명령을 다시 실행합니다.
 
 Compose 설치에서는 태그를 수정한 뒤 아래 순서로 적용합니다. 이 명령은 `.env`의 `COMPOSE_FILE`에서 Compose 파일을 읽습니다. 이 설정이 없다면 `-f compose.yaml -f compose.panel.yaml`과 다른 오버레이를 붙입니다. 실행 중인 작업이 끝난 뒤 시작하고, 같은 디렉터리와 같은 프로젝트 이름으로 실행해 `queue` 볼륨을 유지합니다. 대기 작업을 이어받는지 확인한 뒤 [첫 작업](workflows.ko.md#첫-작업-확인)을 실행합니다.
 
