@@ -41,6 +41,8 @@ type launchStreak struct {
 	total    int
 	hosts    map[string]bool
 	open     bool
+	// unproven are the jobs whose runner started and was released before it took the job.
+	unproven map[int64]bool
 }
 
 // fleetSeedKinds are the fleet kinds whose open incidents a restarted manager resumes.
@@ -196,6 +198,27 @@ func (a *fleetAlerts) warmLocked(obs fleetObservation, rule alertKindRule) []not
 // when the rule's count of launches in a row fails within its window, and for
 // a pool when such a run spans more than one host.
 func (a *fleetAlerts) launched(host, pool string, now time.Time, failure error) {
+	a.recordLaunch(host, pool, now, failure, 0, 0, false)
+}
+
+// started records a runner that started for job: a launch, unless the job's
+// previous runner started too and was released before it took the job.
+func (a *fleetAlerts) started(job int64, host, pool string, now time.Time) {
+	a.recordLaunch(host, pool, now, nil, job, 0, false)
+}
+
+// released records the runner of job on host that was released before it took
+// the job, such as a Kubernetes Pod that could not pull its image, as a failed
+// launch. running says the runtime had started it, so the job's next start is
+// no recovery. inARow counts the job's failed launches in a row, this one
+// included: once it reaches the rule's count, the incident opens although the
+// failures span more than the window, since each attempt waits at least
+// idleTimeout before its runner is released.
+func (a *fleetAlerts) released(job int64, inARow int, running bool, host, pool string, now time.Time, failure error) {
+	a.recordLaunch(host, pool, now, failure, job, inARow, running)
+}
+
+func (a *fleetAlerts) recordLaunch(host, pool string, now time.Time, failure error, job int64, inARow int, running bool) {
 	if a == nil || a.notifier == nil {
 		return
 	}
@@ -210,6 +233,11 @@ func (a *fleetAlerts) launched(host, pool string, now time.Time, failure error) 
 		scope := launchScope(on, pool)
 		streak := a.launches[scope]
 		if failure == nil {
+			if streak != nil && streak.unproven[job] {
+				// The job's previous runner started as well; only its taking the job would prove the launch.
+				delete(streak.unproven, job)
+				continue
+			}
 			if streak != nil && streak.open {
 				events = append(events, notifyEvent{Kind: notifyLaunchRecovered, Host: on, Pool: pool, Time: now})
 			}
@@ -222,12 +250,19 @@ func (a *fleetAlerts) launched(host, pool string, now time.Time, failure error) 
 		}
 		streak.total++
 		streak.hosts[host] = true
+		if running {
+			if streak.unproven == nil {
+				streak.unproven = make(map[int64]bool)
+			}
+			streak.unproven[job] = true
+		}
 		streak.failures = append(streak.failures, now)
 		if over := len(streak.failures) - max(rule.Count, 1); over > 0 {
 			streak.failures = streak.failures[over:]
 		}
 		spans := on != "" || len(streak.hosts) > 1
-		if !streak.open && (!spans || len(streak.failures) < rule.Count || now.Sub(streak.failures[0]) > rule.Window) {
+		due := len(streak.failures) >= rule.Count && (now.Sub(streak.failures[0]) <= rule.Window || inARow >= max(rule.Count, 1))
+		if !streak.open && (!spans || !due) {
 			continue
 		}
 		streak.open = true

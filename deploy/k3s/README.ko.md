@@ -42,6 +42,8 @@ kubectl -n runquill-system port-forward svc/runquill 8080:8080 8081:8081
 
 대기 중인 러너 Pod는 스케줄링, 이미지 받기, 볼륨 마운트, 컨테이너 시작 원인을 패널과 `runquill status --json`에 보여 줄 수 있습니다. 현재 매니페스트를 적용하면 Runquill이 러너 네임스페이스의 경고 Event를 읽어 마운트 문제를 진단할 수 있습니다. Kubernetes의 자세한 정보는 `kubectl describe pod -n runquill-runners POD_NAME`으로 확인합니다.
 
+시작하고 5분이 지나도 작업을 맡지 않은 러너 Pod는 제거되고, 작업은 대기열로 돌아갑니다. 이미지를 받는 중인 Pod는 Docker 호스트가 같은 이미지를 받을 때 쓰는 시간과 같은 15분까지 시작 후 유지되고, 받기가 끝난 뒤에도 러너가 작업을 맡을 수 있도록 5분을 더 받습니다. Runquill은 Pod의 `PodReadyToStartContainers` 조건으로 받는 중인지 판단하며, Kubernetes 1.29 이상은 이 조건을 기본으로 보고합니다. `ErrImagePull`, `ImagePullBackOff`, `ErrImageNeverPull`, `InvalidImageName`으로 받기에 실패한 Pod는 시작 후 5분이 지나면 제거됩니다. 어느 경우든 패널과 `runquill status`의 작업 재시도 사유에 이전 러너를 제거한 이유가 남고, 이 제거는 [`launch_failing` 알림](../../docs/notifications.ko.md)에서 실패한 시작으로 셉니다. 처음 받는 데 15분보다 오래 걸린다면 노드에 이미지를 미리 받아 두거나 아래 설명처럼 노드끼리 공유합니다.
+
 러너 Pod는 NotReady 노드에 있을 때처럼 Terminating 상태에 머물 수 있습니다. Runquill은 이를 기다리지 않습니다. 작업은 다른 러너를 위해 대기열로 돌아가고, Pod는 계속 슬롯을 차지합니다. 삭제가 시작되고 5분이 지나면 매니저가 유예 기간 없이 Pod를 삭제하고, Kubernetes가 그 자격 증명 Secret도 함께 지웁니다. 이 삭제는 매니저의 스케줄러만 수행하며 `runquill status`, `runquill doctor`, `runquill gc --dry-run`은 아무것도 바꾸지 않습니다. 매니저 재시작 전에 삭제됐거나 `kubectl delete`나 노드 드레인으로 삭제된 Pod를 포함해, 러너 네임스페이스의 모든 Runquill Pod에 적용됩니다.
 
 ## 러너 설정

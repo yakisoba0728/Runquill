@@ -22,6 +22,9 @@ const (
 	idleTimeout     = 5 * time.Minute
 	completionGrace = 30 * time.Second
 	queueExpiry     = 24 * time.Hour
+	// imagePullGrace is how long after its launch a runner whose Kubernetes Pod is still pulling its image
+	// is kept instead of idleTimeout. It matches imagePullTimeout, the time a Docker host gets for a pull.
+	imagePullGrace = imagePullTimeout
 	// busyRunnerRecheck is how long a leased runner that GitHub reports busy waits before the next lookup.
 	busyRunnerRecheck = 30 * time.Second
 	busyRunnerReason  = "GitHub reports the runner busy"
@@ -257,7 +260,7 @@ func (s *scheduler) tickFleet(ctx context.Context, now time.Time, state *operati
 					perPool[r.repository]--
 				}
 				if r.err == nil {
-					s.alerts.launched(r.host.Name, r.repository[0], now, nil)
+					s.alerts.started(r.j.id, r.host.Name, r.repository[0], now)
 					continue
 				}
 				if s.metrics != nil {
@@ -840,8 +843,21 @@ func (s *scheduler) reconcile(ctx context.Context, j job, state string, detail j
 				return false, nil
 			}
 		default:
-			lastSeen := max(j.launchedAt, j.changedAt)
-			if now.Unix() < lastSeen+int64(idleTimeout.Seconds()) {
+			idle := now.Unix() >= max(j.launchedAt, j.changedAt)+int64(idleTimeout.Seconds())
+			if detail.Code == kubeImagePulling && j.runnerLaunchMS > 0 {
+				// The runner registers only once the kubelet has its image, and a first pull on a node can take
+				// longer than idleTimeout. Keep the runner until imagePullGrace after its launch, and restart the
+				// idle timer while the pull lasts, so the runner still has idleTimeout to take the job after it.
+				if now.Before(time.UnixMilli(j.runnerLaunchMS).Add(imagePullGrace)) {
+					_, err := s.queue.ExecContext(ctx, "UPDATE jobs SET launched_at = ? WHERE job_id = ? AND runner_name = ? AND launched_at < ?",
+						now.Unix(), j.id, j.runnerName, now.Unix())
+					return false, err
+				}
+				detail = jobDiagnostic{"pod_image_pull_timeout", fmt.Sprintf("Kubernetes was still pulling the runner image %d minutes after the launch. "+
+					"Check the registry and the node's network, or pull the image on the node in advance.", int(imagePullGrace.Minutes()))}
+				idle = true
+			}
+			if !idle {
 				return false, nil
 			}
 			token, err := s.github.token(ctx, j)
@@ -963,12 +979,17 @@ func (s *scheduler) reconcile(ctx context.Context, j job, state string, detail j
             'runner became unavailable while the job was queued') ELSE '' END,
         launch_failures = CASE WHEN phase = ? THEN launch_failures + 1 ELSE 0 END
         WHERE job_id = ? AND runner_name = ?
-        RETURNING phase, coalesce(discovered_at, 0), coalesce(github_started_at, 0), coalesce(github_completed_at, 0),
+        RETURNING phase, retry_reason, launch_failures, coalesce(discovered_at, 0), coalesce(github_started_at, 0), coalesce(github_completed_at, 0),
             `+jobLaunchTimingColumns, now.Add(launchDelay(j.launchFailures)).Unix(), completed, time.Now().Unix(), completed, queued, previousRunner, busyRunnerReason,
-		queued, j.id, j.runnerName).Scan(&released.phase, &released.discoveredAt, &released.githubStartedAt, &released.githubCompletedAt,
-		&released.jitRequestedMS, &released.jitRegisteredMS, &released.runnerLaunchMS)
+		queued, j.id, j.runnerName).Scan(&released.phase, &released.retryReason, &released.launchFailures, &released.discoveredAt,
+		&released.githubStartedAt, &released.githubCompletedAt, &released.jitRequestedMS, &released.jitRegisteredMS, &released.runnerLaunchMS)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return removed, err
+	}
+	if err == nil && released.phase == queued && j.runnerHost != "" {
+		// The runner never took its job, so the launch failed, even when the runtime started the runner.
+		pool, _ := s.pools.forJob(j)
+		s.alerts.released(j.id, released.launchFailures, released.runnerLaunchMS > 0, j.runnerHost, pool, now, errors.New(released.retryReason))
 	}
 	if s.metrics != nil {
 		s.metrics.releases.Add(1)

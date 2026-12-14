@@ -13,7 +13,7 @@ Runquill records each fleet problem as an incident and sends it to notification 
 | `job_failed` | warning | `repo:OWNER/NAME` | `job_failed` when Runquill marks a job failed. Panel cancellations do not notify. |
 | `backup_failed` | critical | the manager | `backup_failed` when a [scheduled backup](backups.md) or its S3 upload fails, `backup_recovered` once a later run succeeds at both. |
 | `github_unreachable` | critical | the manager | `github_unreachable` after 10 minutes of refused App authentication or rate-limit waits, `github_recovered` once that clears. |
-| `launch_failing` | warning | `host:NAME`, or `pool:NAME` when the failures span hosts | `launch_failing` after 3 failed runner launches in 10 minutes, `launch_recovered` after the next successful launch. |
+| `launch_failing` | warning | `host:NAME`, or `pool:NAME` when the failures span hosts | `launch_failing` after 3 failed runner launches in 10 minutes, `launch_recovered` after the next successful launch. A runner removed before it took its job, such as a Kubernetes Pod that could not pull its image, is a failed launch, and the next start of that job is not a successful one. The third failed launch in a row of one job opens the incident even when its attempts span more than 10 minutes. |
 | `job_oom` | info | `pool:NAME` | `job_oom` when a local Docker job hits its memory limit. |
 | `image_pull_failed` | warning | `host:NAME image:REF` | `image_pull_failed` when the manager cannot pull a missing runner image, `image_pull_recovered` once the image is present. |
 | `capacity_saturated` | warning | the manager | `capacity_saturated` after 15 minutes with 90% of usable runner slots in use while jobs wait, `capacity_recovered` once below. |

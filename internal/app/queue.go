@@ -275,7 +275,8 @@ func (q *queue) jobs(ctx context.Context, condition string, args ...any) ([]job,
 	rows, err := q.QueryContext(ctx, `
         SELECT job_id, repository, repository_id, installation_id, route, phase, changed_at,
                coalesce(runner_name, ''), coalesce(runner_host, ''), coalesce(runner_id, 0),
-               coalesce(launched_at, 0), retry_at, retry_reason, coalesce(failure, ''), launch_failures
+               coalesce(launched_at, 0), retry_at, retry_reason, coalesce(failure, ''), launch_failures,
+               coalesce(runner_launch_ms, 0)
         FROM jobs `+condition, args...)
 	if err != nil {
 		return nil, err
@@ -286,7 +287,7 @@ func (q *queue) jobs(ctx context.Context, condition string, args ...any) ([]job,
 		var j job
 		err := rows.Scan(&j.id, &j.repository, &j.repositoryID, &j.installationID, &j.route, &j.phase,
 			&j.changedAt, &j.runnerName, &j.runnerHost, &j.runnerID, &j.launchedAt, &j.retryAt,
-			&j.retryReason, &j.failure, &j.launchFailures)
+			&j.retryReason, &j.failure, &j.launchFailures, &j.runnerLaunchMS)
 		if err != nil {
 			return nil, err
 		}

@@ -61,11 +61,38 @@ func kubePodDiagnostic(pod core.Pod) jobDiagnostic {
 		if slices.ContainsFunc(pod.Status.Conditions, func(c core.PodCondition) bool {
 			return c.Type == core.PodReadyToStartContainers && c.Status == core.ConditionTrue
 		}) {
+			if kubePullingImage(pod) {
+				return jobDiagnostic{kubeImagePulling, "Kubernetes is pulling the runner image. A first pull on a node can take several minutes."}
+			}
 			return jobDiagnostic{"pod_initializing", "Kubernetes is initializing the runner containers."}
 		}
 		return jobDiagnostic{"pod_preparing", "Kubernetes is preparing the runner Pod and its volumes."}
 	}
 	return jobDiagnostic{}
+}
+
+// kubeImagePulling is the diagnostic of a runner Pod still pulling its image, which reconcile
+// spares for imagePullGrace instead of idleTimeout.
+const kubeImagePulling = "pod_image_pulling"
+
+// kubePullingImage reports a Pod whose next runner container still waits for creation without an
+// error. Its sandbox is ready, so the kubelet is pulling the image, or briefly creating a container
+// from one it has: a failed pull shows ErrImagePull or ImagePullBackOff instead of the default
+// PodInitializing or ContainerCreating.
+func kubePullingImage(pod core.Pod) bool {
+	for _, containers := range [][]core.ContainerStatus{pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses} {
+		for _, container := range containers {
+			if container.Name != "prepare-jit" && container.Name != "runner" {
+				continue
+			}
+			if stopped := container.State.Terminated; stopped != nil && stopped.ExitCode == 0 {
+				continue
+			}
+			waiting := container.State.Waiting
+			return waiting != nil && (waiting.Reason == "PodInitializing" || waiting.Reason == "ContainerCreating")
+		}
+	}
+	return false
 }
 
 func kubeSchedulingDiagnostic(message string) jobDiagnostic {
