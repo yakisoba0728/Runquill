@@ -85,8 +85,12 @@ type workerTask struct {
 	ScratchCache    bool   `json:"scratch_cache,omitempty"`
 	Runtime         string `json:"runtime,omitempty"`
 	// Egress puts the runner behind the pool's allowlist proxy; older agents reject the field.
-	Egress  *workerEgress `json:"egress,omitempty"`
-	Expires time.Time     `json:"expires_at"`
+	Egress *workerEgress `json:"egress,omitempty"`
+	// The agent leases one of DockerStores Docker stores of this repository for the runner's dockerd.
+	DockerStoreRepository int64     `json:"docker_store_repository_id,omitempty"`
+	DockerStores          int       `json:"docker_stores,omitempty"`
+	DockerStoreMaxGB      int       `json:"docker_store_max_gb,omitempty"`
+	Expires               time.Time `json:"expires_at"`
 	// Remaining milliseconds at delivery, sent only to workers that advertise workerFeatureTTL.
 	TTL *int64 `json:"ttl_ms,omitempty"`
 }
@@ -519,6 +523,16 @@ func (f *workerFleet) execute(ctx context.Context, host docker, task workerTask)
 	}
 }
 
+// validDockerStoreTask accepts a start without a store, or a privileged runner's store of one repository.
+func validDockerStoreTask(task workerTask) bool {
+	if task.DockerStoreRepository == 0 && task.DockerStores == 0 && task.DockerStoreMaxGB == 0 {
+		return true
+	}
+	return task.DockerStoreRepository > 0 && task.DockerStores > 0 && task.DockerStores <= maxDockerStores &&
+		task.DockerStoreMaxGB > 0 && task.DockerStoreMaxGB <= maxDockerStoreMaxGB && !task.Unprivileged && !task.ScratchCache &&
+		(task.CacheRepository == 0 || task.CacheRepository == task.DockerStoreRepository)
+}
+
 func validWorkerTask(task workerTask) bool {
 	_, nameOK := runnerJobID(task.Name)
 	if !nameOK || !validWorkerIdentifier(task.ID) || task.Expires.IsZero() {
@@ -530,10 +544,11 @@ func validWorkerTask(task workerTask) bool {
 			task.CPUs >= 0 && task.CPUs <= 1_000_000 && (task.CPUs == 0 || task.CPUs >= 0.01) &&
 			task.MemoryMiB >= 0 && task.MemoryMiB <= (1<<63-1)>>20 && (task.MemoryMiB == 0 || task.MemoryMiB >= 6) &&
 			validPidsLimit(task.PidsLimit) && validRuntime(task.Runtime) && validWorkerEgress(task.Egress) &&
-			task.CacheRepository >= 0 && (!task.ScratchCache || task.CacheRepository > 0)
+			task.CacheRepository >= 0 && (!task.ScratchCache || task.CacheRepository > 0) && validDockerStoreTask(task)
 	case "remove":
 		return task.Image == "" && task.JIT == "" && task.CPUs == 0 && task.MemoryMiB == 0 && task.PidsLimit == 0 &&
-			!task.Unprivileged && task.CacheRepository == 0 && !task.ScratchCache && task.Runtime == "" && task.Egress == nil
+			!task.Unprivileged && task.CacheRepository == 0 && !task.ScratchCache && task.Runtime == "" && task.Egress == nil &&
+			task.DockerStoreRepository == 0 && task.DockerStores == 0 && task.DockerStoreMaxGB == 0
 	default:
 		return false
 	}

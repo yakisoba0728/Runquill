@@ -14,13 +14,13 @@ import { AdminTabs } from "../admin/parts";
 import { confirm } from "../../dialogs";
 import { fill, t } from "../../i18n";
 import { useLeaveGuard } from "../../router";
-import { draftOf, listChanges, maxKeepFailedMinutes, maxKeepFailedPerHost, maxPidsLimit, maxRunnerSizes, settingsBody, type Draft, type Pool, type Settings, type SizeRow, type WindowRow, type Worker } from "./draft";
+import { draftOf, listChanges, maxDockerStoreGB, maxDockerStores, maxKeepFailedMinutes, maxKeepFailedPerHost, maxPidsLimit, maxRunnerSizes, settingsBody, type Draft, type Pool, type Settings, type SizeRow, type WindowRow, type Worker } from "./draft";
 
 let added = 0;
 const newKey = () => "new" + ++added;
 const blankPool = (): Pool => ({
   key: newKey(), name: "", cpus: "", memory: "", pids: "", warm: "", warmIdle: "", timezone: "", schedule: [], sizes: [], image: "", images: "", hosts: "",
-  restrict: false, repositories: "", privileged: true, cache: false, runtime: "", keepFailed: "", keepFailedMax: "", egress: false, egressAllow: "", original: {},
+  restrict: false, repositories: "", privileged: true, cache: false, runtime: "", keepFailed: "", keepFailedMax: "", egress: false, egressAllow: "", dockerStore: false, storeVolumes: "", storeMaxGB: "", original: {},
 });
 
 const focusLater = (selector: string) => requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
@@ -366,8 +366,21 @@ export default function SettingsScreen() {
                           <Textarea className="font-mono" minRows={2} maxRows={8} placeholder={t("One host per line")} spellCheck={false}
                             value={pool.egressAllow} onChange={(event) => setPool(pool.key, { egressAllow: event.currentTarget.value })} />
                         </Field>
+                        <Field label={t("Docker stores per repository and host")} disabled={!pool.dockerStore}
+                          description={t("Empty uses 2. A job that finds every store in use starts with an empty one.")}>
+                          <Input type="number" inputMode="numeric" min={0} max={maxDockerStores} step={1} placeholder="2" value={pool.storeVolumes}
+                            onChange={(event) => setPool(pool.key, { storeVolumes: event.currentTarget.value })} />
+                        </Field>
+                        <Field label={t("Docker store size limit (GB)")} disabled={!pool.dockerStore}
+                          description={t("Empty uses 20. A runner empties a store whose images and build cache grow past it.")}>
+                          <Input type="number" inputMode="numeric" min={0} max={maxDockerStoreGB} step={1} placeholder="20" value={pool.storeMaxGB}
+                            onChange={(event) => setPool(pool.key, { storeMaxGB: event.currentTarget.value })} />
+                        </Field>
                         <p className="span-all text-sm text-text-hint">
-                          {t("Warm runners start before a job arrives, on local and SSH hosts only, and cannot be combined with a shared build cache.")}
+                          {t("Kept Docker images follow the shared cache's write rule: runs that may not write the cache start with an empty store. A pull request job can otherwise leave images that a later default-branch job uses.")}
+                        </p>
+                        <p className="span-all text-sm text-text-hint">
+                          {t("Warm runners start before a job arrives, on local and SSH hosts only, and cannot be combined with a shared build cache or kept Docker images.")}
                         </p>
                         <Field label={t("Keep failed runners for (minutes)")} description={t("Private repositories only. Empty or 0 removes them at once.")}>
                           <Input type="number" inputMode="numeric" min={0} max={maxKeepFailedMinutes} step={1} placeholder="0" value={pool.keepFailed}
@@ -384,6 +397,8 @@ export default function SettingsScreen() {
                           <Checkbox label={t("Run Docker-in-Docker (privileged)")} checked={pool.privileged}
                             onCheckedChange={(privileged) => setPool(pool.key, { privileged })} />
                           <Checkbox label={t("Keep a shared build cache")} checked={pool.cache} onCheckedChange={(cache) => setPool(pool.key, { cache })} />
+                          <Checkbox label={t("Keep Docker images between jobs")} checked={pool.dockerStore}
+                            onCheckedChange={(dockerStore) => setPool(pool.key, { dockerStore })} />
                           <Checkbox label={t("Restrict repositories")} checked={pool.restrict} onCheckedChange={(restrict) => setPool(pool.key, { restrict })} />
                           <Checkbox label={t("Limit runner egress")} checked={pool.egress} onCheckedChange={(egress) => setPool(pool.key, { egress })} />
                           <Button type="button" variant="secondary" size="sm" onClick={() => void removeEntry(pools, pool, pool.name.trim(),

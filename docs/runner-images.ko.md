@@ -207,7 +207,7 @@ docker compose -f compose.yaml -f compose.mirror.yaml up -d
 
 ### 제약
 
-- **다운로드만 줄이고 압축 해제는 줄이지 않습니다.** 작업마다 내부 `dockerd`의 새 `vfs` 저장소에 모든 레이어를 다시 풀기 때문에 시간과 디스크가 듭니다.
+- **다운로드만 줄이고 압축 해제는 줄이지 않습니다.** 작업마다 내부 `dockerd`의 새 `vfs` 저장소에 모든 레이어를 다시 풀기 때문에 시간과 디스크가 듭니다. [`docker_store`](workers.ko.md#작업-간-docker-이미지-유지) 풀은 압축을 푼 이미지를 작업 사이에 유지합니다.
 - **Docker Hub만 해당합니다.** Docker는 미러를 `docker.io` 이미지에만 적용합니다. `ghcr.io`, `quay.io` 등 다른 레지스트리의 이미지는 여전히 직접 받습니다.
 - **이 릴리스의 러너 이미지가 필요합니다.** `--registry-mirror`는 러너 엔트리포인트가 추가합니다. 이전 러너 이미지는 이 변수를 무시하고 Docker Hub에서 받습니다.
 - **BuildKit 컨테이너에는 적용되지 않습니다.** `docker pull`, `docker run`, 기본 빌더의 `docker build`는 미러를 씁니다. `docker/setup-buildx-action`이 기본으로 만드는 것 같은 `docker-container` 빌더는 자체 레지스트리 설정을 가진 BuildKit을 따로 실행하므로, 미러를 [`buildkitd.toml`](https://docs.docker.com/build/buildkit/toml-configuration/)에 따로 설정해야 합니다.
@@ -216,20 +216,22 @@ docker compose -f compose.yaml -f compose.mirror.yaml up -d
 
 ## 사용하지 않는 이미지와 캐시 볼륨 정리
 
-매니저는 `local` 호스트와 `ssh://` 호스트에서 한동안 아무도 쓰지 않은 러너 이미지와 캐시 볼륨을 삭제합니다. 호스트마다 각 이미지와 캐시 볼륨으로 마지막으로 러너를 시작한 시각과, 자신의 이미지 받기 기능이 받은 이미지를 기록합니다.
+매니저는 `local` 호스트와 `ssh://` 호스트에서 한동안 아무도 쓰지 않은 러너 이미지, 캐시 볼륨, [Docker 저장소](workers.ko.md#작업-간-docker-이미지-유지)를 삭제합니다. 호스트마다 각 이미지, 캐시 볼륨, Docker 저장소로 마지막으로 러너를 시작한 시각과, 자신의 이미지 받기 기능이 받은 이미지를 기록합니다.
 
 | 변수 | 기본값 | 동작 |
 | --- | --- | --- |
-| `RUNQUILL_CLEANUP_AFTER` | `30d` | 두 종류 모두의 보존 기간입니다. `off`나 `0`이면 자동 정리를 끕니다. |
+| `RUNQUILL_CLEANUP_AFTER` | `30d` | 모든 종류의 보존 기간입니다. `off`나 `0`이면 자동 정리를 끕니다. |
 | `RUNQUILL_CLEANUP_IMAGES_AFTER` | 위의 값 | 이미지만의 보존 기간, 또는 `off`입니다. |
 | `RUNQUILL_CLEANUP_CACHE_AFTER` | 위의 값 | 캐시 볼륨만의 보존 기간, 또는 `off`입니다. |
+| `RUNQUILL_CLEANUP_DOCKER_STORES_AFTER` | `7d`, `RUNQUILL_CLEANUP_AFTER`를 설정했다면 그 값 | Docker 저장소만의 보존 기간, 또는 `off`입니다. 저장소 하나가 `docker_store_max_gb`까지 차지할 수 있으므로 기본값이 더 짧습니다. |
 | `RUNQUILL_CLEANUP_INTERVAL` | `6h` | 정리 간격으로 `5m`부터 `7d`까지입니다. 첫 정리는 시작할 때 실행합니다. |
 
 보존 기간은 `720h` 같은 Go duration이나 `30d` 같은 정수 일수이며, `1h` 이상이어야 합니다.
 
-삭제하는 대상은 다음 두 가지뿐입니다.
+삭제하는 대상은 다음뿐입니다.
 
 - `io.runquill.cache=1` 라벨이 있고 이름이 `runquill-cache-<숫자>` 또는 `runquill-cache-<숫자>-tools-<해시>`이며, 어떤 컨테이너도 마운트하지 않고 보존 기간 동안 쓰이지 않은 캐시 볼륨
+- `io.runquill.cache=1` 라벨이 있고 이름이 `runquill-docker-<숫자>-<숫자>`이며, 어떤 컨테이너도 마운트하지 않고 Docker 저장소 보존 기간 동안 쓰이지 않은 Docker 저장소
 - Runquill의 이미지 받기 기능이 그 호스트에 받았고 받았을 때의 이미지 ID를 그대로 가지고 있으며, 어떤 설정도 어떤 컨테이너도 쓰지 않고, 보존 기간 동안 아무도 러너를 시작하지 않은 이미지
 
 다음은 절대 삭제하지 않습니다.
@@ -251,12 +253,12 @@ docker compose exec manager runquill gc --unused
 docker compose exec manager runquill gc --unused --older-than 7d
 ```
 
-`--dry-run`은 호스트, 종류, 이름, 미사용 기간, 크기를 보여 주며 기록을 포함해 아무것도 바꾸지 않습니다. 이 옵션 없이 실행하면 삭제하고 객체마다 결과를 출력합니다. `--older-than`은 두 종류 모두의 보존 기간을 대신하며, `RUNQUILL_CLEANUP_AFTER=off`일 때는 반드시 지정해야 합니다. `--unused`는 `--remove-orphans`와 함께 쓸 수 없습니다.
+`--dry-run`은 호스트, 종류, 이름, 미사용 기간, 크기를 보여 주며 기록을 포함해 아무것도 바꾸지 않습니다. Docker 저장소의 종류는 `cache`로 표시됩니다. 이 옵션 없이 실행하면 삭제하고 객체마다 결과를 출력합니다. `--older-than`은 모든 종류의 보존 기간을 대신하며, `RUNQUILL_CLEANUP_AFTER=off`일 때는 반드시 지정해야 합니다. `--unused`는 `--remove-orphans`와 함께 쓸 수 없습니다.
 
-`runquill doctor`는 정리 정책과 함께, `local`과 `ssh://` 호스트마다 보유한 캐시 볼륨과 Runquill이 받은 이미지의 수와 크기를 출력합니다.
+`runquill doctor`는 정리 정책과 함께, `local`과 `ssh://` 호스트마다 보유한 캐시 볼륨과 Runquill이 받은 이미지의 수와 크기를 출력합니다. Docker 저장소는 캐시 볼륨에 포함해 세며, `docker_store` 풀에는 저장소 수를 알려 주는 항목이 따로 붙습니다.
 
 ## 기능 검증 현황
 
-개발자 컴퓨터의 실제 Docker로 확인한 항목: 레지스트리에서 이미지 받기, 실제 이미지와 볼륨을 대상으로 한 정리, 다섯 가지 OS 변형 모두의 러너 실행. Docker 스모크 테스트는 같은 저장소에 대해 Ubuntu 24.04와 Debian 13을 번갈아 실행하면서 각 이미지가 자기 도구 캐시만 재사용하는지, 패키지 캐시는 계속 공유되는지 확인합니다. plain 모드와 권한 있는 모드 모두에서 실행합니다. Docker Hub 미러는 Docker Desktop에서 `compose.mirror.yaml`과 권한 있는 러너 이미지로 확인했습니다. `docker pull`과 `docker build`가 `--insecure-registry` 없이 `http://` 미러를 거쳤고, 미러가 Docker Hub에 닿지 못하는 상태에서도 이후 pull이 캐시에서 제공됐습니다.
+개발자 컴퓨터의 실제 Docker로 확인한 항목: 레지스트리에서 이미지 받기, 실제 이미지와 볼륨을 대상으로 한 정리, 다섯 가지 OS 변형 모두의 러너 실행. Docker 스모크 테스트는 같은 저장소에 대해 Ubuntu 24.04와 Debian 13을 번갈아 실행하면서 각 이미지가 자기 도구 캐시만 재사용하는지, 패키지 캐시는 계속 공유되는지 확인합니다. plain 모드와 권한 있는 모드 모두에서 실행합니다. Docker Hub 미러는 Docker Desktop에서 `compose.mirror.yaml`과 권한 있는 러너 이미지로 확인했습니다. `docker pull`과 `docker build`가 `--insecure-registry` 없이 `http://` 미러를 거쳤고, 미러가 Docker Hub에 닿지 못하는 상태에서도 이후 pull이 캐시에서 제공됐습니다. [Docker 저장소](workers.ko.md#작업-간-docker-이미지-유지)는 Linux 호스트 하나에서 특권 러너로 확인했습니다. 저장소에서 `overlay2` 스토리지 드라이버로 실행하는 것과 크기 한도를 넘은 저장소를 비우는 것도 포함합니다.
 
 아직 확인하지 않은 항목: 도구 캐시를 쓰는 실제 `actions/setup-*` 작업, 패키지 캐시 변수를 쓰는 실제 npm, Go, NuGet, Bun 작업, `ssh://` 호스트에서 필요할 때 이미지 받기, 비공개 레지스트리, `os__` 선택자를 쓰는 아웃바운드 `agent://` 워커, Linux 호스트·`ssh://` 호스트·아웃바운드 워커·K3s·`docker-container` 빌더에서의 Docker Hub 미러.

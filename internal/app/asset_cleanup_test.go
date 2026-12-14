@@ -194,7 +194,7 @@ func newAssetFixture(t *testing.T) *assetFixture {
 		t.Fatal(err)
 	}
 	f := &assetFixture{db: q.DB, engine: newFakeAssetEngine(), now: time.Unix(1_800_000_000, 0),
-		policy: assetPolicy{Images: 30 * 24 * time.Hour, Cache: 30 * 24 * time.Hour, Interval: time.Hour},
+		policy: assetPolicy{Images: 30 * 24 * time.Hour, Cache: 30 * 24 * time.Hour, DockerStores: 7 * 24 * time.Hour, Interval: time.Hour},
 		hosts:  []docker{{image: "runquill-runner:local"}}, config: map[string]bool{"runquill-runner:local": true}}
 	h := f.engine.host("local")
 	h.volumes[oldVolume] = "1"
@@ -270,8 +270,33 @@ func TestLoadAssetPolicy(t *testing.T) {
 			t.Errorf("%v: %+v %v", test.env, policy, err)
 		}
 	}
-	if got := (assetPolicy{Images: 30 * day, Cache: 0, Interval: 6 * time.Hour}).String(); got != "images unused for 30d, cache volumes kept, checked every 6h" {
+	if got := (assetPolicy{Images: 30 * day, Cache: 0, DockerStores: 7 * day, Interval: 6 * time.Hour}).String(); got != "images unused for 30d, cache volumes kept, Docker stores unused for 7d, checked every 6h" {
 		t.Errorf("policy text %q", got)
+	}
+	// Docker stores default to a week, follow RUNQUILL_CLEANUP_AFTER when it is set, and have their own override.
+	for _, test := range []struct {
+		env    map[string]string
+		stores time.Duration
+	}{
+		{nil, 7 * day},
+		{map[string]string{"RUNQUILL_CLEANUP_CACHE_AFTER": "90d"}, 7 * day},
+		{map[string]string{"RUNQUILL_CLEANUP_AFTER": "60d"}, 60 * day},
+		{map[string]string{"RUNQUILL_CLEANUP_AFTER": "off"}, 0},
+		{map[string]string{"RUNQUILL_CLEANUP_AFTER": "off", "RUNQUILL_CLEANUP_DOCKER_STORES_AFTER": "2d"}, 2 * day},
+		{map[string]string{"RUNQUILL_CLEANUP_DOCKER_STORES_AFTER": "off"}, 0},
+	} {
+		policy, err := loadAssetPolicy(func(name string) string { return test.env[name] })
+		if err != nil || policy.DockerStores != test.stores {
+			t.Errorf("%v: Docker stores %v, error %v, want %v", test.env, policy.DockerStores, err, test.stores)
+		}
+	}
+	if (assetPolicy{DockerStores: day}).enabled() != true {
+		t.Error("a Docker store retention alone enables the cleanup")
+	}
+	if _, err := loadAssetPolicy(func(name string) string {
+		return map[string]string{"RUNQUILL_CLEANUP_DOCKER_STORES_AFTER": "10m"}[name]
+	}); err == nil || !strings.HasPrefix(err.Error(), "RUNQUILL_CLEANUP_DOCKER_STORES_AFTER must be off") {
+		t.Errorf("short Docker store retention: %v", err)
 	}
 	if got := (assetPolicy{Interval: time.Hour}).String(); got != "automatic cleanup off" {
 		t.Errorf("off policy text %q", got)
@@ -462,6 +487,38 @@ func TestAssetCleanupRemovesOnlyUnusedRunquillAssets(t *testing.T) {
 			}
 		}, nil},
 		{"per-kind retention", func(_ *testing.T, f *assetFixture) { f.policy.Images, f.policy.Cache = 0, 60*day }, nil},
+		// Docker stores are cache volumes with their own, shorter retention.
+		{"Docker store past its retention", func(t *testing.T, f *assetFixture) {
+			f.engine.host("local").volumes["runquill-docker-42-1"] = "1"
+			f.row(t, "local", assetKindCache, "runquill-docker-42-1", f.now.Add(-8*day), false, "")
+		}, []string{"cache:" + oldVolume, "cache:runquill-docker-42-1", "image:" + oldImage}},
+		{"Docker store within its retention", func(t *testing.T, f *assetFixture) {
+			f.engine.host("local").volumes["runquill-docker-42-1"] = "1"
+			f.row(t, "local", assetKindCache, "runquill-docker-42-1", f.now.Add(-6*day), false, "")
+		}, []string{"cache:" + oldVolume, "image:" + oldImage}},
+		{"Docker stores kept", func(t *testing.T, f *assetFixture) {
+			f.policy.DockerStores = 0
+			f.engine.host("local").volumes["runquill-docker-42-1"] = "1"
+			f.row(t, "local", assetKindCache, "runquill-docker-42-1", f.now.Add(-60*day), false, "")
+		}, []string{"cache:" + oldVolume, "image:" + oldImage}},
+		{"Docker stores alone", func(t *testing.T, f *assetFixture) {
+			f.policy.Images, f.policy.Cache = 0, 0
+			f.engine.host("local").volumes["runquill-docker-42-1"] = "1"
+			f.row(t, "local", assetKindCache, "runquill-docker-42-1", f.now.Add(-8*day), false, "")
+		}, []string{"cache:runquill-docker-42-1"}},
+		{"Docker store mounted by a runner", func(t *testing.T, f *assetFixture) {
+			h := f.engine.host("local")
+			h.volumes["runquill-docker-42-1"] = "1"
+			h.containers = append(h.containers, fakeContainer{imageID: "sha256:local", volumes: []string{"runquill-docker-42-1"}})
+			f.row(t, "local", assetKindCache, "runquill-docker-42-1", f.now.Add(-60*day), false, "")
+		}, []string{"cache:" + oldVolume, "image:" + oldImage}},
+		{"Docker store name mismatch", func(t *testing.T, f *assetFixture) {
+			h := f.engine.host("local")
+			for _, name := range []string{"runquill-docker-42", "runquill-docker-42-", "runquill-docker-x-1", "runquill-docker-42-1-old"} {
+				h.volumes[name] = "1"
+				f.row(t, "local", assetKindCache, name, f.now.Add(-60*day), false, "")
+			}
+		}, []string{"cache:" + oldVolume, "image:" + oldImage}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := newAssetFixture(t)

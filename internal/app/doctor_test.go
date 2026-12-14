@@ -230,10 +230,13 @@ esac
 		name, pools, mirror, volumes, level string
 		want                                []string
 	}{
-		{"unset", "", "", "", "info", []string{"RUNQUILL_REGISTRY_MIRROR): unset", `worker pool "default": cache=false, warm=0 per host`}},
-		{"cache present", `{"build":{"hosts":["local"],"cache":true}}`, "https://mirror.internal", "runquill-cache-7", "info", []string{"configured and valid", `worker pool "build": cache=true, warm=0 per host`, `worker pool "build" cache volumes on local: 1`}},
+		{"unset", "", "", "", "info", []string{"RUNQUILL_REGISTRY_MIRROR): unset", `worker pool "default": cache=false, docker_store=false, warm=0 per host`}},
+		{"cache present", `{"build":{"hosts":["local"],"cache":true}}`, "https://mirror.internal", "runquill-cache-7", "info", []string{"configured and valid", `worker pool "build": cache=true, docker_store=false, warm=0 per host`, `worker pool "build" cache volumes on local: 1`}},
 		{"cache empty", `{"default":{"cache":true}}`, "", "", "info", []string{`worker pool "default" cache volumes on local: 0`}},
-		{"warm", `{"default":{"warm":2}}`, "", "", "info", []string{`worker pool "default": cache=false, warm=2 per host`}},
+		{"warm", `{"default":{"warm":2}}`, "", "", "info", []string{`worker pool "default": cache=false, docker_store=false, warm=2 per host`}},
+		{"docker store", `{"build":{"hosts":["local"],"docker_store":true,"docker_store_max_gb":50}}`, "", "runquill-cache-7\nrunquill-docker-7-1\nrunquill-docker-7-2", "info",
+			[]string{`worker pool "build": cache=false, docker_store=2 per repository and host, emptied past 50 GB, warm=0 per host`,
+				`worker pool "build" Docker stores on local: 2, counted among the cache volumes`}},
 		{"invalid mirror", "", "https://user:mirror-password@mirror.internal", "", "warn", []string{"RUNQUILL_REGISTRY_MIRROR must be an http:// or https:// origin"}},
 		{"invalid warm size", `{"default":{"warm":101}}`, "", "", "warn", []string{"warm must be between 0 and 100"}},
 	} {

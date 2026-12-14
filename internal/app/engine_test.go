@@ -102,6 +102,19 @@ func TestContainerEngineCreateArgs(t *testing.T) {
 		{"docker sysbox dind scratch cache", "docker", "", "", false, docker{image: "img", runtime: sysboxRuntime, scratchCache: true},
 			common + dockerLogs + "--runtime sysbox-runc" + pids + packageEnv + " --mount type=volume,dst=/home/runner/.cache" + toolEnv,
 			"run/runquill-jit", nil, []string{"home/runner/.cache/", "home/runner/.cache/tools/"}},
+		// A kept Docker store mounts at /var/lib/docker and tells the entrypoint its size limit.
+		{"docker dind store", "docker", "", "", false, docker{image: "img", dockerStoreVolume: "runquill-docker-7-2", dockerStoreMaxGB: 50},
+			common + dockerLogs + "--privileged --mount type=volume,src=runquill-docker-7-2,dst=/var/lib/docker,volume-label=io.runquill.cache=1,volume-nocopy" +
+				" --env RUNQUILL_DOCKER_STORE=1 --env RUNQUILL_DOCKER_STORE_MAX_GB=50" + pids + " img", "run/runquill-jit", nil, nil},
+		{"docker sysbox dind store cached", "docker", "runquill-cache-7", "runquill-cache-7-tools-key", false, docker{image: "img", runtime: sysboxRuntime, dockerStoreVolume: "runquill-docker-7-1"},
+			common + dockerLogs + "--runtime sysbox-runc --mount type=volume,src=runquill-docker-7-1,dst=/var/lib/docker,volume-label=io.runquill.cache=1,volume-nocopy" +
+				" --env RUNQUILL_DOCKER_STORE=1 --env RUNQUILL_DOCKER_STORE_MAX_GB=20" + pids + packageEnv + dockerMounts + toolEnv,
+			"run/runquill-jit", nil, []string{"home/runner/.cache/", "home/runner/.cache/tools/"}},
+		{"docker plain ignores store", "docker", "", "", true, docker{image: "img", dockerStoreVolume: "runquill-docker-7-1"},
+			common + dockerLogs + plain + pids + " img", "run/runquill/jit", nil, []string{"run/runquill/"}},
+		{"podman dind store", "podman", "", "", false, docker{image: "img", dockerStoreVolume: "runquill-docker-7-1", dockerStoreMaxGB: 5},
+			common + podmanLogs + "--privileged --mount type=volume,src=runquill-docker-7-1,dst=/var/lib/docker --env RUNQUILL_DOCKER_STORE=1 --env RUNQUILL_DOCKER_STORE_MAX_GB=5" + pids + " img",
+			"run/runquill-jit", []string{"volume create --ignore --label io.runquill.cache=1 --opt nocopy runquill-docker-7-1"}, nil},
 		{"podman plain cached", "podman", "runquill-cache-7", "runquill-cache-7-tools-key", true, docker{image: "img"},
 			common + podmanLogs + plain + pids + packageEnv + podmanMounts + toolEnv, "run/runquill/jit",
 			[]string{"volume create --ignore --label io.runquill.cache=1 runquill-cache-7", "volume create --ignore --label io.runquill.cache=1 --opt nocopy runquill-cache-7-tools-key"},

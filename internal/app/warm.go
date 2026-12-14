@@ -41,6 +41,9 @@ func checkWarmPool(pool workerPool) error {
 	case pool.maxWarm() > 0 && pool.Cache:
 		// The cache volume belongs to the job's repository, which a warm runner cannot know when it starts.
 		return errors.New("warm cannot be combined with cache")
+	case pool.maxWarm() > 0 && pool.DockerStore:
+		// So does the Docker store, and a warm runner's dockerd has already started on an empty one.
+		return errors.New("warm cannot be combined with docker_store")
 	}
 	return nil
 }

@@ -326,7 +326,8 @@ func (c *workerClient) apply(ctx context.Context, task workerTask, received time
 	}
 	target.cpus, target.memoryMiB, target.pidsLimit = task.CPUs, task.MemoryMiB, task.PidsLimit
 	target.unprivileged, target.cache, target.runtime = task.Unprivileged, task.CacheRepository > 0, task.Runtime
-	start := withRunnerRepository(ctx, task.CacheRepository)
+	target.dockerStores, target.dockerStoreMaxGB = task.DockerStores, task.DockerStoreMaxGB
+	start := withRunnerRepository(ctx, max(task.CacheRepository, task.DockerStoreRepository))
 	if task.ScratchCache {
 		start = withScratchCache(start)
 	}

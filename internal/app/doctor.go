@@ -339,7 +339,11 @@ func reportDoctorPools(pools workerPools, info, warn func(string)) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(pools)) {
 		pool := pools[name]
-		line := fmt.Sprintf("worker pool %q: cache=%t, %s%s", name, pool.Cache, describeWarmSchedule(pool), describeRunnerSizes(pool))
+		store := "docker_store=false"
+		if stores, maxGB := pool.dockerStores(); stores > 0 {
+			store = fmt.Sprintf("docker_store=%d per repository and host, emptied past %d GB", stores, maxGB)
+		}
+		line := fmt.Sprintf("worker pool %q: cache=%t, %s, %s%s", name, pool.Cache, store, describeWarmSchedule(pool), describeRunnerSizes(pool))
 		if pool.Egress != nil {
 			line += fmt.Sprintf(", egress allowlist of %d hosts and the GitHub endpoints", len(pool.Egress.Allow))
 		}
@@ -356,7 +360,7 @@ func checkConfiguredDockerFleet(ctx context.Context, fleet *dockerFleet, report 
 		}
 		if target.agentName() != "" {
 			targetReport("worker connection and runner image", fleet.workers.snapshot(ctx, target).Err)
-			if target.cache {
+			if target.cache || target.dockerStores > 0 {
 				info(fmt.Sprintf("worker pool %q cache volumes on %s: inventory unavailable", target.pool, target.label()))
 			}
 		} else {

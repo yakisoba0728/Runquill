@@ -83,6 +83,9 @@ FROM ported AS runner-debian13
 
 FROM runner-${RUNQUILL_RUNNER_OS}
 LABEL org.opencontainers.image.licenses="Apache-2.0"
+# The manager mounts a pool's kept Docker store only into images whose entrypoint uses overlay2 on it, tidies it
+# and limits its size (RUNQUILL_DOCKER_STORE). Keep the label in images that keep this entrypoint.
+LABEL io.runquill.docker-store="1"
 
 RUN test "$(id -u runner):$(id -g runner)" = 1001:1001
 

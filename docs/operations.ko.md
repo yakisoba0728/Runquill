@@ -161,7 +161,7 @@ GitHub에서 작업이 대기 중이라면 `docker compose exec manager runquill
 
 정리하려면 `docker compose exec manager runquill gc --remove-orphans`를 실행합니다. 대기열 리스가 없고 작업을 실행하고 있을 수 없는 러너 컨테이너를 삭제하며, 남겨둔 러너는 이유와 함께 출력합니다. `--grace`(기본 `10m`, 최소 `1m`)보다 최근에 만든 러너는 건드리지 않으므로 시작 중인 러너는 안전합니다. 리스가 다른 호스트에 기록된 러너, 큐에 작업 기록이 없는데 실행 중인 러너, GitHub에서 작업이 끝나지 않았거나 러너가 사용 중으로 보이는 경우, GitHub에 연결할 수 없는 경우에는 러너를 남깁니다. 큐에 작업이 있는 러너는 GitHub 러너 등록을 먼저 삭제한 뒤 Docker ID로 컨테이너를 삭제합니다. `local`과 `ssh://` 호스트에서만 동작하며, `agent://` 워커와 Kubernetes 백엔드는 건너뛰었다고 표시합니다. 호스트 조회나 삭제에 실패하면 상태 코드 1로 종료합니다.
 
-`docker compose exec manager runquill gc --unused --dry-run`은 Runquill이 받은 러너 이미지와 캐시 볼륨 중 `RUNQUILL_CLEANUP_AFTER`(기본 `30d`) 동안 어떤 러너도 쓰지 않은 항목을 보여줍니다. `--dry-run` 없이 실행하면 삭제하며, 매니저도 `RUNQUILL_CLEANUP_INTERVAL`마다 같은 기준으로 정리합니다. `--older-than`으로 다른 보존 기간을 지정할 수 있습니다. 직접 받거나 빌드한 이미지는 삭제하지 않습니다. [정리](runner-images.ko.md#사용하지-않는-이미지와-캐시-볼륨-정리)
+`docker compose exec manager runquill gc --unused --dry-run`은 Runquill이 받은 러너 이미지와 캐시 볼륨 중 `RUNQUILL_CLEANUP_AFTER`(기본 `30d`) 동안, Docker 저장소 중 `RUNQUILL_CLEANUP_DOCKER_STORES_AFTER`(기본 `7d`) 동안 어떤 러너도 쓰지 않은 항목을 보여줍니다. `--dry-run` 없이 실행하면 삭제하며, 매니저도 `RUNQUILL_CLEANUP_INTERVAL`마다 같은 기준으로 정리합니다. `--older-than`으로 다른 보존 기간을 지정할 수 있습니다. 직접 받거나 빌드한 이미지는 삭제하지 않습니다. [정리](runner-images.ko.md#사용하지-않는-이미지와-캐시-볼륨-정리)
 
 - `RUNQUILL_MAX_RUNNERS`의 기본값은 2이고, 패널의 슬롯 한도처럼 1부터 1000까지 받습니다. 그보다 큰 `RUNQUILL_MAX_RUNNERS`는 경고와 함께 1000으로 낮춥니다. 이전 버전에서 그보다 큰 슬롯 한도를 저장했다면 매니저가 시작할 때 1000으로 낮추며, 패널에서 설정을 저장할 때까지 `runquill doctor`가 이 변경을 보고합니다. 생성에 실패했거나 러너가 작업을 받지 못하고 종료된 작업은 15초 뒤 재시도하며, 그동안 다음 작업이 빈자리를 사용할 수 있습니다. 연속으로 실패할 때마다 대기 시간이 두 배로 늘어 최대 10분이 되므로, 러너 이미지가 손상되어도 GitHub API 요청 한도를 소진하지 않습니다. 러너 등록에서 걸린 경우를 포함해 GitHub 요청 한도에 걸린 경우는 실패로 세지 않고, GitHub가 알려준 재설정 시각을 GitHub 시계에서 매니저 시계로 바꿔 그때까지 기다립니다. **지금 재시도**를 누르면 다시 15초부터 시작합니다. GitHub는 24시간 넘게 대기한 self-hosted 작업을 실패 처리합니다. [GitHub 러너 배정 규칙](https://docs.github.com/en/actions/reference/runners/self-hosted-runners#routing-precedence-for-self-hosted-runners)
 - Runquill은 24시간 안에 시작하지 못한 작업을 사유와 마지막 재시도 오류와 함께 실패로 기록합니다. 저장소가 더 이상 조건에 맞지 않을 때(예: 보관 처리되었거나, 다른 소유자로 옮겨졌거나, `RUNQUILL_ALLOW_PUBLIC_REPOSITORIES` 없이 공개로 바뀐 경우)와 공개 저장소의 작업이 fork의 워크플로 실행에서 온 경우에도 바로 실패로 기록합니다. 워크플로 실행이나 저장소가 삭제되어 GitHub가 대기 중인 작업을 404 Not Found로 답하면 `GitHub job no longer exists` 사유로 바로 실패 처리합니다. 패널에서 취소한 작업도 실패로 기록됩니다. 실패한 작업은 대기열로 돌아오지 않습니다. GitHub의 실행은 GitHub에서 취소하거나 다시 실행할 때까지 대기 상태로 남고, 다시 실행하면 새 작업이 생깁니다. 사유는 패널의 작업 기록에 표시되며, 이런 이유로 실패한 작업은 매니저 로그에도 `job failed`로 남습니다.
@@ -232,6 +232,7 @@ services:
       RUNQUILL_CLEANUP_AFTER: ${RUNQUILL_CLEANUP_AFTER:-}
       RUNQUILL_CLEANUP_IMAGES_AFTER: ${RUNQUILL_CLEANUP_IMAGES_AFTER:-}
       RUNQUILL_CLEANUP_CACHE_AFTER: ${RUNQUILL_CLEANUP_CACHE_AFTER:-}
+      RUNQUILL_CLEANUP_DOCKER_STORES_AFTER: ${RUNQUILL_CLEANUP_DOCKER_STORES_AFTER:-}
       RUNQUILL_USAGE_COST: ${RUNQUILL_USAGE_COST:-}
       RUNQUILL_CLEANUP_INTERVAL: ${RUNQUILL_CLEANUP_INTERVAL:-}
       RUNQUILL_ALLOW_PUBLIC_REPOSITORIES: ${RUNQUILL_ALLOW_PUBLIC_REPOSITORIES:-false}

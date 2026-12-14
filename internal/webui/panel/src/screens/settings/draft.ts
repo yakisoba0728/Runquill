@@ -17,6 +17,12 @@ export interface WorkerPool {
   runtime?: string;
   /** Experimental: runners reach only these hosts and GitHub through a proxy; absent keeps the default network. */
   egress?: { allow?: string[] | null } | null;
+  /** Keeps each repository's Docker-in-Docker images and build cache in Docker store volumes on each host. */
+  docker_store?: boolean;
+  /** Docker stores one repository may hold on each host; absent or 0 uses 2. */
+  docker_store_volumes?: number;
+  /** A runner empties a store whose images and build cache exceed this many GB; absent or 0 uses 20. */
+  docker_store_max_gb?: number;
   images?: string[];
   warm?: number;
   warm_max_idle_minutes?: number;
@@ -118,6 +124,10 @@ export interface Pool {
   egress: boolean;
   /** The egress allowlist, one host per line (commas work too), as typed. */
   egressAllow: string;
+  dockerStore: boolean;
+  /** Docker stores per repository and host, and their size limit in GB, as typed: empty keeps the default. */
+  storeVolumes: string;
+  storeMaxGB: string;
   /** The pool as loaded, so fields the editor does not show are saved back unchanged. */
   original: WorkerPool;
 }
@@ -173,6 +183,9 @@ export function draftOf({ policy }: Settings): Draft {
       keepFailedMax: text(pool.keep_failed_max),
       egress: pool.egress != null,
       egressAllow: (pool.egress?.allow ?? []).join("\n"),
+      dockerStore: pool.docker_store === true,
+      storeVolumes: text(pool.docker_store_volumes),
+      storeMaxGB: text(pool.docker_store_max_gb),
       original: pool,
     })),
   };
@@ -221,6 +234,19 @@ function pidsLimit(row: Pool) {
     throw new Error(t("Pool {pool}: the process limit must be -1, 0 or a whole number up to {n}.", { pool: row.name, n: maxPidsLimit }));
   }
   return limit;
+}
+
+// docker_store.go: docker_store_volumes 0 to 32 and docker_store_max_gb 0 to 100000, where 0 means the default.
+export const maxDockerStores = 32;
+export const maxDockerStoreGB = 100000;
+
+/** A Docker store number: empty or 0 keeps the default and stays absent. */
+function storeNumber(value: string, max: number, message: string, pool: string) {
+  const text = value.trim();
+  if (!text) return undefined;
+  const n = Number(text);
+  if (!Number.isInteger(n) || n < 0 || n > max) throw new Error(t(message, { pool, n: max }));
+  return n || undefined;
 }
 
 /** The pool's warm_schedule; absent when it has no window. The server checks days, times, counts and overlaps. */
@@ -280,6 +306,9 @@ export function settingsBody({ revision, fleet, workers, pools }: Draft) {
       cache: row.cache,
       runtime: row.runtime || undefined,
       egress: row.egress ? { allow: list(row.egressAllow) } : undefined,
+      docker_store: row.dockerStore || undefined,
+      docker_store_volumes: storeNumber(row.storeVolumes, maxDockerStores, "Pool {pool}: Docker stores per repository must be a whole number up to {n}.", row.name),
+      docker_store_max_gb: storeNumber(row.storeMaxGB, maxDockerStoreGB, "Pool {pool}: the Docker store size limit must be a whole number of GB up to {n}.", row.name),
       warm: Number(row.warm) || undefined,
       warm_max_idle_minutes: Number(row.warmIdle) || undefined,
       warm_schedule: warmSchedule(row),
