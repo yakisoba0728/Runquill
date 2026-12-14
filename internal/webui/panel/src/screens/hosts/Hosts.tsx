@@ -10,7 +10,6 @@ import {
 } from "@yakihyuk0728/stratum-ui";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { post, send, useBusy } from "../../actions";
-import type { ApiError } from "../../api";
 import { useScreenCommands, type ScreenCommand } from "../../commands";
 import { Ago, Clip, KeyValue, LoadError, Notice, Page, StatusBadge } from "../../components";
 import { Meter } from "../../components/metrics";
@@ -67,12 +66,6 @@ const hostColumns = (menu?: (host: Host) => ReactNode): Column<Host>[] => [
   { key: "available", header: t("Available"), align: "end", width: 100, cell: (host) => number(availableSlots(host)) },
   ...(menu ? [{ key: "actions", header: <span className="sr-only">{t("Actions")}</span>, align: "end" as const, width: 56, cell: menu }] : []),
 ];
-
-function RequestError({ error, reload }: { error: ApiError; reload: () => void }) {
-  return (
-    <LoadError error={error} retry={reload} />
-  );
-}
 
 const notAvailable = (note?: string) => <span className="text-text-hint">{t("Not available")}{note && <span className="block-sub">{t(note)}</span>}</span>;
 
@@ -164,7 +157,7 @@ function Resources({ hosts }: { hosts: Host[] }) {
         <Button variant="secondary" size="sm" loading={report.measuring} disabled={report.measuring} onClick={report.measure}>{t("Measure disk use")}</Button>
       </div>
       <p className="summary-line">{t("Reserved is what runners holding a slot were promised. Usage comes from the elastic limits loop.")}</p>
-      {report.error && <RequestError error={report.error} reload={report.reload} />}
+      {report.error && <LoadError error={report.error} retry={report.reload} />}
       <DataTable className="rows-3" aria-label={t("Server resources per host")} columns={resourceColumns(byName, !!data?.disk_measured_at)} rows={data?.hosts ?? []}
         getRowId={(entry) => entry.host} loading={!data && !report.error} empty={<EmptyState title={t("No hosts configured.")} />} />
       <p className="summary-line" role="status">

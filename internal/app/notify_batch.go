@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -13,7 +14,8 @@ import (
 // batch window: the first event goes out at once, and the events of the next
 // window wait for its end and go out together as one "batch" message, which
 // each channel renders in its own format. RUNQUILL_NOTIFY_URL keeps one
-// message per event.
+// message per event. notify_batches keeps when each channel's latest batch
+// goes out, so a restart inside a window does not send an extra message.
 //
 // During a channel's quiet hours only critical messages are sent; the others
 // are held in notify_held and go out in the channel's next daily digest, or as
@@ -39,6 +41,31 @@ CREATE TABLE IF NOT EXISTS notify_held (
     message TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS notify_held_channel ON notify_held(channel, id);`
+
+// notifyBatchSchema keeps n.batches across restarts: at is in Unix milliseconds.
+const notifyBatchSchema = `
+CREATE TABLE IF NOT EXISTS notify_batches (
+    channel INTEGER PRIMARY KEY,
+    at INTEGER NOT NULL
+);`
+
+// loadNotifyBatches reads when each channel's latest batch goes out.
+func loadNotifyBatches(ctx context.Context, db *sql.DB) (map[int64]time.Time, error) {
+	rows, err := db.QueryContext(ctx, "SELECT channel, at FROM notify_batches")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	batches := make(map[int64]time.Time)
+	for rows.Next() {
+		var channel, at int64
+		if err := rows.Scan(&channel, &at); err != nil {
+			return nil, err
+		}
+		batches[channel] = time.UnixMilli(at)
+	}
+	return batches, rows.Err()
+}
 
 // notifyQuietHours is a channel's daily quiet time, in the warm_schedule format.
 type notifyQuietHours struct {

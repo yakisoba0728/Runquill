@@ -2,8 +2,9 @@
 // 50 a page, filtered by severity, kind and scope; above the table, bars of when each was open show which overlapped.
 // #/incidents/ID is one incident (IncidentDetail): links in notifications land there.
 import { Button, DataTable, EmptyState, Gantt, Input, Select, Tabs, type Column, type GanttItem } from "@yakihyuk0728/stratum-ui";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Ago, LoadError, Page } from "../../components";
+import { useGanttDayLabels } from "../../components/gantt";
 import { duration } from "../../format";
 import { t } from "../../i18n";
 import { ackLabel, incidentHref, incidentTitle, severityLabel } from "../../incidents";
@@ -30,13 +31,15 @@ const ganttTone = { critical: "danger", warning: "warning", info: "accent" } as 
 /** When each listed incident was open, one row each (the newest 20), over the time range. */
 function Overlap({ incidents, from, to }: { incidents: Incident[]; from: number; to: number }) {
   const shown = incidents.slice(0, 20);
+  const section = useRef<HTMLElement>(null);
+  useGanttDayLabels(section);
   const items: GanttItem[] = shown.map((incident) => ({
     id: String(incident.id), row: String(incident.id), label: incidentTitle(incident), tone: ganttTone[incident.severity],
     start: Math.max(from, Date.parse(incident.opened_at)), end: Math.min(to, incident.resolved_at ? Date.parse(incident.resolved_at) : Date.now()),
     description: t(severityLabel[incident.severity]) + " · " + duration(seconds(incident.opened_at, incident.resolved_at)),
   }));
   return (
-    <section className="block" aria-labelledby="overlap-title">
+    <section ref={section} className="block" aria-labelledby="overlap-title">
       <h2 id="overlap-title">{t("When they were open")}</h2>
       <Gantt rows={shown.map((incident) => ({ key: String(incident.id), label: incidentTitle(incident) }))} items={items}
         range={{ start: from, end: to }} toolbar={false} laneHeight={28} maxHeight={320} rowHeader={t("Incident")}

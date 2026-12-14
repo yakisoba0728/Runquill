@@ -28,6 +28,8 @@ interface CatalogSeries {
   name: string;
   unit: string;
   aggs: string[];
+  /** The finest first. */
+  resolutions: number[];
   scopes: string[];
 }
 
@@ -122,7 +124,7 @@ function RuleDialog({ open, rule, catalog, onOpenChange, onApply }: {
             </div>
           </div>
           {open && row.series && row.agg && (
-            <Suspense fallback={<Skeleton variant="rect" className="rule-preview-skeleton" />}><RulePreview rule={row} /></Suspense>
+            <Suspense fallback={<Skeleton variant="rect" className="rule-preview-skeleton" />}><RulePreview rule={row} finest={series?.resolutions[0]} /></Suspense>
           )}
           {error && <LoadError error={error} />}
         </Dialog.Body>

@@ -107,9 +107,9 @@ await fetch("/api/notify/channels", {method: "POST", headers: {"Content-Type": "
 
 채널이 받을 메시지는 대기열 데이터베이스의 발송함(outbox)에 한 줄씩 남으므로 재시작해도 사라지지 않습니다. 채널마다 요청은 한 번에 하나씩 보냅니다. 한 메시지는 요청당 10초 제한으로 최대 세 번 시도합니다. HTTP 429는 `Retry-After` 헤더나 Discord와 Telegram이 본문에 넣는 `retry_after`만큼(최대 한 시간) 기다린 뒤 다시 보내고, 5xx 응답과 네트워크 오류는 1초, 2초 뒤에 다시 보냅니다. 다른 응답은 바로 실패로 처리합니다. 채널마다 대기 중인 메시지는 500개까지 두며, 넘치면 가장 낮은 심각도 중 가장 오래된 것부터 버립니다. 매니저가 종료될 때는 5초 안에 보낼 차례가 오는 메시지를 최대 10초 기다리고, 나머지는 다음 시작 때 보냅니다. 비정상 종료로 끊긴 전송은 재시작 후 같은 `X-Runquill-Delivery`로 다시 보냅니다.
 
-패널 채널은 30초에 메시지를 한 번까지만 보냅니다. 첫 이벤트는 바로 보내고, 이어지는 30초 동안의 이벤트는 모아서 목록 하나로 보냅니다. 웹훅 채널은 [`runquill.batch.v1` 문서](#묶음과-일간-요약)로 보냅니다. `RUNQUILL_NOTIFY_URL`은 지금처럼 이벤트마다 하나씩 보냅니다.
+패널 채널은 매니저를 재시작해도 30초에 메시지를 한 번까지만 보냅니다. 첫 이벤트는 바로 보내고, 이어지는 30초 동안의 이벤트는 모아서 목록 하나로 보냅니다. 웹훅 채널은 [`runquill.batch.v1` 문서](#묶음과-일간-요약)로 보냅니다. `RUNQUILL_NOTIFY_URL`은 지금처럼 이벤트마다 하나씩 보냅니다.
 
-문제가 계속되면 채널마다 규칙의 재알림 간격이 지난 뒤 다시 알립니다. 바꾸지 않았으면 `RUNQUILL_NOTIFY_COOLDOWN`(기본 `30m`)입니다. 복구 알림은 그 문제를 받은 채널에만 보냅니다. `GET /api/notify/deliveries`는 최근 30일의 전송 기록을 최신순으로 보여 주며 `channel`과 `status`로 거를 수 있습니다. 패널에서는 **알림** 화면의 **전달 기록** 탭에서 봅니다. [메트릭](metrics.ko.md)을 켜면 `runquill_notifications_{sent,failed,dropped}_total{channel}`이 채널별 결과를 셉니다.
+문제가 계속되면 채널마다 규칙의 재알림 간격이 지난 뒤 다시 알립니다. 바꾸지 않았으면 `RUNQUILL_NOTIFY_COOLDOWN`(기본 `30m`)입니다. 복구 알림은 그 문제를 받은 채널에만 보냅니다. `GET /api/notify/deliveries`는 최근 30일의 전송 기록을 최신순으로 보여 주며 `channel`, `incident`, `status`로 거를 수 있습니다. `status`에는 상태 하나나 `failed,dropped`처럼 여러 상태를 줄 수 있습니다. 조용한 시간에 보류했다가 한 묶음으로 보낸 메시지와 일간 요약은 인시던트에 연결되지 않습니다. 패널에서는 **알림** 화면의 **전달 기록** 탭에서 봅니다. [메트릭](metrics.ko.md)을 켜면 `runquill_notifications_{sent,failed,dropped}_total{channel}`이 채널별 결과를 셉니다.
 
 ### 일간 요약
 

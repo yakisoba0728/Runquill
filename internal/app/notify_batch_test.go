@@ -33,6 +33,35 @@ func TestNotifyBatchesEventsOfOneWindow(t *testing.T) {
 	}
 }
 
+// The batch time survives a restart: an event right after it waits for the
+// end of the window the last message opened instead of going out at once.
+func TestNotifyBatchWindowSurvivesARestart(t *testing.T) {
+	db, _ := notifyTestQueue(t)
+	srv, sink := notifyTestServer(t, nil)
+	channel := addNotifyChannel(t, db, notifyKindWebhook, notifyChannelSettings{URL: srv.URL + "/hook"},
+		map[string]string{notifySecretSigningSecret: "0123456789abcdef0123"})
+	const window = time.Minute
+	first := notifyTestNew(t, notifyConfig{DB: db, BatchWindow: window})
+	first.Notify(notifyEvent{Kind: notifyHostOffline, Host: "w1"})
+	waitFor(t, "the first message", func() bool { return sink.requests.Load() == 1 })
+	notifyTestClose(t, first)
+
+	second := notifyTestNew(t, notifyConfig{DB: db, BatchWindow: window})
+	second.Notify(notifyEvent{Kind: notifyHostOffline, Host: "w2"})
+	var created, due int64
+	if err := db.QueryRow("SELECT created_at, next_at FROM notify_deliveries WHERE channel = ? ORDER BY id DESC LIMIT 1",
+		channel).Scan(&created, &due); err != nil {
+		t.Fatal(err)
+	}
+	if wait := time.Duration(due-created) * time.Millisecond; wait < window-10*time.Second {
+		t.Fatalf("the event after the restart is due in %s, want the rest of the %s window", wait, window)
+	}
+	notifyTestClose(t, second)
+	if got := sink.requests.Load(); got != 1 {
+		t.Fatalf("%d messages, want the second to wait for its batch", got)
+	}
+}
+
 // During quiet hours only critical messages go out; the rest wait for the end
 // of the quiet hours on a channel without a digest.
 func TestNotifyQuietHoursHoldAllButCritical(t *testing.T) {

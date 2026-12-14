@@ -3,8 +3,9 @@
 // and the elastic limit decisions on its hosts. The elastic limits loop as a whole, once a hosts tab, is below the
 // cards. Pools come from the hosts in the snapshot and the pools it lists as configured (fleet.pools).
 import { Card, DataTable, EmptyState, Gantt, Sparkline, type GanttRange } from "@yakihyuk0728/stratum-ui";
-import { useMemo, useState } from "react";
-import { Page } from "../../components";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Page, SeriesError } from "../../components";
+import { useGanttDayLabels } from "../../components/gantt";
 import { Meter } from "../../components/metrics";
 import { poolName, pools, type PoolRow } from "../../fleet";
 import { duration, number } from "../../format";
@@ -14,31 +15,42 @@ import type { Route } from "../../router";
 import { useSeries, values, type SeriesData, type SeriesQuery } from "../../series";
 import type { ElasticReport, Host, StatusPool } from "../../types";
 import { decisionColumns, Elastic, useElastic } from "./Elastic";
-import { warmItems } from "./warm";
+import { instantToWall, wallWeek, warmItems } from "./warm";
 
 const noHosts: Host[] = [];
 const waitQueries: SeriesQuery[] = [{ series: "latency.scheduler_wait", scope: "pool:*", agg: "p95" }];
 /** Decisions a pool card lists; the table below has all of them. */
 const cardDecisions = 3;
 
-/** This week in the browser's time zone, Sunday first as Gantt's week view. */
-function thisWeek(now = new Date()): GanttRange {
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay());
-  return { start, end: new Date(start.getFullYear(), start.getMonth(), start.getDate() + 7) };
-}
-
 const warmLabel = (warm: number) => t("{n} warm", { n: number(warm) });
 const warmText = (warm: number) => (warm ? t("{n} warm runners per host", { n: number(warm) }) : t("No warm runners"));
 
+/** Now on the zone's wall clock, given as if it were UTC, to the minute. */
+function useWallNow(zone: string) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return Math.floor(instantToWall(now, zone) / 60_000) * 60_000;
+}
+
+/**
+ * The pool's week of windows on its own clock: the Gantt reads wall-clock times in warm_timezone as UTC (`utc`), so its
+ * week, days and hours are the pool's whatever the browser's time zone, and a DST change moves no bar.
+ */
 function WarmSchedule({ pool }: { pool: StatusPool }) {
-  const [range, setRange] = useState(thisWeek);
-  const items = useMemo(() => warmItems(pool, { start: range.start.getTime(), end: range.end.getTime() }, warmLabel, warmText), [pool, range]);
   const zone = pool.warm_timezone || "UTC";
+  const now = useWallNow(zone);
+  const [range, setRange] = useState<GanttRange>(() => wallWeek(now));
+  const items = useMemo(() => warmItems(pool, { start: range.start.getTime(), end: range.end.getTime() }, warmLabel, warmText, "wall"), [pool, range]);
+  const schedule = useRef<HTMLDivElement>(null);
+  useGanttDayLabels(schedule);
   return (
-    <div className="pool-schedule">
+    <div ref={schedule} className="pool-schedule">
       <Gantt rows={[{ key: pool.name, label: poolName(pool.name) }]} items={items} range={range} onRangeChange={setRange} laneHeight={28}
-        rowHeader={t("Pool")} label={t("Warm schedule of {pool}", { pool: poolName(pool.name) })} />
-      <p className="text-xs text-text-hint">{t("Windows in {zone}. Outside them, {n} warm runners per host.", { zone, n: number(pool.warm ?? 0) })}</p>
+        utc now={now} weekStartsOn={0} rowHeader={t("Pool")} label={t("Warm schedule of {pool}", { pool: poolName(pool.name) })} />
+      <p className="text-xs text-text-hint">{t("Days and windows in {zone}. Outside the windows, {n} warm runners per host.", { zone, n: number(pool.warm ?? 0) })}</p>
     </div>
   );
 }
@@ -126,6 +138,7 @@ export default function Pools(_: { route: Route }) {
   const elastic = useElastic();
   return (
     <Page title={t("Worker pools")} description={t("Host capacity before the fleet slot limit applies.")}>
+      <SeriesError error={series.error} />
       {!fleet ? <EmptyState title={t("Loading…")} /> : rows.length ? (
         <ul className="pool-cards" aria-label={t("Worker pools")}>
           {rows.map((row) => (

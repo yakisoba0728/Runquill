@@ -347,7 +347,7 @@
   "Could not reach Telegram.": "Telegram에 연결하지 못했습니다.",
   "Telegram did not accept the bot token.": "Telegram이 봇 토큰을 받아들이지 않았습니다.",
   "The bot has a webhook set, so Telegram keeps its updates. Delete the webhook or enter the chat ID yourself.": "봇에 웹훅이 설정되어 있어 Telegram이 업데이트를 넘겨주지 않습니다. 웹훅을 지우거나 채팅 ID를 직접 입력하세요.",
-  "Use a valid channel, status and page.": "올바른 채널, 상태, 페이지를 지정하세요.",
+  "Use a valid channel, incident, status and page.": "올바른 채널, 인시던트, 상태, 페이지를 지정하세요.",
   "Could not read notification deliveries.": "알림 발송 기록을 읽지 못했습니다.",
   "Queue stalled": "대기열 정체",
   "Host offline": "호스트 오프라인",

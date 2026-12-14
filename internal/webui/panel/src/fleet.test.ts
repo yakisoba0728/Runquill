@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterJobs, jobLists, jobStatus, pools, runnerStatus, stages } from "./fleet";
+import { filterJobs, jobLists, jobStatus, pools, runnerStatus } from "./fleet";
 import type { Host, Job, Snapshot } from "./types";
 
 const job = (id: number, status: string, extra: Partial<Job> = {}): Job => ({ id, repository: "garden-lab/r" + id, status, ...extra });
@@ -25,15 +25,6 @@ describe("fleet", () => {
     expect(filterJobs(jobs, "", "", "RETRY").map((j) => j.id)).toEqual([4828]);
     expect(filterJobs(jobs, "4827", "", "RETRY")).toEqual([]);
     expect(filterJobs([{ id: 5, repository: "o/r" }], "", "", "CLEANED").map((j) => j.id)).toEqual([5]); // recent jobs have no status
-  });
-
-  it("lists stages, splitting the queue when JIT times were recorded", () => {
-    expect(stages({ creation_to_discovery_seconds: 1, runquill_queue_seconds: 5 }).map((s) => [s.key, s.seconds, s.text])).toEqual([
-      ["discovery", 1, "1s"], ["queue", 5, "5s"], ["startup", null, "—"], ["execution", null, "—"],
-    ]);
-    const jit = stages({ jit_requested_at: "x", scheduler_wait_millis: 250, jit_registration_millis: 1200, runtime_launch_millis: 0 });
-    expect(jit.map((s) => s.key)).toEqual(["discovery", "queue", "jit", "runtime", "startup", "execution"]);
-    expect(jit.slice(1, 4).map((s) => [s.seconds, s.text])).toEqual([[0.25, "250ms"], [1.2, "1s"], [0, "0ms"]]);
   });
 
   it("sums host capacity per pool", () => {

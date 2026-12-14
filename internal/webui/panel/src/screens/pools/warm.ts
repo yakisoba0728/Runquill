@@ -1,7 +1,8 @@
 // Warm schedules (panel-v3.md §5.3): a pool's warm_schedule windows (warm_schedule.go) spread over a span as Gantt items.
 // The windows are wall-clock times in the pool's warm_timezone, so each is expanded with Stratum's expandRecurrence on
-// that zone's wall clock (read as UTC), and its ends are then moved to real time with the zone's offset. Like the
-// server, a window whose to is earlier than its from ends the next day, and one whose to equals its from lasts a day.
+// that zone's wall clock (read as UTC), and its ends are then moved to real time with the zone's offset, or kept on the
+// wall clock for a Gantt that draws the pool's own days with `utc`. Like the server, a window whose to is earlier than
+// its from ends the next day, and one whose to equals its from lasts a day.
 import { expandRecurrence, type GanttItem } from "@yakihyuk0728/stratum-ui";
 import type { StatusPool } from "../../types";
 
@@ -61,6 +62,16 @@ export function wallToInstant(wall: number, zone: string) {
   return wall - zoneOffset(guess, zone);
 }
 
+/** An instant on the zone's wall clock, given as if it were UTC (ms). */
+export const instantToWall = (at: number, zone: string) => at + zoneOffset(at, zone);
+
+/** The week, Sunday to Sunday, that holds a wall-clock time given as if it were UTC: Gantt's week view with `utc`. */
+export function wallWeek(wall: number) {
+  const date = new Date(wall);
+  const start = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() - date.getUTCDay());
+  return { start: new Date(start), end: new Date(start + 7 * day) };
+}
+
 export interface WarmItem extends GanttItem {
   start: number;
   end: number;
@@ -70,12 +81,15 @@ export interface WarmItem extends GanttItem {
 /**
  * The pool's warm windows that touch [start, end) (ms), as Gantt items on the pool's row, earliest first. label names a
  * window by its warm count, and describe (the tooltip) too. Windows above the pool's own warm count are accent bars,
- * the others neutral.
+ * the others neutral. On the "wall" clock, the range and the items are the pool's wall-clock times given as if they
+ * were UTC.
  */
 export function warmItems(pool: StatusPool, range: { start: number; end: number }, label: (warm: number) => string,
-  describe?: (warm: number) => string): WarmItem[] {
+  describe?: (warm: number) => string, clock: "instant" | "wall" = "instant"): WarmItem[] {
   const zone = pool.warm_timezone || "UTC";
-  const wall = { start: range.start + zoneOffset(range.start, zone) - 2 * day, end: range.end + zoneOffset(range.end, zone) + 2 * day };
+  const onWall = clock === "wall";
+  const wall = onWall ? { start: range.start - 2 * day, end: range.end + 2 * day }
+    : { start: instantToWall(range.start, zone) - 2 * day, end: instantToWall(range.end, zone) + 2 * day };
   const items: WarmItem[] = [];
   (pool.warm_schedule ?? []).forEach((window, i) => {
     const weekdays = parseDays(window.days);
@@ -86,8 +100,8 @@ export function warmItems(pool: StatusPool, range: { start: number; end: number 
     const rule = { id: pool.name + "-" + i, start: Date.UTC(2000, 0, 2) + from * 60_000, duration: windowMinutes(from, to) * 60_000,
       every: "week" as const, weekdays, utc: true, item: {} };
     for (const occurrence of expandRecurrence(rule, wall)) {
-      const start = wallToInstant(occurrence.start, zone);
-      const end = wallToInstant(occurrence.end, zone);
+      const start = onWall ? occurrence.start : wallToInstant(occurrence.start, zone);
+      const end = onWall ? occurrence.end : wallToInstant(occurrence.end, zone);
       if (end <= range.start || start >= range.end) continue;
       items.push({ id: occurrence.id, row: pool.name, start, end, warm: window.warm, label: label(window.warm),
         tone: window.warm > (pool.warm ?? 0) ? "accent" : "neutral", ...(describe ? { description: describe(window.warm) } : {}) });

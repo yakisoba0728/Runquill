@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countChanges, parseDuration, previewOpenings, ruleFromParams, rulesBody, rulesDraft, type AlertRules } from "./rules";
+import { countChanges, joinHalves, parseDuration, previewHalves, previewOpenings, ruleFromParams, rulesBody, rulesDraft, type AlertRules } from "./rules";
 
 const doc = (): AlertRules => ({
   revision: 7,
@@ -39,6 +39,20 @@ describe("rule preview", () => {
   it("opens on the first point with 0s, and reads every operator", () => {
     expect(previewOpenings(points([5, 5, 4]), 600, { op: ">=", threshold: 5, forSeconds: 0 })).toEqual([{ start: 1000, end: 2200 }]);
     expect(previewOpenings(points([5, 4]), 600, { op: "<", threshold: 5, forSeconds: 0 })).toEqual([{ start: 1600 }]);
+  });
+
+  it("reads the week in two halves the manager answers at 5 minutes, and joins them", () => {
+    const now = Date.parse("2026-12-14T09:31:40Z");
+    const [earlier, recent] = previewHalves(now);
+    expect(earlier.from).toBe("2026-12-07T09:50:00.000Z");
+    expect(recent.to).toBe("2026-12-14T09:31:00.000Z");
+    expect(earlier.to).toBe(recent.from);
+    for (const half of [earlier, recent]) expect((Date.parse(half.to) - Date.parse(half.from)) / 300_000).toBeLessThanOrEqual(1500);
+    const half = (step: number, from: number) => ({ name: "q", scope: "", unit: "jobs", agg: "max", resolution: step, step,
+      points: [[from, 1], [from + step, 2]] as [number, number | null][] });
+    expect(joinHalves(half(300, 0), half(300, 600))?.points.map(([at]) => at)).toEqual([0, 300, 600, 900]);
+    expect(joinHalves(half(3600, 0), half(300, 600))?.points).toHaveLength(2);
+    expect(joinHalves(undefined, half(300, 600))).toBeUndefined();
   });
 
   it("reads Go durations", () => {

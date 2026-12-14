@@ -1296,7 +1296,7 @@ components:
             $ref: '#/components/schemas/MetricSeriesData'
         truncated:
           type: boolean
-          description: Present and true when a KIND:* scope matched more than max_series series and the rest were left out.
+          description: Present and true when the series and scopes, KIND:* scopes expanded, came to more than max_series series and the rest were left out.
     MetricSeriesData:
       type: object
       required: [name, scope, unit, agg, resolution, step, points]
@@ -3669,10 +3669,15 @@ paths:
               type: string
         - name: scope
           in: query
-          description: 'Omit for the fleet. pool:NAME, host:NAME, repo:OWNER/NAME, channel:env or channel:ID, or pool:*, host:*, repo:* or channel:* for every recorded scope of that kind, at most 20 series in all. Every requested series must record the kind. jobs.finished records the 20 repositories with the most jobs over the last 7 days and repo:other for the rest.'
+          description: 'Omit for the fleet. pool:NAME, host:NAME, repo:OWNER/NAME, channel:env or channel:ID, or pool:*, host:*, repo:* or channel:* for every recorded scope of that kind. Repeat the parameter for up to 20 scopes: every series is read in every scope, at most 20 series in all, in the order asked. Every requested series must record each kind. jobs.finished records the 20 repositories with the most jobs over the last 7 days and repo:other for the rest.'
+          style: form
+          explode: true
           schema:
-            type: string
-            maxLength: 300
+            type: array
+            maxItems: 20
+            items:
+              type: string
+              maxLength: 300
         - name: from
           in: query
           description: Unix seconds or an RFC 3339 time; defaults to 6 hours before to. At most 90 days before to.
@@ -4709,11 +4714,19 @@ paths:
             type: integer
             format: int64
             minimum: 0
+        - name: incident
+          in: query
+          description: Only the deliveries of this incident. Messages that quiet hours held and later sent as one batch, and digests, name no incident.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
         - name: status
           in: query
+          description: One of pending, sending, sent, failed and dropped, or several separated by commas, such as failed,dropped.
           schema:
             type: string
-            enum: [pending, sending, sent, failed, dropped]
+            pattern: '^(pending|sending|sent|failed|dropped)(,(pending|sending|sent|failed|dropped))*$'
         - name: before
           in: query
           description: Cursor from next.
@@ -4736,7 +4749,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/NotifyDeliveryPage'
         '400':
-          description: 'Body "Use a valid channel, status and page."'
+          description: 'Body "Use a valid channel, incident, status and page."'
           content:
             text/plain:
               schema:

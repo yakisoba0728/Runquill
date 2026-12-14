@@ -4,7 +4,8 @@
 //   (timerange.ts bucketRange), so the charts of a screen, and a screen opened again within the minute, share answers.
 // - The series a screen asks for in one render are sent together: one request per (scope, agg, step) with up to 20
 //   series, the most the API takes. The API applies scope and agg to the whole request, so series that differ there
-//   cannot share one.
+//   cannot share one. Queries marked `share` (each host card's sparkline) are the exception: the API reads every series
+//   in every scope it is given, so named scopes that ask for the same series share requests, and their points budget.
 // - A live range is read again every minute; a hidden tab reads nothing and catches up when it shows.
 // - Leaving the screen aborts what it still waits for, unless another screen waits for the same series.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -19,6 +20,11 @@ export interface SeriesQuery {
   agg?: string;
   /** Seconds per point; omitted to let the manager pick the finest that fits. */
   step?: number;
+  /**
+   * May share a request with other named scopes that ask for the same series, and so the 1500 points the manager
+   * returns at most: for small charts such as sparklines.
+   */
+  share?: boolean;
 }
 
 /** One series of GET /api/metrics/query (MetricSeriesData). */
@@ -45,33 +51,51 @@ export const maxSeries = 20;
 
 /** The cache key of one series over one range (ms). */
 export const seriesKey = (query: SeriesQuery, from: number, to: number) =>
-  [query.series, query.scope ?? "", query.agg ?? "", query.step ?? "", from, to].join("|");
+  [query.series, query.scope ?? "", query.agg ?? "", query.step ?? "", from, to].join("|") + (query.share ? "|share" : "");
 
-/** The requests that read these series: one per (scope, agg, step), in chunks of maxSeries names. */
+/** A named scope (pool:NAME, host:NAME…): not the fleet, not KIND:*. */
+const named = (scope = "") => scope.includes(":") && !scope.endsWith("*");
+
+/**
+ * The requests that read these series: one per (scope, agg, step), in chunks of maxSeries names. Shared queries in named
+ * scopes that ask for the same series with the same agg and step go together, as many scopes a request as keep it within
+ * maxSeries series.
+ */
 export function groupQueries(queries: SeriesQuery[], from: number, to: number): { url: string; queries: SeriesQuery[] }[] {
   const groups = new Map<string, SeriesQuery[]>();
   for (const query of queries) {
-    const key = [query.scope ?? "", query.agg ?? "", query.step ?? ""].join("|");
+    const key = [query.scope ?? "", query.agg ?? "", query.step ?? "", query.share ? "share" : ""].join("|");
     const list = groups.get(key) ?? [];
     if (!list.some((other) => other.series === query.series)) list.push(query);
     groups.set(key, list);
   }
-  const out: { url: string; queries: SeriesQuery[] }[] = [];
+  // Each request: its scopes (none for the fleet) and, per scope, the queries it answers.
+  const requests: SeriesQuery[][][] = [];
+  const shared = new Map<string, SeriesQuery[][]>();
   for (const list of groups.values()) {
-    for (let i = 0; i < list.length; i += maxSeries) {
-      const chunk = list.slice(i, i + maxSeries);
-      const params = new URLSearchParams();
-      for (const query of chunk) params.append("series", query.series);
-      const { scope, agg, step } = chunk[0];
-      if (scope) params.set("scope", scope);
-      if (agg) params.set("agg", agg);
-      if (step) params.set("step", String(step));
-      params.set("from", String(Math.floor(from / 1000)));
-      params.set("to", String(Math.floor(to / 1000)));
-      out.push({ url: "./api/metrics/query?" + params, queries: chunk });
+    if (list[0].share && named(list[0].scope) && list.length <= maxSeries / 2) {
+      const { agg, step } = list[0];
+      const key = [agg ?? "", step ?? "", ...list.map((query) => query.series).sort()].join("|");
+      shared.set(key, [...(shared.get(key) ?? []), list]);
+      continue;
     }
+    for (let i = 0; i < list.length; i += maxSeries) requests.push([list.slice(i, i + maxSeries)]);
   }
-  return out;
+  for (const lists of shared.values()) {
+    const per = Math.floor(maxSeries / lists[0].length);
+    for (let i = 0; i < lists.length; i += per) requests.push(lists.slice(i, i + per));
+  }
+  return requests.map((lists) => {
+    const params = new URLSearchParams();
+    for (const query of lists[0]) params.append("series", query.series);
+    for (const list of lists) if (list[0].scope) params.append("scope", list[0].scope);
+    const { agg, step } = lists[0][0];
+    if (agg) params.set("agg", agg);
+    if (step) params.set("step", String(step));
+    params.set("from", String(Math.floor(from / 1000)));
+    params.set("to", String(Math.floor(to / 1000)));
+    return { url: "./api/metrics/query?" + params, queries: lists.flat() };
+  });
 }
 
 /** The series of an answer that belong to one query: its scope, or every scope of a KIND:* query. */

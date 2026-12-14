@@ -227,19 +227,20 @@ function query(params: URLSearchParams) {
   if (!names.length || names.length > maxSeries || defs.some((candidate) => !candidate) || new Set(names).size !== names.length) {
     throw new QueryError("Name 1 to 20 different series from GET /api/metrics/catalog.");
   }
-  const scope = params.get("scope") ?? "";
-  const kind = scope.split(":")[0];
-  if (defs.some((candidate) => !candidate!.scopes.includes(scope ? kind : ""))) throw new QueryError("Use a scope that every requested series records.");
+  const asked = params.getAll("scope").length ? [...new Set(params.getAll("scope"))] : [""];
+  if (asked.length > maxSeries || asked.some((scope) => defs.some((candidate) => !candidate!.scopes.includes(scope ? scope.split(":")[0] : "")))) {
+    throw new QueryError("Use a scope that every requested series records.");
+  }
   const to = Number(params.get("to") || now);
   const from = Number(params.get("from") || to - 6 * 3600);
   if (!(from < to) || to - from > 90 * 86400) throw new QueryError("Use from and to as Unix seconds, with from before to and at most 90 days apart.");
   const agg = params.get("agg") ?? "";
   if (agg && defs.some((candidate) => !candidate!.aggs.includes(agg))) throw new QueryError("Use an agg that every requested series supports.");
   const wanted = Number(params.get("step") || 0);
-  const refs = defs.flatMap((series) => {
+  const refs = defs.flatMap((series) => asked.flatMap((scope) => {
     const scopes = scope.endsWith("*") ? scopesOf(series!).filter((candidate) => candidate.startsWith(scope.slice(0, -1))) : [scope];
     return scopes.map((each) => ({ series: series!, scope: each }));
-  });
+  }));
   const truncated = refs.length > maxSeries;
   const kept = refs.slice(0, maxSeries);
   const budget = Math.floor(maxPoints / Math.max(1, kept.length));
@@ -399,10 +400,12 @@ function deliveries(params: URLSearchParams) {
       }
     }
   }
-  const status = params.get("status");
+  const statuses = params.get("status")?.split(",") ?? [];
   const channel = params.get("channel");
+  const incident = params.get("incident");
   const limit = Math.min(200, Math.max(1, Number(params.get("limit") || 50)));
-  const list = rows.reverse().filter((row) => (!status || row.status === status) && (channel === null || row.channel === Number(channel)));
+  const list = rows.reverse().filter((row) => (!statuses.length || statuses.includes(row.status as string))
+    && (channel === null || row.channel === Number(channel)) && (incident === null || row.incident === Number(incident)));
   return { deliveries: list.slice(0, limit), ...(list.length > limit ? { next: list[limit - 1].id } : {}) };
 }
 

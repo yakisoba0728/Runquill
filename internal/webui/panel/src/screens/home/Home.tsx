@@ -9,7 +9,7 @@ import { ActivityFeed, Badge, DataTable, Disclosure, EmptyState, IncidentBanner,
 import { lazy, Suspense, useEffect, useMemo, type ReactNode } from "react";
 import { useActivity } from "../../activity";
 import { attention, type AttentionItem } from "../../attention";
-import { Ago, Clip, KeyValue, LoadError, Page, StatusBadge } from "../../components";
+import { Ago, Clip, KeyValue, LoadError, Page, SeriesError, StatusBadge } from "../../components";
 import { isGitHubJobURL, jobStatus, pendingJob, poolName, summary, type Summary } from "../../fleet";
 import { duration, number, percent } from "../../format";
 import { fill, serverText, t } from "../../i18n";
@@ -329,7 +329,7 @@ export default function Home({ route }: { route: Route }) {
       <Attention items={items} />
       {setup && <FirstJob snapshot={snapshot} />}
       <Kpis counts={counts} series={series} />
-      {series.error && series.error.status !== 404 && <LoadError error={series.error} lead={t("Charts are unavailable.")} />}
+      <SeriesError error={series.error} />
       <Suspense fallback={<ChartsSkeleton />}><Charts series={series} snapshot={snapshot} /></Suspense>
       <div className="pair">
         <RecentFailures />

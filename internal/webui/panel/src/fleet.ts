@@ -1,7 +1,6 @@
 // Snapshot helpers shared by the shell and screens, ported from panelweb/fleet.js and the state labels in panelweb/ui.js.
-import { duration, millis } from "./format";
 import { serverText, t } from "./i18n";
-import type { Host, Job, JobTiming, Runner, Snapshot } from "./types";
+import type { Host, Job, Runner, Snapshot } from "./types";
 
 export type Tone = "neutral" | "success" | "warning" | "danger";
 
@@ -96,42 +95,6 @@ export function pools(hosts: Host[]): PoolRow[] {
     pool.warmScheduled ||= !!host.warm_scheduled;
   }
   return [...result.values()].sort((a, b) => a.name.localeCompare(b.name));
-}
-
-export interface Stage {
-  key: string;
-  /** English i18n key. */
-  label: string;
-  /** null when the stage was not observed. */
-  seconds: number | null;
-  text: string;
-}
-
-const num = (value: number | null | undefined) => (typeof value === "number" && Number.isFinite(value) ? value : null);
-
-/**
- * A job's stages in order (v1 jobinsight.js). Jobs that recorded JIT timestamps split the queue into scheduler wait,
- * registration and launch.
- */
-export function stages(timing: JobTiming = {}): Stage[] {
-  const ms = (value: number | null | undefined) => ({ seconds: num(value) === null ? null : value! / 1000, text: millis(value) });
-  const list: Stage[] = [];
-  const add = (key: string, label: string, seconds: number | null, text = duration(seconds)) => list.push({ key, label, seconds, text });
-  add("discovery", "Discovery time", num(timing.creation_to_discovery_seconds));
-  if (timing.jit_requested_at) {
-    const scheduler = ms(timing.scheduler_wait_millis);
-    const jit = ms(timing.jit_registration_millis);
-    const runtime = ms(timing.runtime_launch_millis);
-    add("queue", "Scheduler wait", scheduler.seconds, scheduler.text);
-    add("jit", "JIT registration", jit.seconds, jit.text);
-    add("runtime", "Runtime launch", runtime.seconds, runtime.text);
-    add("startup", "GitHub assignment", num(timing.launch_to_github_start_seconds));
-  } else {
-    add("queue", "Queue time", num(timing.runquill_queue_seconds));
-    add("startup", "Startup time", num(timing.provision_to_start_seconds));
-  }
-  add("execution", "Execution", num(timing.execution_seconds));
-  return list;
 }
 
 export const workerState = (host: Host) => (host.cordoned && host.status === "UP" ? "CORDONED" : host.status);

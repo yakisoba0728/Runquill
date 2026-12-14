@@ -139,14 +139,17 @@ test("rules: the explorer's link opens a new rule with a 7-day preview", async (
   await page.route(api("/api/metrics/catalog"), (route) => route.fulfill({
     json: { series: [{ name: "queue.ready", unit: "jobs", kind: "gauge", aggs: ["avg", "max"], scope_kinds: ["fleet", "pool"], resolutions: [60], scopes: ["", "pool:gpu"] }] },
   }));
+  const spans: number[] = [];
   await page.route(api("/api/metrics/query"), (route) => {
     const query = new URL(route.request().url()).searchParams;
     const from = Number(query.get("from"));
-    // Two runs over 5 that last 20 minutes each: the default 15m rule opens twice.
-    const values = [1, 6, 7, 1, 8, 9, 1, null, 2];
-    return route.fulfill({ json: { from, to: Number(query.get("to")), series: [{
-      name: "queue.ready", scope: "pool:gpu", unit: "jobs", agg: "max", resolution: 300, step: 600,
-      points: values.map((value, i) => [from + i * 600, value]),
+    const to = Number(query.get("to"));
+    spans.push(to - from);
+    // In the recent half, two runs over 5 that last 20 minutes each: the default 15m rule opens twice.
+    const values = to > Date.now() / 1000 - 3600 ? [1, 6, 6, 6, 6, 1, 8, 9, 9, 9, 9, 1, null, 2] : [1, 2];
+    return route.fulfill({ json: { from, to, series: [{
+      name: "queue.ready", scope: "pool:gpu", unit: "jobs", agg: "max", resolution: 300, step: 300,
+      points: values.map((value, i) => [from + i * 300, value]),
     }] } });
   });
   await page.goto("./#/alerts/rules?series=queue.ready&scope=pool%3Agpu&agg=max&op=%3E&threshold=5");
@@ -158,6 +161,10 @@ test("rules: the explorer's link opens a new rule with a 7-day preview", async (
   await expect(dialog.getByRole("spinbutton", { name: "Threshold" })).toHaveValue("5");
   await expect(dialog.getByRole("status").filter({ hasText: "Over the last 7 days" })).toHaveText(
     "Over the last 7 days, this rule would have opened an incident 2 times.");
+  // The week comes in two halves, each within the 1500 five-minute points one answer holds.
+  expect(spans).toHaveLength(2);
+  expect(spans.every((span) => span <= 1500 * 300)).toBe(true);
+  await expect(dialog.getByText("Estimated from 5-minute points; the manager checks each 1-minute point.")).toBeVisible();
   await expect(page).toHaveURL(/#\/alerts\/rules$/);
 
   await dialog.getByRole("button", { name: "Keep rule" }).click();

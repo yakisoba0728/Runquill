@@ -35,6 +35,8 @@ func TestMetricQueryValidation(t *testing.T) {
 		// Every series must record the scope's kind.
 		{"series=queue.ready&scope=host:local", errMetricScope},
 		{"series=queue.ready&series=slots.used&scope=pool:*", errMetricScope},
+		{"series=slots.used&scope=host:a&scope=repo:b", errMetricScope},
+		{"series=slots.used" + strings.Repeat("&scope=host:a", metricMaxSeries+1), errMetricScope},
 		{"series=host.cpu_reserved", errMetricScope},
 		{"series=queue.ready&from=yesterday", errMetricRange},
 		{"series=queue.ready&to=-1", errMetricRange},
@@ -58,13 +60,22 @@ func TestMetricQueryValidation(t *testing.T) {
 
 	values, _ := url.ParseQuery("series=host.cpu_reserved&series=slots.used&scope=host:ssh://build&from=2026-12-14T08:00:00Z&to=2026-12-14T09:30:00%2B01:00&step=120&agg=max")
 	q, err := parseMetricQuery(values, now, metricBuiltins)
-	if err != nil || len(q.defs) != 2 || q.scope != "host:ssh://build" || q.from != now.Add(-2*time.Hour).Unix() ||
+	if err != nil || len(q.defs) != 2 || !slices.Equal(q.scopes, []string{"host:ssh://build"}) || q.from != now.Add(-2*time.Hour).Unix() ||
 		q.to != now.Add(-90*time.Minute).Unix() || q.step != 120 || q.agg != "max" {
 		t.Fatalf("parsed %+v, %v", q, err)
 	}
 	values, _ = url.ParseQuery("series=jobs.finished&scope=repo:*")
 	if q, err = parseMetricQuery(values, now, metricBuiltins); err != nil || q.to != now.Unix() || q.to-q.from != 6*3600 || q.step != 0 {
 		t.Fatalf("defaults %+v, %v", q, err)
+	}
+	// Without a scope the series is the fleet's; a repeated scope counts once.
+	values, _ = url.ParseQuery("series=queue.ready")
+	if q, err = parseMetricQuery(values, now, metricBuiltins); err != nil || !slices.Equal(q.scopes, []string{""}) {
+		t.Fatalf("fleet %+v, %v", q, err)
+	}
+	values, _ = url.ParseQuery("series=slots.used&scope=host:a&scope=host:b&scope=host:a&scope=host:*")
+	if q, err = parseMetricQuery(values, now, metricBuiltins); err != nil || !slices.Equal(q.scopes, []string{"host:a", "host:b", "host:*"}) {
+		t.Fatalf("scopes %+v, %v", q, err)
 	}
 	// A registered series is queried like a built-in one.
 	catalog := append(slices.Clone(metricBuiltins), metricDef{name: "notify.sent", scopes: metricFleetOnly, aggs: metricSumOnly, kind: metricCounter})
@@ -297,6 +308,12 @@ func TestMetricsAPI(t *testing.T) {
 	response = query("viewer", fmt.Sprintf("series=slots.used&scope=host:*&from=%d&to=%d", from, to), http.StatusOK)
 	if len(response.Series) != metricMaxSeries || !response.Truncated || response.Series[19].Scope != "host:h19" {
 		t.Fatalf("a wildcard over the series limit: %d series, truncated %t", len(response.Series), response.Truncated)
+	}
+	// Several scopes in one request reach the hosts the wildcard left out, in the order asked.
+	response = query("viewer", fmt.Sprintf("series=slots.used&scope=host:h21&scope=host:h20&from=%d&to=%d", from, to), http.StatusOK)
+	if len(response.Series) != 2 || response.Truncated || response.Series[0].Scope != "host:h21" || response.Series[1].Scope != "host:h20" ||
+		response.Series[0].Points[9].value == nil {
+		t.Fatalf("listed scopes %+v", response.Series)
 	}
 
 	// Twenty series over 90 days stay within the point limit, and so the response does too.

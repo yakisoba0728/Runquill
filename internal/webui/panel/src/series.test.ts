@@ -8,8 +8,8 @@ const to = Date.UTC(2026, 11, 14, 9, 0);
 
 const answer = (url: string): MetricsResult => {
   const query = new URL(url, "http://panel/").searchParams;
-  const scope = query.get("scope") ?? "";
-  const scopes = scope.endsWith("*") ? ["host:a", "host:b"] : [scope];
+  const asked = query.getAll("scope").length ? query.getAll("scope") : [""];
+  const scopes = asked.flatMap((scope) => (scope.endsWith("*") ? ["host:a", "host:b"] : [scope]));
   return {
     from: Number(query.get("from")), to: Number(query.get("to")),
     series: query.getAll("series").flatMap((name) => scopes.map((each) => ({
@@ -44,6 +44,15 @@ describe("series", () => {
       `./api/metrics/query?series=latency.scheduler_wait&agg=p95&from=${from / 1000}&to=${to / 1000}`,
       `./api/metrics/query?series=slots.used&scope=host%3A*&agg=max&from=${from / 1000}&to=${to / 1000}`,
     ]);
+  });
+
+  it("reads shared queries of named scopes that ask for the same series together, 20 series a request", () => {
+    const hosts = Array.from({ length: 25 }, (_, i) => ({ series: "slots.used", scope: "host:h" + i, agg: "max", share: true }));
+    const groups = groupQueries([...hosts, { series: "slots.used", scope: "host:solo", agg: "max" }, { series: "slots.used", scope: "host:*", agg: "max", share: true }], from, to);
+    expect(groups.map((group) => group.queries.length)).toEqual([1, 1, 20, 5]);
+    expect(new URL(groups[2].url, "http://panel/").searchParams.getAll("scope")).toEqual(hosts.slice(0, 20).map((query) => query.scope));
+    expect(pick(answer(groups[3].url), hosts[21]).map((data) => data.scope)).toEqual(["host:h21"]);
+    expect(seriesKey(hosts[0], from, to)).not.toBe(seriesKey({ ...hosts[0], share: undefined }, from, to));
   });
 
   it("splits more than 20 series into several requests", () => {

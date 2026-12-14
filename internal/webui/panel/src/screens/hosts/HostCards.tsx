@@ -3,7 +3,7 @@
 // host's detail; operators get the same actions menu as the table rows.
 import { Badge, Card, Skeleton, Sparkline } from "@yakihyuk0728/stratum-ui";
 import { useMemo, type ReactNode } from "react";
-import { Ago, StatusBadge } from "../../components";
+import { Ago, SeriesError, StatusBadge } from "../../components";
 import { Meter } from "../../components/metrics";
 import { availableSlots, poolName, runnerRows, workerState } from "../../fleet";
 import { bytes, cpus, number } from "../../format";
@@ -14,8 +14,7 @@ import { useSeries, values, type SeriesQuery } from "../../series";
 import type { Host, ResourceReport } from "../../types";
 import type { ResourceEntry } from "./Hosts";
 
-// Slot use per host over a fixed day, whatever the global range: one request for every host (the API's 20 at most).
-const sparkQueries: SeriesQuery[] = [{ series: "slots.used", scope: "host:*", agg: "max" }];
+// Slot use per host over a fixed day, whatever the global range: each card's host, 20 hosts a request.
 const lastDay = { from: "now-24h", to: "now" };
 
 const imageTones: Record<string, { label: string; tone: "success" | "accent" | "danger" }> = {
@@ -93,18 +92,23 @@ export function HostCards({ hosts, loading, empty, href, menu, current }: {
   }, [snapshot]);
   const resources = useRequest<ResourceReport>("./api/hosts/resources", { poll: (_, error) => (error ? 60000 : 30000), keep: true });
   const entries = useMemo(() => new Map((resources.data?.hosts ?? []).map((entry) => [entry.host, entry])), [resources.data]);
+  const names = hosts.map((host) => host.name).join("\n");
+  const sparkQueries = useMemo(() => (names ? names.split("\n") : []).map((name): SeriesQuery => ({ series: "slots.used", scope: "host:" + name, agg: "max", share: true })), [names]);
   const series = useSeries(sparkQueries, undefined, lastDay);
-  const trends = useMemo(() => new Map((series.get(sparkQueries[0]) ?? []).map((data) => [data.scope.replace(/^host:/, ""), values(data)])), [series]);
+  const trends = useMemo(() => new Map(sparkQueries.map((query) => [query.scope!.slice("host:".length), values(series.get(query)?.[0])])), [series, sparkQueries]);
   if (loading) return <Skeleton variant="rect" className="host-cards-skeleton" />;
   if (!hosts.length) return <>{empty}</>;
   return (
-    <ul className="host-cards" aria-label={t("Hosts")}>
-      {hosts.map((host) => (
-        <li key={host.name}>
-          <HostCard host={host} entry={entries.get(host.name)} running={running.get(host.name) ?? 0} trend={trends.get(host.name)}
-            href={href(host.name)} menu={menu?.(host)} current={current === host.name} />
-        </li>
-      ))}
-    </ul>
+    <>
+      <SeriesError error={series.error} />
+      <ul className="host-cards" aria-label={t("Hosts")}>
+        {hosts.map((host) => (
+          <li key={host.name}>
+            <HostCard host={host} entry={entries.get(host.name)} running={running.get(host.name) ?? 0} trend={trends.get(host.name)}
+              href={href(host.name)} menu={menu?.(host)} current={current === host.name} />
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
