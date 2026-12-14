@@ -161,6 +161,9 @@ var queueBackupExclusions = map[string]string{
 	"metric_rollups": "time series rollup progress",
 	// A restore must never send old notifications again.
 	"notify_deliveries": "the notification outbox and delivery history",
+	"notify_held":       "messages held for quiet hours, which are notifications not yet sent",
+	// A restored manager starts each channel's digests with the next one.
+	"notify_digests": "the time of each channel's last digest",
 }
 
 func TestQueueBackupCoversEveryManagerColumn(t *testing.T) {

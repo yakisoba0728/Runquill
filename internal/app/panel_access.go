@@ -66,6 +66,8 @@ type panelAccess struct {
 	// failures refuses addresses that keep presenting sessions, tokens or
 	// sign-in callbacks that fail.
 	failures *authFailures
+	// notify receives committed audit records for the audit alert kind; nil without notifications.
+	notify *notifier
 }
 
 const panelAccessSchema = `

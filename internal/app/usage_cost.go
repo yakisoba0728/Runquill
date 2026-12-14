@@ -32,6 +32,10 @@ type usageCost struct {
 	RunnerHour   *float64                 `json:"runner_hour,omitempty"`
 	GitHubMinute *float64                 `json:"github_minute,omitempty"`
 	Pools        map[string]usagePoolCost `json:"pools,omitempty"`
+	// DailyBudget and MonthlyBudget are runner costs per UTC day and month
+	// that the cost_budget alert reports once passed.
+	DailyBudget   *float64 `json:"daily_budget,omitempty"`
+	MonthlyBudget *float64 `json:"monthly_budget,omitempty"`
 }
 
 // usagePoolCost overrides the default rates for one worker pool; an absent
@@ -45,6 +49,8 @@ const (
 	usageCostEnv      = "RUNQUILL_USAGE_COST"
 	usageCostMaxRate  = 1_000_000
 	usageCostMaxPools = 64
+	// usageCostMaxBudget bounds the budgets, which are in the currency, not per hour.
+	usageCostMaxBudget = 1_000_000_000_000
 	// usageCostPrecision is the decimal places amounts are rounded to; clients
 	// round again to the currency's own minor unit when they show them.
 	usageCostPrecision = 4
@@ -57,6 +63,7 @@ var (
 	errUsageCostCurrency = errors.New("Enter a three-letter currency code, such as USD or KRW.")
 	errUsageCostRate     = errors.New("Enter cost rates from 0 to 1000000.")
 	errUsageCostPools    = errors.New("Enter cost rates for at most 64 worker pools, named with lowercase letters, digits and hyphens.")
+	errUsageCostBudget   = errors.New("Enter budgets above 0, with a runner-hour rate to price runner time against them.")
 )
 
 // normalize validates the rates and returns the canonical form: an upper-case
@@ -72,9 +79,15 @@ func (c *usageCost) normalize() (*usageCost, error) {
 		}
 		return nil
 	}
-	out := &usageCost{Currency: strings.ToUpper(strings.TrimSpace(c.Currency)), RunnerHour: c.RunnerHour, GitHubMinute: c.GitHubMinute}
+	out := &usageCost{Currency: strings.ToUpper(strings.TrimSpace(c.Currency)), RunnerHour: c.RunnerHour, GitHubMinute: c.GitHubMinute,
+		DailyBudget: c.DailyBudget, MonthlyBudget: c.MonthlyBudget}
 	if err := errors.Join(rate(c.RunnerHour), rate(c.GitHubMinute)); err != nil {
 		return nil, errUsageCostRate
+	}
+	for _, budget := range []*float64{c.DailyBudget, c.MonthlyBudget} {
+		if budget != nil && (math.IsNaN(*budget) || *budget <= 0 || *budget > usageCostMaxBudget) {
+			return nil, errUsageCostBudget
+		}
 	}
 	if len(c.Pools) > usageCostMaxPools {
 		return nil, errUsageCostPools
@@ -93,6 +106,9 @@ func (c *usageCost) normalize() (*usageCost, error) {
 			out.Pools = make(map[string]usagePoolCost)
 		}
 		out.Pools[name] = pool
+	}
+	if own, _ := out.prices(); !own && (out.DailyBudget != nil || out.MonthlyBudget != nil) {
+		return nil, errUsageCostBudget
 	}
 	if out.RunnerHour == nil && out.GitHubMinute == nil && out.Pools == nil {
 		return nil, nil
@@ -113,7 +129,7 @@ func parseUsageCostEnv(raw string) (*usageCost, error) {
 	decoder.DisallowUnknownFields()
 	var cost usageCost
 	if err := decoder.Decode(&cost); err != nil || decoder.More() {
-		return nil, fmt.Errorf("%s must be one JSON object with currency, runner_hour, github_minute and pools", usageCostEnv)
+		return nil, fmt.Errorf("%s must be one JSON object with currency, runner_hour, github_minute, pools, daily_budget and monthly_budget", usageCostEnv)
 	}
 	normalized, err := cost.normalize()
 	if err != nil {
@@ -253,7 +269,8 @@ func usageCostSummary(old, next *usageCost) string {
 			}
 			return " " + name + "=" + strconv.FormatFloat(*value, 'f', -1, 64)
 		}
-		text := c.Currency + rate("runner_hour", c.RunnerHour) + rate("github_minute", c.GitHubMinute)
+		text := c.Currency + rate("runner_hour", c.RunnerHour) + rate("github_minute", c.GitHubMinute) +
+			rate("daily_budget", c.DailyBudget) + rate("monthly_budget", c.MonthlyBudget)
 		for _, name := range slices.Sorted(maps.Keys(c.Pools)) {
 			pool := c.Pools[name]
 			text += " " + name + ":" + strings.TrimSpace(rate("runner_hour", pool.RunnerHour)+rate("github_minute", pool.GitHubMinute))

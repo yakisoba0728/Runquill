@@ -141,6 +141,8 @@ func (a *panelAccess) register(mux *http.ServeMux, panel *panelState) {
 	registerMCPRoutes(mux, a, panel)
 	registerIncidentRoutes(mux, a, panel)
 	registerNotifyRoutes(mux, a, panel)
+	registerAlertRoutes(mux, a, panel)
+	registerSilenceRoutes(mux, a, panel)
 }
 
 func panelJSON(w http.ResponseWriter, status int, value any) {
@@ -462,6 +464,7 @@ func (a *panelAccess) createToken(w http.ResponseWriter, r *http.Request, user p
 		http.Error(w, "Could not create the token.", http.StatusServiceUnavailable)
 		return
 	}
+	a.notify.audited(user.Login, "token.create", strconv.FormatInt(token.ID, 10))
 	a.failures.trust(digest)
 	panelJSON(w, http.StatusCreated, struct {
 		panelToken
@@ -620,7 +623,11 @@ func (a *panelAccess) change(ctx context.Context, user panelIdentity, action, ta
 	if err := auditPanel(ctx, tx, user.GitHubID, action, target); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	a.notify.audited(user.Login, action, target)
+	return nil
 }
 
 // panelPermissionsChanged answers 403 and reports true when a change failed

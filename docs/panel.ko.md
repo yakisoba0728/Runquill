@@ -55,13 +55,14 @@
 | 호스트 일시 중지·재개, 대기 중인 작업 취소·재시도, `hosts:write`와 `jobs:write` 토큰 만들기 | | 예 | 예 |
 | 러너 로그 보기(로그인한 세션만) | | 예 | 예 |
 | [인시던트](notifications.ko.md#이벤트와-인시던트) 확인(ack)과 메모(로그인한 세션만) | | 예 | 예 |
-| 팀, 감사 기록, 설정, 사용량 비용 단가, 마이그레이션, 백업, 대기열 백업 다운로드, 저장소 점검, [알림 채널](notifications.ko.md#채널), `audit:read` 토큰 만들기 | | | 예 |
+| [무음](notifications.ko.md#무음과-점검-창) 추가와 종료(로그인한 세션만) | | 예 | 예 |
+| 팀, 감사 기록, 설정, 사용량 비용 단가, 마이그레이션, 백업, 대기열 백업 다운로드, 저장소 점검, [알림 채널](notifications.ko.md#채널), [알림 규칙](notifications.ko.md#알림-규칙)과 점검 창, `audit:read` 토큰 만들기 | | | 예 |
 
-토큰에는 범위가 정확히 하나 있고, 그 범위의 경로만 호출할 수 있습니다. `hosts:write`, `jobs:write`, `audit:read` 토큰으로는 운영 현황을 읽을 수 없습니다. 브라우저 전용 경로, 인시던트 확인과 메모, 그리고 러너 로그, 팀, 설정, 알림 채널, 워크플로 이전, 백업 같은 그 밖의 관리자 경로에는 어떤 토큰도 쓸 수 없습니다.
+토큰에는 범위가 정확히 하나 있고, 그 범위의 경로만 호출할 수 있습니다. `hosts:write`, `jobs:write`, `audit:read` 토큰으로는 운영 현황을 읽을 수 없습니다. 브라우저 전용 경로, 인시던트 확인과 메모, 무음 변경, 그리고 러너 로그, 팀, 설정, 알림 채널, 알림 규칙 변경, 워크플로 이전, 백업 같은 그 밖의 관리자 경로에는 어떤 토큰도 쓸 수 없습니다.
 
 | 범위 | 경로 |
 | --- | --- |
-| `fleet:read` | `GET /snapshot`, `GET /api/events`, `GET /api/jobs`, `GET /api/jobs/{id}`, `GET /api/elastic`, `GET /api/hosts/resources`, `GET /api/usage`, `GET /api/usage/rightsizing`, `GET /api/metrics/catalog`, `GET /api/metrics/query`, `GET /api/incidents`, `GET /api/incidents/{id}`, `POST /mcp` |
+| `fleet:read` | `GET /snapshot`, `GET /api/events`, `GET /api/jobs`, `GET /api/jobs/{id}`, `GET /api/elastic`, `GET /api/hosts/resources`, `GET /api/usage`, `GET /api/usage/rightsizing`, `GET /api/metrics/catalog`, `GET /api/metrics/query`, `GET /api/incidents`, `GET /api/incidents/{id}`, `GET /api/alerts/rules`, `GET /api/silences`, `POST /mcp` |
 | `hosts:write` | `POST /api/hosts/cordon` |
 | `jobs:write` | `POST /api/jobs/{id}/cancel`, `POST /api/jobs/{id}/retry` |
 | `audit:read` | `GET /api/audit`. [`runquill audit tail`](remote-cli.ko.md)이나 로그 수집기에 씁니다. |

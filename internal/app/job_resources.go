@@ -130,12 +130,26 @@ func jobSampleRecorder(db *sql.DB) func(context.Context, []elasticRunner) {
 
 // recordJobOOM notes whether a job's exited runner was killed for memory; a
 // kill seen on any runner of the job is kept.
-func recordJobOOM(ctx context.Context, db *sql.DB, id int64, killed bool) {
-	_, err := db.ExecContext(ctx, `INSERT INTO job_resources (job_id, oom_killed) VALUES (?, ?)
-        ON CONFLICT (job_id) DO UPDATE SET oom_killed = max(coalesce(oom_killed, 0), excluded.oom_killed)`, id, killed)
-	if err != nil && ctx.Err() == nil {
-		slog.Warn("record runner memory kill", "job", id, "error", err)
+// recordJobOOM records whether the engine killed a job's runner for memory and
+// reports whether this is the first record of a kill, which job_oom notifies.
+func recordJobOOM(ctx context.Context, db *sql.DB, id int64, killed bool) bool {
+	var before sql.NullBool
+	err := db.QueryRowContext(ctx, "SELECT oom_killed FROM job_resources WHERE job_id = ?", id).Scan(&before)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		if ctx.Err() == nil {
+			slog.Warn("record runner memory kill", "job", id, "error", err)
+		}
+		return false
 	}
+	_, err = db.ExecContext(ctx, `INSERT INTO job_resources (job_id, oom_killed) VALUES (?, ?)
+        ON CONFLICT (job_id) DO UPDATE SET oom_killed = max(coalesce(oom_killed, 0), excluded.oom_killed)`, id, killed)
+	if err != nil {
+		if ctx.Err() == nil {
+			slog.Warn("record runner memory kill", "job", id, "error", err)
+		}
+		return false
+	}
+	return killed && !before.Bool
 }
 
 // exitedOOM inspects exited runners on a Docker host in one call and reports

@@ -96,3 +96,197 @@ X-Team: ci
   }
 }
 
+POST https://hooks.example.com/runquill
+Content-Type: application/json
+User-Agent: runquill
+X-Runquill-Delivery: 3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f
+X-Runquill-Event: capacity_saturated
+X-Runquill-Signature: sha256=00391d9dabbabde2bb8f33f9e55b5727691c4a64b1575c1515967db214a254db
+X-Runquill-Timestamp: 1796119200
+X-Team: ci
+
+{
+  "schema": "runquill.event.v1",
+  "delivery": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+  "event": "capacity_saturated",
+  "kind": "capacity_saturated",
+  "severity": "warning",
+  "resolved": false,
+  "scope": "",
+  "title": "러너 용량 포화",
+  "summary": "러너 슬롯의 95%를 20분째 쓰고 있고 작업 12개가 기다립니다(기준 90%).",
+  "occurred_at": "2026-12-01T11:30:00Z",
+  "url": "https://runquill.example.com/#/incidents/9",
+  "incident": {
+    "id": 9,
+    "occurrences": 1,
+    "flapping": false,
+    "opened_at": "2026-12-01T11:30:00Z"
+  },
+  "data": {
+    "waiting_seconds": 1200,
+    "value": 0.95,
+    "limit": 0.9,
+    "count": 12
+  }
+}
+
+POST https://hooks.example.com/runquill
+Content-Type: application/json
+User-Agent: runquill
+X-Runquill-Delivery: 6f1c2a52-0b9e-4c55-9d1e-8a3f5f0c7b11
+X-Runquill-Event: batch
+X-Runquill-Signature: sha256=36c3030b13896434cb082de4df36b19b29848fbc81dd1795513d976f7f71ac51
+X-Runquill-Timestamp: 1796119200
+X-Team: ci
+
+{
+  "schema": "runquill.batch.v1",
+  "delivery": "6f1c2a52-0b9e-4c55-9d1e-8a3f5f0c7b11",
+  "event": "batch",
+  "severity": "critical",
+  "resolved": false,
+  "title": "알림 3건",
+  "occurred_at": "2026-12-01T10:30:00Z",
+  "events": [
+    {
+      "schema": "runquill.event.v1",
+      "delivery": "6f1c2a52-0b9e-4c55-9d1e-8a3f5f0c7b11",
+      "event": "host_offline",
+      "kind": "host_offline",
+      "severity": "critical",
+      "resolved": false,
+      "scope": "host:builder-1",
+      "title": "호스트 오프라인: builder-1",
+      "summary": "이 호스트의 러너 목록을 읽지 못했습니다. 다시 응답할 때까지 러너 슬롯을 그대로 잡아 둡니다.",
+      "occurred_at": "2026-12-01T09:30:00Z",
+      "url": "https://runquill.example.com/#/incidents/7",
+      "incident": {
+        "id": 7,
+        "occurrences": 2,
+        "flapping": true,
+        "opened_at": "2026-12-01T09:27:00Z"
+      },
+      "data": {
+        "host": "builder-1"
+      }
+    },
+    {
+      "schema": "runquill.event.v1",
+      "delivery": "a9b8c7d6-e5f4-4a3b-9c2d-1e0f9a8b7c6d",
+      "event": "job_failed",
+      "kind": "job_failed",
+      "severity": "warning",
+      "resolved": false,
+      "scope": "repo:acme/app",
+      "title": "작업 실패: acme/app",
+      "summary": "Runquill이 작업 \"build \u0026 test \u003clinux\u003e\"(42)을(를) 실패로 기록했습니다: not started within 24 hours; last error: auth_failed",
+      "occurred_at": "2026-12-01T10:30:00Z",
+      "incident": {
+        "id": 8,
+        "occurrences": 1,
+        "flapping": false,
+        "opened_at": "2026-12-01T10:30:00Z"
+      },
+      "data": {
+        "repository": "acme/app",
+        "job": "build \u0026 test \u003clinux\u003e",
+        "job_id": 42,
+        "reason": "not started within 24 hours; last error: auth_failed"
+      }
+    },
+    {
+      "schema": "runquill.event.v1",
+      "delivery": "0d5e7f8a-1b2c-4d3e-8f4a-5b6c7d8e9f00",
+      "event": "host_recovered",
+      "kind": "host_offline",
+      "severity": "critical",
+      "resolved": true,
+      "scope": "host:builder-1",
+      "title": "호스트 복구: builder-1",
+      "summary": "호스트가 다시 응답합니다. 28분 동안 열려 있었습니다.",
+      "occurred_at": "2026-12-01T09:55:00Z",
+      "url": "https://runquill.example.com/#/incidents/7",
+      "incident": {
+        "id": 7,
+        "occurrences": 2,
+        "flapping": true,
+        "opened_at": "2026-12-01T09:27:00Z"
+      },
+      "data": {
+        "host": "builder-1"
+      }
+    }
+  ]
+}
+
+POST https://hooks.example.com/runquill
+Content-Type: application/json
+User-Agent: runquill
+X-Runquill-Delivery: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+X-Runquill-Event: digest
+X-Runquill-Signature: sha256=d3f5a026d8ebe796dbf2c0851c6c2a4d5192ca86bd11300b7fcbfea6edaea2b3
+X-Runquill-Timestamp: 1796119200
+X-Team: ci
+
+{
+  "schema": "runquill.event.v1",
+  "delivery": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
+  "event": "digest",
+  "kind": "digest",
+  "severity": "info",
+  "resolved": false,
+  "scope": "",
+  "title": "일간 요약: 2026-12-01 21:30 KST",
+  "summary": "작업: 120개, 성공률 97.5%\n대기 p95: 2분\n인시던트: 3건 열림, 2건 해결\n비용: 12.50 USD\n대기가 가장 긴 저장소(p95): acme/app 5분\n\n조용한 시간에 보류한 알림: 1\n🟠 [warning] 러너 용량 포화 — 러너 슬롯의 95%를 20분째 쓰고 있고 작업 12개가 기다립니다(기준 90%).",
+  "occurred_at": "2026-12-01T12:30:00Z",
+  "data": {},
+  "digest": {
+    "from": "2026-11-30T12:30:00Z",
+    "to": "2026-12-01T12:30:00Z",
+    "timezone": "Asia/Seoul",
+    "jobs": 120,
+    "success_rate": 0.975,
+    "wait_p95_seconds": 130,
+    "incidents_opened": 3,
+    "incidents_resolved": 2,
+    "cost": 12.5,
+    "currency": "USD",
+    "slow_repositories": [
+      {
+        "repository": "acme/app",
+        "jobs": 80,
+        "wait_p95_seconds": 300
+      }
+    ],
+    "held": 1
+  },
+  "held": [
+    {
+      "schema": "runquill.event.v1",
+      "delivery": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+      "event": "capacity_saturated",
+      "kind": "capacity_saturated",
+      "severity": "warning",
+      "resolved": false,
+      "scope": "",
+      "title": "러너 용량 포화",
+      "summary": "러너 슬롯의 95%를 20분째 쓰고 있고 작업 12개가 기다립니다(기준 90%).",
+      "occurred_at": "2026-12-01T11:30:00Z",
+      "url": "https://runquill.example.com/#/incidents/9",
+      "incident": {
+        "id": 9,
+        "occurrences": 1,
+        "flapping": false,
+        "opened_at": "2026-12-01T11:30:00Z"
+      },
+      "data": {
+        "waiting_seconds": 1200,
+        "value": 0.95,
+        "limit": 0.9,
+        "count": 12
+      }
+    }
+  ]
+}
+

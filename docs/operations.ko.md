@@ -119,7 +119,7 @@ Operator와 Admin은 러너 없이 대기 중인 작업을 패널이나 `jobs:wr
 RUNQUILL_USAGE_COST='{"currency":"USD","runner_hour":0.05,"github_minute":0.008,"pools":{"gpu":{"runner_hour":1.2}}}'
 ```
 
-`currency`는 `USD`나 `KRW` 같은 세 글자 코드입니다. `runner_hour`와 `github_minute`는 기본 단가이며 0부터 1000000까지입니다. 하나를 빼면 그 금액은 계산하지 않습니다. `pools`는 워커 풀 64개까지 단가를 따로 정합니다. 값이 올바르지 않으면 매니저가 시작되지 않습니다. 패널에서 저장한 단가와 패널의 **비용 계산 끄기**는 이 값을 대체합니다. 이 값과 같은 단가를 저장하면 패널 쪽 값이 없어지므로, 이후 환경변수를 바꾸면 다시 적용됩니다. 단가가 없으면 사용량 보고서는 이전과 같습니다. [사용량 비용](panel.ko.md#사용량-비용)
+`currency`는 `USD`나 `KRW` 같은 세 글자 코드입니다. `runner_hour`와 `github_minute`는 기본 단가이며 0부터 1000000까지입니다. 하나를 빼면 그 금액은 계산하지 않습니다. `pools`는 워커 풀 64개까지 단가를 따로 정합니다. `runner_hour` 단가가 있으면 `daily_budget`과 `monthly_budget`을 넘은 UTC 기준 하루나 한 달마다 한 번 [`cost_budget` 인시던트](notifications.ko.md#이벤트와-인시던트)를 엽니다. 값이 올바르지 않으면 매니저가 시작되지 않습니다. 패널에서 저장한 단가와 패널의 **비용 계산 끄기**는 이 값을 대체합니다. 이 값과 같은 단가를 저장하면 패널 쪽 값이 없어지므로, 이후 환경변수를 바꾸면 다시 적용됩니다. 단가가 없으면 사용량 보고서는 이전과 같습니다. [사용량 비용](panel.ko.md#사용량-비용)
 
 ## 러너 로그
 
@@ -244,7 +244,7 @@ services:
 | `backup_failed`, `backup_recovered` | [예약 백업](backups.ko.md)이나 S3 업로드가 실패할 때, 그리고 이후 실행에서 둘 다 성공할 때. `reason`에는 비밀값을 지운 오류가 담깁니다. |
 | `github_unreachable`, `github_recovered` | GitHub가 App 인증을 HTTP 401이나 403으로 거부하거나 GitHub 사용량 제한으로 매니저가 기다리는 상태가 10분 동안 계속될 때, 그리고 그 상태가 풀릴 때. 인증 실패는 시도 후 10분 동안만 반영하므로, 유휴 매니저의 한 번 실패로는 보내지 않습니다. 네트워크 오류만으로도 보내지 않습니다. |
 
-저장소별 한도를 설정한 경우 이미 실행 중인 러너가 있는 저장소의 작업은 대기 시간 계산에서 빠지므로, 한도 때문에 기다리는 작업만으로는 `queue_stalled`가 발생하지 않습니다. 문제가 계속되면 `RUNQUILL_NOTIFY_COOLDOWN`(기본 `30m`)마다 다시 알립니다. 복구 알림은 해당 문제를 알린 경우에만 한 번 보냅니다.
+저장소별 한도를 설정한 경우 이미 실행 중인 러너가 있는 저장소의 작업은 대기 시간 계산에서 빠지므로, 한도 때문에 기다리는 작업만으로는 `queue_stalled`가 발생하지 않습니다. 문제가 계속되면 `RUNQUILL_NOTIFY_COOLDOWN`(기본 `30m`)마다 다시 알립니다. 복구 알림은 해당 문제를 알린 경우에만 한 번 보냅니다. 패널에서 저장한 [알림 규칙](notifications.ko.md#알림-규칙)은 `RUNQUILL_NOTIFY_COOLDOWN`과 `RUNQUILL_NOTIFY_STALL_AFTER`를 대신하고, [무음과 점검 창](notifications.ko.md#무음과-점검-창)은 맞는 이벤트를 보내지 않습니다.
 
 `RUNQUILL_NOTIFY_FORMAT=slack`(기본값)은 `text`와 함께 `source`, `kind`, `host`, `repository`, `job`(러너 라벨), `job_id`, `reason`, `waiting_seconds`(대기열이 기다린 시간 또는 GitHub에 접근하지 못한 시간), `timestamp`를 보냅니다. `{"text": ...}`만 받는 수신 서비스에는 `text`를 사용합니다. 이벤트마다 최대 세 번, 요청당 10초 제한으로 보내며 네트워크 오류와 HTTP 429, 5xx 응답에서 재시도합니다. 보낼 알림은 대기열 데이터베이스에 남으므로 재시작해도 사라지지 않습니다. 채널마다 500개까지 대기시키고, 넘치면 가장 낮은 심각도 중 가장 오래된 알림부터 버립니다. 매니저가 종료될 때는 5초 안에 보낼 차례가 오는 알림을 최대 10초 기다립니다. [메트릭](metrics.ko.md)을 켜면 `runquill_notifications_*` 카운터로 전송 결과를 확인할 수 있습니다.
 

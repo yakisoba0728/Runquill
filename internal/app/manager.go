@@ -67,8 +67,9 @@ func run(ctx context.Context) error {
 		elasticLoop.Record = jobSampleRecorder(q.DB)
 	}
 	go runElastic(ctx, elasticLoop)
+	imageAlerts := &imagePullAlerts{}
 	if fleet, ok := runners.runtime.(*dockerFleet); ok {
-		go runImagePuller(ctx, imagePullerDeps{Images: fleet.images, Pairs: imagePairsFrom(ops)})
+		go runImagePuller(ctx, imagePullerDeps{Images: fleet.images, Pairs: imagePairsFrom(ops), Alerts: imageAlerts})
 	}
 	state := ops.current.Load()
 	runners = state.runners
@@ -133,6 +134,15 @@ func run(ctx context.Context) error {
 			slog.Warn("deliver pending notifications", "error", err)
 		}
 	}()
+	if err := imageAlerts.attach(ctx, notify); err != nil {
+		return fmt.Errorf("read image pull incidents: %w", err)
+	}
+	authFailureAlerts.Store(notify)
+	defer authFailureAlerts.Store(nil)
+	q.notify = notify
+	if access != nil {
+		access.notify = notify
+	}
 	if panel != nil {
 		panel.notify = notify
 		notify.incidents.listen(panel.setIncidents)
@@ -190,16 +200,29 @@ func run(ctx context.Context) error {
 		defer close(backupExit)
 		runBackupSchedule(workerCtx, backupScheduleDeps{config: backups, database: env("RUNQUILL_DB", "runquill.sqlite3"), notify: notify})
 	}()
+	notify.Notify(notifyEvent{Kind: notifyManagerStarted, Subject: version})
 	githubExit := make(chan struct{})
 	go func() {
 		defer close(githubExit)
-		watchGitHub(workerCtx, api, notify)
+		alerts := alertWatchDeps{github: api, notify: notify, operations: ops, queue: q}
+		if backups != nil {
+			alerts.backups, alerts.status = backups, &scheduledBackups
+		}
+		watchAlerts(workerCtx, alerts)
 	}()
 	seriesExit := make(chan struct{})
 	go func() {
 		defer close(seriesExit)
 		if panel != nil {
 			panel.series.run(workerCtx)
+		}
+	}()
+	rulesExit := make(chan struct{})
+	go func() {
+		defer close(rulesExit)
+		// Threshold rules read the series, which are recorded only with the panel.
+		if panel != nil {
+			newRuleEvaluator(q.DB, notify, panel.metricDefinitions).run(workerCtx)
 		}
 	}()
 	pruneExit := make(chan struct{})
@@ -263,6 +286,7 @@ func run(ctx context.Context) error {
 	<-backupExit
 	<-githubExit
 	<-seriesExit
+	<-rulesExit
 	<-pruneExit
 	return serveErr
 }

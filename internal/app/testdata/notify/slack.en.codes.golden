@@ -163,6 +163,111 @@ Content-Type: application/json
 User-Agent: runquill
 
 {
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "🟠 Runner capacity saturated",
+        "type": "plain_text"
+      },
+      "type": "header"
+    },
+    {
+      "text": {
+        "text": "95% of runner slots have been in use for 20m while 12 jobs wait (threshold 90%).",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    },
+    {
+      "fields": [
+        {
+          "text": "*Severity*\nwarning",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*Scope*\nwhole manager",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*Incident*\n#9",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "section"
+    },
+    {
+      "elements": [
+        {
+          "text": {
+            "text": "Open in panel",
+            "type": "plain_text"
+          },
+          "type": "button",
+          "url": "https://runquill.example.com/#/incidents/9"
+        }
+      ],
+      "type": "actions"
+    }
+  ],
+  "text": "🟠 [warning] Runner capacity saturated\n95% of runner slots have been in use for 20m while 12 jobs wait (threshold 90%).\n\u003chttps://runquill.example.com/#/incidents/9|Open in panel\u003e"
+}
+
+POST https://hooks.slack.com/services/T000/B000/slack-secret
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "🔴 3 notifications",
+        "type": "plain_text"
+      },
+      "type": "header"
+    },
+    {
+      "text": {
+        "text": "🔴 [critical] Host offline: builder-1 — Runquill cannot read this host's runner inventory. Its runner slots stay reserved until it answers again.\n🟠 [warning] Job failed: acme/app — Runquill marked job \"build \u0026amp; test \u0026lt;linux\u0026gt;\" (42) failed: not started within 24 hours; last error: auth_failed\n✅ [resolved] Host back online: builder-1 — The host answers again. It was open for 28m.",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    }
+  ],
+  "text": "🔴 [critical] 3 notifications\n🔴 [critical] Host offline: builder-1 — Runquill cannot read this host's runner inventory. Its runner slots stay reserved until it answers again.\n🟠 [warning] Job failed: acme/app — Runquill marked job \"build \u0026amp; test \u0026lt;linux\u0026gt;\" (42) failed: not started within 24 hours; last error: auth_failed\n✅ [resolved] Host back online: builder-1 — The host answers again. It was open for 28m."
+}
+
+POST https://hooks.slack.com/services/T000/B000/slack-secret
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "🔵 Daily digest: 2026-12-01 21:30 KST",
+        "type": "plain_text"
+      },
+      "type": "header"
+    },
+    {
+      "text": {
+        "text": "Jobs: 120, 97.5% succeeded\nWait p95: 2m\nIncidents: 3 opened, 2 resolved\nCost: 12.50 USD\nLongest waits (p95): acme/app 5m\n\nHeld during quiet hours: 1\n🟠 [warning] Runner capacity saturated — 95% of runner slots have been in use for 20m while 12 jobs wait (threshold 90%).",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    }
+  ],
+  "text": "🔵 [info] Daily digest: 2026-12-01 21:30 KST\nJobs: 120, 97.5% succeeded\nWait p95: 2m\nIncidents: 3 opened, 2 resolved\nCost: 12.50 USD\nLongest waits (p95): acme/app 5m\n\nHeld during quiet hours: 1\n🟠 [warning] Runner capacity saturated — 95% of runner slots have been in use for 20m while 12 jobs wait (threshold 90%)."
+}
+
+POST https://hooks.slack.com/services/T000/B000/slack-secret
+Content-Type: application/json
+User-Agent: runquill
+
+{
   "text": "🔴 [critical] Host offline: builder-1\nRunquill cannot read this host's runner inventory. Its runner slots stay reserved until it answers again.\n\u003chttps://runquill.example.com/#/incidents/7|Open in panel\u003e"
 }
 
@@ -180,5 +285,29 @@ User-Agent: runquill
 
 {
   "text": "🟠 [warning] Job failed: acme/app\nRunquill marked job \"build \u0026amp; test \u0026lt;linux\u0026gt;\" (42) failed: not started within 24 hours; last error: auth_failed"
+}
+
+POST https://hooks.slack.com/services/T000/B000/slack-secret
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "text": "🟠 [warning] Runner capacity saturated\n95% of runner slots have been in use for 20m while 12 jobs wait (threshold 90%).\n\u003chttps://runquill.example.com/#/incidents/9|Open in panel\u003e"
+}
+
+POST https://hooks.slack.com/services/T000/B000/slack-secret
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "text": "🔴 [critical] 3 notifications\n🔴 [critical] Host offline: builder-1 — Runquill cannot read this host's runner inventory. Its runner slots stay reserved until it answers again.\n🟠 [warning] Job failed: acme/app — Runquill marked job \"build \u0026amp; test \u0026lt;linux\u0026gt;\" (42) failed: not started within 24 hours; last error: auth_failed\n✅ [resolved] Host back online: builder-1 — The host answers again. It was open for 28m."
+}
+
+POST https://hooks.slack.com/services/T000/B000/slack-secret
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "text": "🔵 [info] Daily digest: 2026-12-01 21:30 KST\nJobs: 120, 97.5% succeeded\nWait p95: 2m\nIncidents: 3 opened, 2 resolved\nCost: 12.50 USD\nLongest waits (p95): acme/app 5m\n\nHeld during quiet hours: 1\n🟠 [warning] Runner capacity saturated — 95% of runner slots have been in use for 20m while 12 jobs wait (threshold 90%)."
 }
 

@@ -254,6 +254,8 @@ type imagePullerDeps struct {
 	Run    imageCommand
 	Now    func() time.Time
 	Cycle  time.Duration
+	// Alerts reports images a host cannot pull; nil reports nothing.
+	Alerts *imagePullAlerts
 }
 
 // runImagePuller pulls runner images on local and ssh:// hosts in the background until ctx ends.
@@ -307,6 +309,9 @@ func (deps imagePullerDeps) cycle(ctx context.Context) {
 			continue
 		}
 		present := err == nil
+		if present {
+			deps.Alerts.ready(host, logImage(pair.image), deps.Now())
+		}
 		if !deps.Images.claim(host, pair.image, present, deps.Now()) {
 			continue
 		}
@@ -330,9 +335,13 @@ func (deps imagePullerDeps) pull(ctx context.Context, pair imagePair, present bo
 	case err == nil:
 		noteImagePulled(ctx, deps.Run, pair.target, pair.image)
 		slog.Info("pulled runner image", "host", host, "image", logImage(pair.image), "duration", elapsed)
+		deps.Alerts.ready(host, logImage(pair.image), deps.Now())
 	case present:
 		slog.Warn("refresh runner image; keeping the present image", "host", host, "image", logImage(pair.image), "duration", elapsed, "error", pullErrorText(err))
 	default:
 		slog.Warn("pull runner image", "host", host, "image", logImage(pair.image), "duration", elapsed, "error", pullErrorText(err))
+		if ctx.Err() == nil {
+			deps.Alerts.failed(host, logImage(pair.image), pullErrorText(err), deps.Now())
+		}
 	}
 }

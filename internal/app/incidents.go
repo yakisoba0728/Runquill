@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -82,12 +83,27 @@ type incidentDetail struct {
 	Reason           string `json:"reason,omitempty"`
 	WaitingSeconds   int64  `json:"waiting_seconds,omitempty"`
 	ThresholdSeconds int64  `json:"threshold_seconds,omitempty"`
+	Pool             string `json:"pool,omitempty"`
+	Subject          string `json:"subject,omitempty"`
+	Detail           string `json:"detail,omitempty"`
+	Actor            string `json:"actor,omitempty"`
+	Unit             string `json:"unit,omitempty"`
+	// Value and Limit are set together, for the kinds that measure a value against a threshold.
+	Value *float64 `json:"value,omitempty"`
+	Limit *float64 `json:"limit,omitempty"`
+	Count int      `json:"count,omitempty"`
+	Rule  int64    `json:"rule,omitempty"`
 }
 
 func incidentDetailOf(msg notifyMessage) string {
-	data, _ := json.Marshal(incidentDetail{Event: string(msg.Event), Host: msg.Host, Repository: msg.Repository, Job: msg.Job,
+	detail := incidentDetail{Event: string(msg.Event), Host: msg.Host, Repository: msg.Repository, Job: msg.Job,
 		JobID: msg.JobID, Reason: msg.Reason, WaitingSeconds: int64(msg.Waiting / time.Second),
-		ThresholdSeconds: int64(msg.Threshold / time.Second)})
+		ThresholdSeconds: int64(msg.Threshold / time.Second), Pool: msg.Pool, Subject: msg.Subject, Detail: msg.Detail,
+		Actor: msg.Actor, Unit: msg.Unit, Count: msg.Count, Rule: msg.Rule}
+	if msg.event().measured() {
+		detail.Value, detail.Limit = &msg.Value, &msg.Limit
+	}
+	data, _ := json.Marshal(detail)
 	return string(data)
 }
 
@@ -174,7 +190,7 @@ func (t *incidentTracker) observe(ctx context.Context, msg notifyMessage, now ti
 		case errors.Is(err, sql.ErrNoRows):
 			var result sql.Result
 			result, err = tx.ExecContext(ctx, `INSERT INTO incidents (kind, scope, severity, title, detail, opened_at, last_seen_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)`, msg.Kind, msg.Scope, kind.severity, kind.title, incidentDetailOf(msg), now.Unix(), now.Unix())
+                VALUES (?, ?, ?, ?, ?, ?, ?)`, msg.Kind, msg.Scope, msg.Severity, cmp.Or(msg.Title, kind.title), incidentDetailOf(msg), now.Unix(), now.Unix())
 			if err == nil {
 				ref.ID, err = result.LastInsertId()
 			}

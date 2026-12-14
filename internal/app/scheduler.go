@@ -196,10 +196,12 @@ func (s *scheduler) tickFleet(ctx context.Context, now time.Time, state *operati
 	if s.panel != nil {
 		s.panel.capture(ctx, s.queue, hosts, occupied, s.limit, s.pools, nil)
 	}
-	if err := s.alerts.observe(ctx, s.queue, hosts, now, s.capped()); err != nil && ctx.Err() == nil {
+	warm, keepsWarm := unwrapRuntime(s.runtime).(warmRuntime)
+	if err := s.alerts.observe(ctx, s.queue, fleetObservation{hosts: hosts, unassigned: occupied, limit: s.limit,
+		pools: s.pools, warm: keepsWarm, capped: s.capped(), now: now}); err != nil && ctx.Err() == nil {
 		slog.Warn("derive fleet notifications", "error", err)
 	}
-	if warm, ok := unwrapRuntime(s.runtime).(warmRuntime); ok {
+	if keepsWarm {
 		// After launches, so warm runners take only the slots jobs left free, even when the tick ends early.
 		unassigned := occupied
 		defer func() {
@@ -255,6 +257,7 @@ func (s *scheduler) tickFleet(ctx context.Context, now time.Time, state *operati
 					perPool[r.repository]--
 				}
 				if r.err == nil {
+					s.alerts.launched(r.host.Name, r.repository[0], now, nil)
 					continue
 				}
 				if s.metrics != nil {
@@ -268,6 +271,9 @@ func (s *scheduler) tickFleet(ctx context.Context, now time.Time, state *operati
 				}
 				// A rate limit, from GitHub or held back here, carries its own retry time and is no launch failure.
 				failed := !r.claimed && !githubRateLimited(r.err)
+				if failed {
+					s.alerts.launched(r.host.Name, r.repository[0], now, r.err)
+				}
 				if err := s.retryAfter(ctx, r.j, now, "provision runner", r.err, delay, failed); err != nil && first == nil {
 					first = err
 				}
@@ -525,8 +531,9 @@ func (s *scheduler) reconcileFleet(ctx context.Context, active []job, snapshots 
 				return nil
 			}
 			leased, state, detail := *j, host.Containers[j.runnerName], host.RunnerDiagnostics[j.runnerName]
-			if killed, checked := host.OOMKilled[j.runnerName]; checked {
-				recordJobOOM(ctx, s.queue.DB, j.id, killed)
+			if killed, checked := host.OOMKilled[j.runnerName]; checked && recordJobOOM(ctx, s.queue.DB, j.id, killed) {
+				pool, _ := s.pools.forJob(*j)
+				s.alerts.jobOOM(*j, pool, now)
 			}
 			s.spawn(slots, &wg, func() {
 				gone, err := s.reconcile(ctx, leased, state, detail, now)

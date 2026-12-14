@@ -15,6 +15,9 @@ type githubRate struct {
 	// low is the lowest share since the sampler last read it; observed says there was a response since.
 	low      float64
 	observed bool
+	// alertLow and alertObserved are low and observed for the alert watcher, which reads them on its own schedule.
+	alertLow      float64
+	alertObserved bool
 	// last is the latest share and resetAt when its window ends, by the local clock.
 	last    float64
 	known   bool
@@ -45,8 +48,28 @@ func (r *githubRate) observe(header http.Header, now time.Time, skew time.Durati
 	if !r.observed || share < r.low {
 		r.low = share
 	}
-	r.observed = true
+	if !r.alertObserved || share < r.alertLow {
+		r.alertLow = share
+	}
+	r.observed, r.alertObserved = true, true
 	r.last, r.known, r.resetAt = share, true, resetAt
+}
+
+// lowest is take for the alert watcher.
+func (r *githubRate) lowest(now time.Time) (float64, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	switch {
+	case r.alertObserved:
+		r.alertObserved = false
+		return r.alertLow, true
+	case !r.known:
+		return 0, false
+	case now.Before(r.resetAt):
+		return r.last, true
+	default:
+		return 1, true
+	}
 }
 
 // take returns the lowest share since the previous call. Without a response since, the latest share

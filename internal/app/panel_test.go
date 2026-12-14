@@ -340,6 +340,8 @@ func TestPanelServerMessagesHaveTranslations(t *testing.T) {
 		"panel_migrate.go":    nil,
 		"panel_incidents.go":  nil,
 		"panel_notify.go":     nil,
+		"panel_alerts.go":     nil,
+		"panel_silences.go":   nil,
 		// The channel settings errors are package-level sentences the panel
 		// shows; the functions render notifications, not panel text.
 		"notify_channels.go": func(fn *ast.FuncDecl) bool { return fn == nil },
@@ -383,6 +385,9 @@ func TestPanelServerMessagesHaveTranslations(t *testing.T) {
 		"runner_logs.go:runnerLogUnavailable":     true, // its callers' literals
 		"panel_notify.go:createNotifyChannel":     true, // the errNotify* sentinels
 		"panel_notify.go:updateNotifyChannel":     true, // the errNotify* sentinels
+		"panel_alerts.go:saveAlertRules":          true, // the errAlert* sentinels
+		"panel_silences.go:createSilence":         true, // the errSilence* sentinels
+		"panel_silences.go:deleteSilence":         true, // errSilenceMissing
 	}
 	// Refusal reasons are shown wherever they are produced, in every file.
 	refusalFields := map[string]bool{"Refused": true, "refusal": true}

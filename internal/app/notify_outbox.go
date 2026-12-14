@@ -98,6 +98,8 @@ type notifyQueued struct {
 	channel int64
 	key     string
 	stamp   time.Time
+	// at is when the delivery falls due, for batching.
+	at time.Time
 }
 
 // notifyDropped is a pending delivery the outbox discarded.
@@ -138,7 +140,7 @@ func (n *notifier) enqueue(ctx context.Context, msg notifyMessage, queued []noti
             message, cooldown_key, stamp, status, attempts, next_at, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?)`,
 			newDeliveryID(), q.channel, string(msg.Event), msg.Kind, msg.Severity, nullID(msg.Incident), body,
-			q.key, stamp, now, now, now); err != nil {
+			q.key, stamp, max(now, q.at.UnixMilli()), now, now); err != nil {
 			return nil, err
 		}
 		if !slices.Contains(channels, q.channel) {
@@ -311,9 +313,13 @@ func (n *notifier) dispatch(busy map[int64]bool, finished chan<- int64) time.Dur
 			continue
 		}
 		busy[row.channel] = true
+		group := []*notifyDeliveryRow{row}
+		if row.channel != 0 && n.cfg.BatchWindow > 0 {
+			group = append(group, n.claimBatch(ctx, row, now)...)
+		}
 		go func() {
 			defer func() { finished <- row.channel }()
-			n.attempt(row, target)
+			n.attempt(group, target)
 		}()
 	}
 	next, err := n.nextWake(ctx, now)
@@ -326,21 +332,37 @@ func (n *notifier) dispatch(busy map[int64]bool, finished chan<- int64) time.Dur
 	return max(time.Until(next), time.Millisecond)
 }
 
-// attempt sends one claimed delivery and records the outcome.
-func (n *notifier) attempt(row *notifyDeliveryRow, target *notifyTarget) {
-	var msg notifyMessage
-	if err := json.Unmarshal(row.message, &msg); err != nil {
-		n.settle(row, deliveryFailed, row.attempts, notifySendResult{err: errors.New("unreadable message")})
+// attempt sends claimed deliveries of one channel, as one message, and records the outcome.
+func (n *notifier) attempt(group []*notifyDeliveryRow, target *notifyTarget) {
+	var rows []*notifyDeliveryRow
+	var msgs []notifyMessage
+	attempts := 0
+	for _, row := range group {
+		var msg notifyMessage
+		if err := json.Unmarshal(row.message, &msg); err != nil {
+			n.settle(row, deliveryFailed, row.attempts, notifySendResult{err: errors.New("unreadable message")})
+			continue
+		}
+		msg.Delivery = row.uuid
+		rows, msgs = append(rows, row), append(msgs, msg)
+		attempts = max(attempts, row.attempts)
+	}
+	if len(rows) == 0 {
 		return
 	}
-	msg.Delivery = row.uuid
+	msg := msgs[0]
+	if len(msgs) > 1 {
+		msg = newBatchMessage(msgs)
+	}
 	result := n.send(n.ctx, target, msg)
 	if result.err != nil && n.ctx.Err() != nil {
 		// Shutdown interrupted the attempt: send it again after the restart.
-		n.settle(row, deliveryPending, row.attempts, notifySendResult{})
+		for _, row := range rows {
+			n.settle(row, deliveryPending, row.attempts, notifySendResult{})
+		}
 		return
 	}
-	attempts := row.attempts + 1
+	attempts++
 	status := deliverySent
 	switch {
 	case result.err == nil:
@@ -352,7 +374,9 @@ func (n *notifier) attempt(row *notifyDeliveryRow, target *notifyTarget) {
 	default:
 		status = deliveryFailed
 	}
-	n.settle(row, status, attempts, result)
+	for _, row := range rows {
+		n.settle(row, status, attempts, result)
+	}
 }
 
 // settle writes the outcome of a delivery and updates the channel's counters.
