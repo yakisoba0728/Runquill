@@ -1,6 +1,6 @@
 # 패널 v3 설계: 운영 콘솔
 
-상태: 기획 초안(2026-12-14). 전체 계획은 [console.md](console.md), 서버 쪽은 [monitoring-alerts.md](monitoring-alerts.md)에 있습니다. 지금 패널의 기능 목록과 동작 규칙은 [panel-v2.md](panel-v2.md)에 있습니다. v3도 그 기능을 하나도 빠뜨리지 않습니다. 이 문서에서 `src/`는 `internal/webui/panel/src/`, `st/`는 Stratum 저장소의 `src/react/`입니다.
+상태: 기획 확정, 구현 진행 중(2026-12-14). 전체 계획은 [console.md](console.md), 서버 쪽은 [monitoring-alerts.md](monitoring-alerts.md)에 있습니다. 지금 패널의 기능 목록과 동작 규칙은 [panel-v2.md](panel-v2.md)에 있습니다. v3도 그 기능을 하나도 빠뜨리지 않습니다. 이 문서에서 `src/`는 `internal/webui/panel/src/`, `st/`는 Stratum 저장소의 `src/react/`입니다.
 
 ## 1. 원칙
 
@@ -14,7 +14,7 @@
 
 ## 2. 디자인 언어
 
-D0 시안에서 사용자가 하나를 고르면 그 값으로 확정합니다. 아래는 시안이 공통으로 따를 틀입니다. 시안이 정해지기 전까지 기준은 Stratum 0.5.0의 기존 스타일입니다. 시안에서 정한 값은 토큰으로 반영하므로, 토큰을 쓰는 컴포넌트(`KeyValue` 등)는 따로 고치지 않아도 따라갑니다.
+D0 시안에서 사용자가 하나를 고르면 그 값으로 확정합니다. 아래는 시안이 공통으로 따를 틀입니다. 시안이 정해지기 전까지 기준은 Stratum의 기존 스타일입니다. 시안에서 정한 값은 토큰으로 반영하므로, 토큰을 쓰는 컴포넌트(`KeyValue` 등)는 따로 고치지 않아도 따라갑니다.
 
 | 항목 | 규칙 |
 | --- | --- |
@@ -182,25 +182,41 @@ v2 주소(`#/overview`, `#/hosts`, `#/runners/NAME`, `#/runners/NAME/logs`, `#/s
 
 ## 6. 컴포넌트
 
-| 컴포넌트 | 위치 | 내용 |
+Stratum 0.6.0(2026-12-14 게시)에 필요한 컴포넌트가 들어왔습니다. 패널은 0.6.1을 기다렸다가 올립니다([§7](#7-번들-예산)).
+
+| 화면에서 쓰는 곳 | Stratum 0.6 | 메모 |
 | --- | --- | --- |
-| `TimeSeriesChart` | Stratum 0.6 | 선, 영역, 누적 영역. 여러 시리즈, 임계선, 빈 구간, 십자선 동기화(공유 컨텍스트), 끌어 고르기, 범례 켜고 끄기, 키보드로 점 이동. 표로 보기 대체 출력. SVG로 그리고 외부 의존성은 없습니다. |
-| `Sparkline` | Stratum 0.6 | KPI용 작은 선이나 막대. 상호작용은 없고 `aria-label`로 요약합니다. |
-| `BarChart` | Stratum 0.6 | 지금 패널의 로컬 `BarChart`를 일반화합니다. 누적과 묶음을 지원합니다. |
-| `Heatmap` | Stratum 0.6 | 행 × 시간 칸, 값 범례, 칸 선택 |
-| `TimeRangePicker` | Stratum 0.6 | 빠른 범위, 직접 지정(`DatePicker` 재사용), 상대·절대 범위 |
-| `Timeline` | Stratum 0.6 | 가로 단계 막대(작업 단계), 주간 구간(웜 일정, 정기 점검) |
-| `DescriptionList` | Stratum 0.6 | 이름과 값 목록. 지금은 패널 로컬 `KeyValue`입니다. 기준은 다음과 같습니다. `<dl>` 구조와 `rows` API를 유지합니다. 라벨은 `--color-text-hint`와 `--text-sm`입니다. 값은 `tabular-nums`이고, `code`는 배경 없이 `--font-mono`만 씁니다. 빈 값은 `—`로 보여 줍니다. 열은 `minmax(120px, 35%)`와 `1fr`, 간격은 12px입니다. 밀도는 `compact`(행 간격 8px)와 `comfortable`(12px)입니다. `divided`일 때만 `--color-line` 구분선을 넣습니다. 컨테이너 폭이 360px 이하면 라벨과 값을 위아래로 쌓습니다. |
-| `LogViewer` | Stratum 0.6 | 고정폭, 줄 번호, 따라가기, 검색, 큰 출력의 가상 스크롤 |
-| `StatusDot`, `StatusStrip` | Stratum 0.6 | 상태 색, 모양, 문구 |
-| `Table` 밀도·열 선택 | Stratum 0.6 | 행 높이 두 단계, 열 보이기·숨기기, 고정 첫 열, 가상 스크롤(1000행 이상) |
-| 인시던트 띠, 활동 흐름, 단계 타임라인 해석, KPI 타일 | 패널 로컬 | Runquill 데이터에만 맞는 조합 |
+| 추이 차트 | `TimeSeriesChart` | 선, 영역, 누적 영역. 임계선(`thresholds`), 배포·인시던트 구간(`annotations`), 십자선 동기화(`syncId`), 끌어 고르기(`onRangeSelect`), 범례로 시리즈 숨기기, 표로 보기, 키보드 이동. 점이 많으면 열마다 처음·끝·최소·최대만 그립니다. |
+| KPI 타일 | `Stat`, `Sparkline` | 이름(`label`)이 없으면 보조 기술에서 숨깁니다. 숫자가 의미를 전합니다. |
+| 처리량, 결과별 막대 | `BarChart` | 누적, 묶음, 가로 막대, 시간축 구간 막대. 패널의 로컬 `BarChart`를 대신합니다. |
+| 비율 | `DonutChart` | 결과 비율처럼 부분과 전체를 볼 때만 씁니다. |
+| 호스트 × 시간 | `Heatmap` | 칸 선택(`onCellClick`), 값 범례, 빈 값은 빗금 |
+| 전역 시간 범위 | `TimeRangePicker` | 상대·절대 범위, 빠른 범위, 최근 범위, 앞뒤 이동과 확대, `min="now-90d"`, `max="now"`. 범위 계산은 `resolveTimeRange`와 같은 순수 함수를 씁니다. |
+| 작업 단계 | `StageBar` | 단계별 막대와 풀 p95 표시. 패널의 로컬 `StageBar`를 대신합니다. |
+| 웜 일정, 정기 점검 | `Gantt`, `expandRecurrence` | 주 단위 구간, 점검 창 빗금, 지금 선 |
+| 인시던트 기록 | `Timeline` | 열림, 확인, 메모, 해결의 세로 기록 |
+| 인시던트 띠 | `IncidentBanner` | 심각도, 상태, 영향 범위, 시작 시각, 조치 링크. 처음 나타난 critical은 즉시 읽어 줍니다. |
+| 활동 흐름 | `ActivityFeed` | 날짜별 묶음, 새 항목이 읽던 자리를 밀지 않음, 가상 스크롤 |
+| 상태 띠, 상태 표시 | `StatusDot`, `StatusStrip` | 색, 모양, 문구로 상태를 전합니다. Runquill 상태는 `tone`으로 연결합니다. |
+| 러너 로그 | `LogViewer`, `useLogBuffer` | ANSI 색, 검색, 따라가기, 줄 선택, 가상 스크롤 |
+| 이름과 값 목록 | `DataList` | 아래 `KeyValue` 참고 |
+| 표 | `DataTable` | 밀도 두 단계, 열 보이기·숨기기(`ColumnsMenu`), 고정 열, 열 너비 조절. 가상 스크롤은 없으므로 지금처럼 200행씩 더 불러옵니다. |
+
+**`KeyValue`.** 패널의 `KeyValue`는 `rows` API를 그대로 두고 안에서 `DataList`를 씁니다. 8곳의 호출부는 바꾸지 않습니다. `DataList`에 없는 규칙은 패널 CSS로 더합니다.
+
+- 값은 `tabular-nums`입니다.
+- `code`는 배경 없이 `--font-mono`만 씁니다.
+- 라벨은 크기와 관계없이 `--text-sm`입니다.
+- `divided`일 때 행 사이에 `--color-line` 구분선을 넣습니다.
+- 컨테이너 폭이 360px 이하면 라벨과 값을 위아래로 쌓습니다.
+
+**패널 로컬로 남는 것.** KPI 타일 묶음, 단계 타임라인 해석(작업 `timing` → `StageBar` 데이터), 인시던트·활동 데이터 변환처럼 Runquill 데이터에만 맞는 조합입니다.
 
 차트는 다음 규칙을 따릅니다.
 
 - 축 눈금은 시간 범위에 맞춰 자동으로 고릅니다.
-- y축은 0에서 시작합니다. 지연 시간처럼 꼬리가 긴 값은 로그 척도를 고를 수 있습니다.
-- 값 표시는 단위 형식 함수를 함께 씁니다.
+- y축은 0에서 시작합니다. 0.6.0에 로그 척도가 없으므로, 꼬리가 긴 지연 시간은 p50과 p95를 따로 그립니다.
+- 값은 Stratum의 단위(`unit`: `s`, `ms`, `percent`, `bytes`, 또는 `작업` 같은 문구)로 씁니다.
 
 ## 7. 번들 예산
 
@@ -213,6 +229,7 @@ v2 주소(`#/overview`, `#/hosts`, `#/runners/NAME`, `#/runners/NAME/logs`, `#/s
 | 지연 청크 하나 | 30KB | 30KB. 차트는 `manualChunks`로 따로 묶고 홈과 모니터링이 함께 씁니다. |
 | 전체 원본 | 1.2MB | 1.4MB |
 
+- Stratum 0.6.0으로 올리기만 해도(새 컴포넌트를 쓰지 않아도) 첫 화면이 146.0KB에서 156.9KB가 됩니다. `locale/messages.js`가 모든 컴포넌트의 문구를 객체 하나에 담고 `timerangepicker/ranges.js`까지 가져오기 때문입니다. 0.6.1에서 문구를 컴포넌트별로 나누도록 요청했고(2026-12-14), 패널은 0.6.1로 올립니다. 예산은 늘리지 않습니다.
 - 차트 청크는 첫 화면에 넣지 않습니다. 홈은 KPI 숫자를 먼저 그립니다. 차트 청크는 내려받는 동안 스켈레톤으로 둡니다.
 - v1 제거는 이 예산과는 관계없습니다. 바이너리 크기만 줄어듭니다.
 
