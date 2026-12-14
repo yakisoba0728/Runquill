@@ -315,16 +315,18 @@ Finally, delete the GitHub App in **Settings → Developer settings → GitHub A
 
 The Go tests cover the features described in the Runquill documentation, and CI runs real containers in the nested Docker test and the K3s lifecycle check. The features below are implemented and tested only against fakes or recorded output. They have not yet been run in a real environment:
 
-- Podman and rootless container engines
+- Podman (experimental) and rootless container engines
 - workflow migration against real GitHub repositories
 - the MCP endpoint and `runquill mcp` with a real MCP client
 - scheduler parallelism (`RUNQUILL_SCHEDULER_WORKERS`) on K3s, SSH and outbound workers
-- elastic limits on a real Docker host under load (they apply to the `local` host only)
+- elastic limits on a real Docker host under load (they apply to the `local` host only, and `RUNQUILL_ELASTIC=apply` is experimental)
 - runner log streaming from a real fleet
 - the tool cache with a real `actions/setup-*` job
 - on-demand runner image pulls on `ssh://` hosts
 - runner image pulls from private registries
 - runner OS selection (`os__NAME__`) with outbound `agent://` workers
+
+Runquill logs a warning once at startup when `RUNQUILL_ELASTIC=apply` or `RUNQUILL_CONTAINER_ENGINE=podman` turns on an experimental feature, and `runquill doctor` lists each as a warning.
 
 Automatic runner image pulls and the cleanup against real Docker, all five OS variants started as runners, and the tool cache directory persisting per repository have been exercised on a developer machine, but not yet on a production fleet.
 

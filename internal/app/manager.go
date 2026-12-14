@@ -61,6 +61,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	warnExperimental(true)
 	elastic := newElasticState(elasticConfig)
 	elasticLoop := elasticDeps{Config: elasticConfig, State: elastic, Hosts: elasticHostsFrom(ops)}
 	if elasticConfig.JobResources {

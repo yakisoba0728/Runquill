@@ -99,6 +99,7 @@ func doctor(ctx context.Context, out io.Writer, repo string, asJSON bool) error 
 	checkQueueIntegrity(ctx, report)
 	checkStrayHosts(ctx, report, warn)
 	checkManagerSettings(ctx, report, info)
+	checkExperimentalSettings(os.Getenv, warn)
 	if err == nil {
 		api, err := cfg.github()
 		report("GitHub App private key", err)

@@ -12,9 +12,9 @@ Elastic limits work only on the manager's `local` Docker host, for runners whose
 | --- | --- |
 | `off` (default) | No limit changes. Runners are still sampled for [job resources](#job-resources) unless `RUNQUILL_JOB_RESOURCES=off`. |
 | `observe` | Samples runners and records the decisions it would make, without changing any container. |
-| `apply` | Records the decisions and applies them with `docker update`. |
+| `apply` | **Experimental, not verified in a real environment.** Records the decisions and applies them with `docker update`. |
 
-Start with `observe` and review the decisions on the panel's **Hosts** screen, in `GET /api/elastic`, or through the MCP `elastic_decisions` tool.
+Start with `observe` and review the decisions on the panel's **Hosts** screen, in `GET /api/elastic`, or through the MCP `elastic_decisions` tool. With `apply`, the manager logs a warning once at startup and `runquill doctor` lists the setting as a warning.
 
 ## Settings
 
@@ -88,4 +88,4 @@ Read one job with `runquill jobs show JOB_ID`, `GET /api/jobs/{id}` or the MCP `
 
 Records are kept as long as their jobs, seven days, and are not included in queue backups.
 
-The planning rules are covered by unit tests and the Docker calls by tests with a fake Docker command. Elastic limits have not yet been exercised on a real Docker host under load.
+`apply` is experimental. The planning rules are covered by unit tests and the Docker calls by tests with a fake Docker command. Elastic limits have not yet been exercised on a real Docker host under load, so no runner limit has been changed outside those tests.

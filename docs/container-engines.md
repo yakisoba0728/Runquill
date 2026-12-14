@@ -4,7 +4,7 @@
 
 ## Engine selection
 
-`RUNQUILL_CONTAINER_ENGINE` selects the CLI the manager uses for the `local` host and `ssh://` hosts: `docker` (the default) or `podman`. One manager uses one engine for all of these hosts. An outbound worker reads the variable in its own environment. Kubernetes mode refuses any value other than `docker`.
+`RUNQUILL_CONTAINER_ENGINE` selects the CLI the manager uses for the `local` host and `ssh://` hosts: `docker` (the default) or `podman` (**experimental, not verified in a real environment**). One manager uses one engine for all of these hosts. An outbound worker reads the variable in its own environment. Kubernetes mode refuses any value other than `docker`.
 
 - The manager image published for Compose contains only the Docker CLI. To use Podman, run the standalone `runquill` binary on a machine with the `podman` CLI installed.
 - For Podman `ssh://` hosts without a path, Runquill connects to `/run/podman/podman.sock`. Append another socket path to the host entry when needed, such as `ssh://builder@worker.example.com/run/user/1000/podman/podman.sock` for a rootless user.
@@ -20,7 +20,7 @@ Runquill asks each engine whether it is rootless before it starts a runner there
 - Runners on a rootless host start in plain mode: UID 1001, all capabilities dropped, `no-new-privileges` and no Docker-in-Docker, as with a pool that sets `privileged: false`. Jobs on that host cannot use `docker`, service containers, job containers or `sudo`.
 - A pool that sets `"privileged": true` explicitly on a rootless host is refused with an error, because Docker-in-Docker is unreliable there.
 
-Podman and rootless engines are implemented and covered by unit tests with recorded engine output. They have not yet been exercised on a real Podman or rootless host. The supported and tested setup is rootful Docker on Linux with cgroup v2.
+Podman and rootless engines are implemented and covered by unit tests with recorded engine output. They have not yet been exercised on a real Podman or rootless host. The supported and tested setup is rootful Docker on Linux with cgroup v2. Podman is therefore experimental: with `RUNQUILL_CONTAINER_ENGINE=podman`, the manager and each outbound worker log a warning once at startup, and `runquill doctor` lists the setting as a warning.
 
 ## Runner image variants
 

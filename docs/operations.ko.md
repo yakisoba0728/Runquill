@@ -315,16 +315,18 @@ k3s에서는 `kubectl delete -f runquill-k3s.yaml`로 Runquill 네임스페이�
 
 Runquill 문서에서 설명하는 기능은 Go 테스트로 확인하며, CI의 중첩 Docker 테스트와 K3s 수명 주기 점검은 실제 컨테이너를 실행합니다. 다음 기능은 구현되어 있지만 가짜 서버나 기록된 출력으로만 테스트했고, 실제 환경에서는 아직 실행하지 않았습니다.
 
-- Podman과 rootless 컨테이너 엔진
+- Podman(실험 기능)과 rootless 컨테이너 엔진
 - 실제 GitHub 저장소를 대상으로 한 워크플로 이전
 - 실제 MCP 클라이언트에서 사용하는 MCP 엔드포인트와 `runquill mcp`
 - K3s, SSH, 아웃바운드 워커에서의 스케줄러 병렬 처리(`RUNQUILL_SCHEDULER_WORKERS`)
-- 부하가 걸린 실제 Docker 호스트의 탄력적 한도(`local` 호스트에만 적용)
+- 부하가 걸린 실제 Docker 호스트의 탄력적 한도(`local` 호스트에만 적용하며 `RUNQUILL_ELASTIC=apply`는 실험 기능)
 - 실제 운영 환경의 러너 로그 스트리밍
 - 실제 `actions/setup-*` 작업에서의 도구 캐시
 - `ssh://` 호스트에서 작업이 요청한 러너 이미지 받기
 - 비공개 레지스트리에서 러너 이미지 받기
 - 아웃바운드 `agent://` 워커에서의 러너 OS 선택(`os__NAME__`)
+
+`RUNQUILL_ELASTIC=apply`나 `RUNQUILL_CONTAINER_ENGINE=podman`으로 실험 기능을 켜면 Runquill이 시작할 때 경고 로그를 한 번 남기고, `runquill doctor`도 각각을 경고 항목으로 보여 줍니다.
 
 러너 이미지 자동 받기와 실제 Docker에서의 정리, 다섯 가지 OS 변형의 러너 실행, 저장소별 도구 캐시 디렉터리 유지는 개발자 컴퓨터의 실제 Docker로 확인했지만 운영 환경에서는 아직 확인하지 않았습니다.
 
