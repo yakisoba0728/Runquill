@@ -293,6 +293,38 @@ func TestEgressProxyForwardsAllowedHTTPAndRefusesOthers(t *testing.T) {
 	}
 }
 
+// BusyBox wget, the wget of Alpine and BusyBox images, closes its sending side once its request is out.
+func TestEgressProxyAnswersAClientThatClosesItsSendingSide(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Answer after the proxy has read the client's end of input, as a remote server does.
+		time.Sleep(300 * time.Millisecond)
+		io.WriteString(w, "package index")
+	}))
+	defer upstream.Close()
+	proxy, logs := egressTestProxy(t, []string{"deb.debian.org"}, map[string]string{"deb.debian.org:80": strings.TrimPrefix(upstream.URL, "http://")})
+	conn, err := net.DialTimeout("tcp", proxy.Host, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(10 * time.Second))
+	if _, err := io.WriteString(conn, "GET http://deb.debian.org/debian/dists/bookworm/Release HTTP/1.1\r\nHost: deb.debian.org\r\nConnection: close\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(body) != "package index" {
+		t.Fatalf("half-closed client got %s %q; proxy log: %s", resp.Status, body, logs.String())
+	}
+}
+
 func TestEgressProxyCommandRefusesAnInvalidAllowlist(t *testing.T) {
 	t.Setenv(egressAllowEnv, "github.com,https://evil.example.com")
 	var stdout, stderr bytes.Buffer
