@@ -20,7 +20,7 @@ const settings = {
     revision: 3,
     slot_limit: 8,
     poll_interval: "30s",
-    runner_image: "ghcr.io/yakisoba0728/runquill-runner:v1.1.0",
+    runner_image: "ghcr.io/yakisoba0728/runquill-runner:v1.2.0",
     docker_hosts: ["local", "ssh://ci@builder-west", "agent://edge-1"],
     host_limits: { local: 2, "ssh://ci@builder-west": 4 },
     worker_pools: {

@@ -104,7 +104,7 @@ sh .github/scripts/test-install-offline.sh bash
 With a Docker daemon, Compose and an authenticated `gh`, rehearse an upgrade between two published releases:
 
 ```sh
-python3 .github/scripts/smoke-docker-upgrade.py v1.0.0 v1.1.0
+python3 .github/scripts/smoke-docker-upgrade.py v1.1.0 v1.2.0
 ```
 
 It seeds panel settings and a queued job in the older release, upgrades the same persistent queue, then enrolls a separate Docker worker and checks that it finishes the original job and cleans up the runner. The rehearsal uses a local GitHub API fixture.
