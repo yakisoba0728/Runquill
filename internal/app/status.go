@@ -115,8 +115,17 @@ func readStatusJobs(ctx context.Context, db *sql.DB) ([]job, error) {
 	if hasLaunchTiming {
 		launchTiming = jobLaunchTimingColumns
 	}
+	hasWorkflow, err := hasJobColumn(ctx, db, "workflow_name")
+	if err != nil {
+		return nil, err
+	}
+	workflow := "''"
+	if hasWorkflow {
+		workflow = "coalesce(workflow_name, '')"
+	}
 	rows, err := db.QueryContext(ctx, `
-        SELECT job_id, repository, route, phase, coalesce(runner_name, ''), retry_at, `+reason+`, `+host+`, `+timing+`, `+launchTiming+`
+        SELECT job_id, repository, route, phase, coalesce(runner_name, ''), retry_at, `+reason+`, `+host+`, `+timing+`, `+launchTiming+`,
+        `+workflow+`
         FROM jobs WHERE phase = 0 OR runner_name IS NOT NULL ORDER BY sequence`)
 	if err != nil {
 		return nil, err
@@ -127,7 +136,7 @@ func readStatusJobs(ctx context.Context, db *sql.DB) ([]job, error) {
 		var j job
 		if err := rows.Scan(&j.id, &j.repository, &j.route, &j.phase, &j.runnerName, &j.retryAt, &j.retryReason, &j.runnerHost,
 			&j.githubCreatedAt, &j.discoveredAt, &j.discoverySource, &j.provisionedAt, &j.githubStartedAt,
-			&j.jitRequestedMS, &j.jitRegisteredMS, &j.runnerLaunchMS); err != nil {
+			&j.jitRequestedMS, &j.jitRegisteredMS, &j.runnerLaunchMS, &j.workflowName); err != nil {
 			return nil, err
 		}
 		jobs = append(jobs, j)
@@ -194,6 +203,7 @@ type statusJob struct {
 	PoolError     string           `json:"pool_error,omitempty"`
 	RunnerOS      string           `json:"runner_os,omitempty"`    // the os__NAME__ selector in the label
 	RunnerImage   string           `json:"runner_image,omitempty"` // the image the job's runner starts from
+	WorkflowName  string           `json:"workflow_name,omitempty"`
 	URL           string           `json:"url,omitempty"`
 	Timing        *statusJobTiming `json:"timing,omitempty"`
 	detail        string
@@ -342,7 +352,8 @@ func summarizeStatus(jobs []job, hosts []hostCapacity, unassigned, limit int, no
 		state, detail := statusRow(j, hosts, now)
 		row := statusJob{
 			ID: j.id, Repository: j.repository, Status: state, RetryReason: j.retryReason,
-			Runner: j.runnerName, RunnerLabel: j.route, RunnerHost: j.runnerHost, URL: jobURL(j), Timing: jobTiming(j, now), detail: detail,
+			Runner: j.runnerName, RunnerLabel: j.route, RunnerHost: j.runnerHost, WorkflowName: j.workflowName, URL: jobURL(j),
+			Timing: jobTiming(j, now), detail: detail,
 		}
 		if state == "WAITING" {
 			position++

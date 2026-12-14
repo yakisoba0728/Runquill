@@ -212,3 +212,19 @@ func TestWebhookCompletesJobWithItsConclusionAtOnce(t *testing.T) {
 		t.Fatalf("completed job row %+v, %v", row, err)
 	}
 }
+
+// The live queue carries the workflow name the webhook recorded, so the panel can group waiting jobs by workflow.
+func TestStatusJobsCarryWorkflowName(t *testing.T) {
+	q := openUsageQueue(t, filepath.Join(t.TempDir(), "queue.sqlite3"))
+	t.Cleanup(q.close)
+	handler := webhook(q, &github{owner: "owner"}, []byte("fixture-secret"), nil)
+	sendWorkflowJob(t, handler, "queued", 11, "")
+	jobs, err := readStatusJobs(t.Context(), q.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := summarizeStatus(jobs, nil, 0, 0, time.Now())
+	if len(report.Jobs) != 1 || report.Jobs[0].WorkflowName != "CI" {
+		t.Fatalf("status jobs %+v", report.Jobs)
+	}
+}
