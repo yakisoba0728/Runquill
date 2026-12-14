@@ -103,6 +103,9 @@ describe("explorer link", () => {
   it("prefills a new rule from the address", () => {
     const params = new URLSearchParams("series=queue.ready&scope=pool%3Agpu&agg=max&op=%3E%3D&threshold=12.5");
     expect(ruleFromParams(params)).toEqual({ series: "queue.ready", scope: "pool:gpu", agg: "max", op: ">=", threshold: "12.5" });
+    // The explorer leaves scope out for the whole fleet.
+    expect(ruleFromParams(new URLSearchParams("series=github.rate_remaining&agg=min&op=%3C&threshold=0.1")))
+      .toEqual({ series: "github.rate_remaining", scope: "", agg: "min", op: "<", threshold: "0.1" });
   });
 
   it("ignores an address without a series, and values it cannot use", () => {
