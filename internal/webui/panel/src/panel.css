@@ -366,6 +366,29 @@ a.band-item:hover { background: var(--color-hover); color: var(--color-text); }
 .window-row > .field { flex: 1 1 128px; }
 .window-row > .field:nth-child(4) { flex: 0 1 112px; }
 
+/* Alerts: channel cards, dialog grids, rule rows; the rules form leaves room for the docked SaveBar */
+.channel-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 12px; }
+.channel-card .card-footer { display: flex; flex-wrap: wrap; gap: 8px; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 16px; align-items: start; }
+.form-grid > .span-all { grid-column: 1 / -1; }
+.field-switch { display: grid; gap: 4px; align-self: end; }
+.window-fields { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.window-fields > .field { flex: 1 1 140px; min-width: 0; }
+.find-chats { display: grid; gap: 8px; justify-items: start; }
+.chat-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; width: 100%; }
+.chat-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--color-line); }
+.rules-form { display: grid; gap: 20px; padding-bottom: var(--savebar-space, 0px); }
+.rule-row, .user-rule { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; padding-top: 12px; border-top: 1px solid var(--color-line); }
+.rule-row > .field { flex: 0 1 140px; min-width: 0; }
+.rule-row > .filter-grow { flex: 1 1 240px; }
+.rule-name { display: grid; gap: 2px; flex: 1 1 220px; min-width: 0; align-self: center; justify-items: start; }
+.user-rule { align-items: center; }
+.user-rule-actions { display: flex; gap: 8px; margin-inline-start: auto; }
+.window-entry > .field { flex: 1 1 120px; }
+.rule-preview { display: grid; gap: 8px; margin-top: 16px; }
+.rule-preview h3 { margin: 0; font-size: var(--text-sm); font-weight: 600; }
+.rule-preview-skeleton { height: 220px; margin-top: 16px; }
+
 /* Migrate */
 .migrate-form { display: grid; gap: 12px; }
 .plain-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 12px; }

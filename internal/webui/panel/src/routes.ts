@@ -21,7 +21,7 @@ export interface Screen {
   component: ComponentType<{ route: Route }>;
 }
 
-const Placeholder = lazy(() => import("./screens/placeholder/Placeholder"));
+const Alerts = lazy(() => import("./screens/alerts/Alerts"));
 
 export const screens: Screen[] = [
   { id: "", title: "Home", section: "Operations", icon: "home", role: "viewer", demo: true, timed: true, component: lazy(() => import("./screens/home/Home")) },
@@ -30,10 +30,10 @@ export const screens: Screen[] = [
   { id: "infra/runners", title: "Runners", section: "Operations", icon: "runners", role: "viewer", demo: true, component: lazy(() => import("./screens/runners/Runners")) },
   { id: "incidents", title: "Incidents", section: "Observability", icon: "incidents", role: "viewer", demo: true, timed: true, component: lazy(() => import("./screens/incidents/Incidents")) },
   { id: "monitor", title: "Monitoring", section: "Observability", icon: "monitor", role: "viewer", demo: true, timed: true, component: lazy(() => import("./screens/monitor/Monitor")) },
-  { id: "alerts/channels", title: "Alerts", section: "Observability", icon: "alerts", role: "viewer", demo: false, component: Placeholder },
-  { id: "alerts/rules", title: "Alerts", icon: "alerts", role: "viewer", demo: false, component: Placeholder },
-  { id: "alerts/silences", title: "Alerts", icon: "alerts", role: "viewer", demo: false, component: Placeholder },
-  { id: "alerts/deliveries", title: "Alerts", icon: "alerts", role: "viewer", demo: false, component: Placeholder },
+  { id: "alerts/channels", title: "Alerts", section: "Observability", icon: "alerts", role: "viewer", demo: false, component: Alerts },
+  { id: "alerts/rules", title: "Alerts", icon: "alerts", role: "viewer", demo: false, component: Alerts },
+  { id: "alerts/silences", title: "Alerts", icon: "alerts", role: "viewer", demo: false, component: Alerts },
+  { id: "alerts/deliveries", title: "Alerts", icon: "alerts", role: "viewer", demo: false, component: Alerts },
   { id: "usage", title: "Usage", section: "Observability", icon: "usage", role: "viewer", demo: true, component: lazy(() => import("./screens/usage/Usage")) },
   { id: "admin/settings", title: "Settings", section: "Administration", icon: "settings", role: "admin", demo: false, component: lazy(() => import("./screens/settings/Settings")) },
   { id: "admin/team", title: "Team", section: "Administration", icon: "team", role: "admin", demo: false, component: lazy(() => import("./screens/team/Team")) },
