@@ -234,6 +234,8 @@ func TestOpenAPISchemasMatchGoStructs(t *testing.T) {
 		"ElasticReport": elasticReport{}, "ElasticHostPlan": elasticHostPlan{},
 		"ElasticRunner": elasticRunnerView{}, "ElasticDecision": elasticDecision{},
 		"UsageReport": usageResponse{}, "UsageTotals": usageTotals{}, "UsageGroup": usageGroup{},
+		"MetricsCatalog": metricCatalogResponse{}, "MetricCatalogSeries": metricCatalogSeries{},
+		"MetricResolution": metricResolutionInfo{}, "MetricsQueryResult": metricQueryResponse{}, "MetricSeriesData": metricSeriesData{},
 		"MigrationError": migrateFailure{}, "MigrationJob": workflow.JobOutcome{},
 		"MigrationFile": migrationFile{}, "MigrationPreview": migrationPreview{}, "MigrationPullRequest": migrationPR{},
 		"BackupStatus": backupStatusReport{}, "BackupVerification": backupVerification{},

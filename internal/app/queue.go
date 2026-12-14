@@ -49,6 +49,8 @@ type queue struct {
 	lock *os.File
 	// outcomes counts the jobs rollupUsage folds in; nil without metrics.
 	outcomes *jobOutcomes
+	// finished receives the same jobs for the jobs.finished series; nil without the panel.
+	finished *metricJobCounter
 }
 
 const jobLaunchTimingColumns = "coalesce(jit_requested_ms, 0), coalesce(jit_registered_ms, 0), coalesce(runner_launch_ms, 0)"

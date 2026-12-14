@@ -62,6 +62,8 @@ type panelState struct {
 	// hostSeen is when each host last answered, kept in memory: a restarted
 	// manager shows no last-seen time until a host answers again.
 	hostSeen map[string]time.Time
+	// series records the time series the metrics API serves; nil serves the built-in catalog without points.
+	series *metricSampler
 }
 
 func newPanel(cfg config) *panelState {

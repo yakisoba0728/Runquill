@@ -49,6 +49,9 @@ func run(ctx context.Context) error {
 	if err := migrateUsage(ctx, q.DB); err != nil {
 		return fmt.Errorf("migrate usage statistics: %w", err)
 	}
+	if err := migrateMetricSeries(ctx, q.DB); err != nil {
+		return fmt.Errorf("migrate metric series: %w", err)
+	}
 	ops, err := loadOperations(ctx, q.DB, cfg, runners)
 	if err != nil {
 		return err
@@ -105,6 +108,9 @@ func run(ctx context.Context) error {
 		}
 		panel = newPanel(cfg)
 		panel.elastic = elastic
+		// The time series are read through the panel, so they are recorded only with it.
+		panel.series = newMetricSampler(q.DB, panel, api)
+		q.finished = &panel.series.finished
 		panel.backend, panel.operations = runners.kind, ops
 		panel.snapshot.Polling = state.interval > 0
 		panelServer, err = panelHTTPServer(panel, access)
@@ -172,6 +178,13 @@ func run(ctx context.Context) error {
 		defer close(githubExit)
 		watchGitHub(workerCtx, api, notify)
 	}()
+	seriesExit := make(chan struct{})
+	go func() {
+		defer close(seriesExit)
+		if panel != nil {
+			panel.series.run(workerCtx)
+		}
+	}()
 	pruneExit := make(chan struct{})
 	go func() {
 		defer close(pruneExit)
@@ -232,6 +245,7 @@ func run(ctx context.Context) error {
 	<-pollExit
 	<-backupExit
 	<-githubExit
+	<-seriesExit
 	<-pruneExit
 	return serveErr
 }

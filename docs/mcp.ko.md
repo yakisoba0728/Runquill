@@ -16,6 +16,7 @@ Runquill은 에이전트가 운영 현황을 살펴볼 수 있도록 읽기 전�
 | `elastic_decisions` | `limit`(1–200, 기본 20) | 최근 [탄력적 한도](elastic-limits.ko.md) 결정입니다. |
 | `job_rightsizing` | `group`(`pool` 또는 `job`), `days`(1–7, 기본 7) | 최근 끝난 작업의 한도 대비 CPU와 메모리 최고값, 메모리 부족 종료 수, 자원별 판정입니다. `GET /api/usage/rightsizing`과 같은 내용입니다. |
 | `pool_rightsizing` | `days`(1–7, 기본 7) | 최근 끝난 작업의 풀별 CPU 최고값(코어), 메모리 최고값(MiB), 메모리 부족 종료 수, 자원별 판정입니다. `GET /api/usage/rightsizing?group=pool`과 같은 내용입니다. |
+| `fleet_trends` | `series`, `scope`, `window`(`1h`, `6h`, `24h`, `7d`, `30d`, `90d`, 기본 `24h`), `agg`(`series`가 있을 때만) | 지금까지의 `window` 기간 동안 [내장 시계열](metrics.ko.md#내장-시계열)의 최솟값, 최댓값, 평균, 마지막 값, 추세(`rising`, `falling`, `flat`, `unknown`)와 값이 있는 구간 수인 `points`입니다. `series`를 생략하면 대기 작업 수, 가장 오래된 대기, 사용 중인 슬롯, 실행 중인 러너, 오프라인 호스트, 끝난 작업과 실패한 작업, 스케줄러 대기 p95, GitHub 요청 한도 잔여 비율을 한꺼번에 요약합니다. 점은 `GET /api/metrics/query`처럼 읽습니다. |
 
 결과는 JSON 텍스트와 구조화된 콘텐츠로 함께 반환합니다. 저장소, 작업, 러너 이름은 GitHub 사용자가 정한 값이므로, 서버 지침은 에이전트에게 이를 데이터로만 다루라고 안내합니다.
 

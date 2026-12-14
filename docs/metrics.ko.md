@@ -126,3 +126,35 @@ and (runquill_runner_occupied_slots + runquill_runner_reserved_slots >= runquill
 ```
 
 [Prometheus 수집 설정](https://prometheus.io/docs/prometheus/latest/configuration/configuration/)
+
+## 내장 시계열
+
+[패널](panel.ko.md)을 켜 두면 매니저는 Prometheus나 `RUNQUILL_METRICS_ADDR` 없이도 대기열 데이터베이스에 자체 시계열을 기록합니다. 1분마다 스케줄러가 이미 만들어 둔 플릿 스냅샷을 읽어 시리즈마다 점 하나를 저장하고, 이 점들을 5분 단위와 1시간 단위 점으로 롤업합니다. 1분 단위 점은 24시간, 5분 단위 점은 7일, 1시간 단위 점은 90일 동안 보관합니다. 매니저가 멈춰 있었거나 스냅샷이 2분보다 오래된 구간은 0으로 채우지 않고 비워 둡니다. [대기열 백업](backups.ko.md)에는 1시간 단위 점만 들어갑니다.
+
+| 시리즈 | 범위 | 의미 |
+| --- | --- | --- |
+| `queue.ready`, `queue.retry` | 플릿, 풀 | 러너가 없는 대기 작업 수입니다. 재시도 대기 시간이 지났는지에 따라 나눕니다. |
+| `queue.oldest_wait` | 플릿, 풀 | 그 작업 중 가장 오래된 작업이 Runquill에 발견된 뒤 기다린 초입니다. |
+| `runners.running`, `runners.warm_idle` | 플릿, 풀, 호스트 | 실행 중으로 확인된 러너 수와 유휴 웜 러너 수입니다. |
+| `slots.used`, `slots.limit`, `slots.reserved` | 플릿, 호스트 | 사용 중인 슬롯, 슬롯 한도, 예약된 슬롯입니다. |
+| `hosts.offline` | 플릿 | 인벤토리를 읽지 못한 호스트 수입니다. |
+| `host.cpu_reserved`, `host.memory_reserved` | 호스트 | **호스트** 화면처럼 러너에 예약된 CPU와 메모리를 호스트 용량에 대한 비율로 나타냅니다. Runquill이 이미 용량을 읽은 로컬 및 `ssh://` Docker 호스트만 기록합니다. |
+| `jobs.finished` | 플릿, 풀, 저장소 | 끝난 작업 수입니다. [사용량 통계](panel.ko.md#사용량-통계)가 작업을 집계하는 시점에 셉니다. 저장소 범위는 최근 7일 동안 작업이 가장 많은 저장소 20개이며, 나머지는 `repo:other`로 셉니다. |
+| `jobs.finished.success`, `jobs.finished.failure`, `jobs.finished.cancelled`, `jobs.finished.expired` | 플릿, 풀 | 같은 작업을 결과별로 나눈 값입니다. `success`와 `failure`는 GitHub 결론을 따르며, `failure`에는 `timed_out`, `startup_failure`, Runquill이 포기한 작업도 포함됩니다. `cancelled`는 패널이나 GitHub에서 취소된 작업이고, `expired`는 24시간 안에 시작하지 못한 작업입니다. `skipped`처럼 다른 결론을 받은 작업은 `jobs.finished`에만 셉니다. |
+| `latency.scheduler_wait`, `latency.github_assign`, `latency.execution` | 플릿, 풀 | 같은 이름의 [작업 단계](#작업-단계-히스토그램)의 p50과 p95입니다. 5분 또는 1시간 구간마다 그 구간에 끝난 작업으로 정확히 계산합니다. 이 시리즈에는 1분 단위 점이 없습니다. |
+| `github.rate_remaining` | 플릿 | GitHub 응답의 `X-RateLimit-Remaining`과 `X-RateLimit-Limit` 헤더로 계산한, 1분 동안 가장 낮았던 GitHub REST 요청 한도 잔여 비율입니다. |
+| `freshness.webhook`, `freshness.poll` | 플릿 | 마지막 웹훅과 마지막으로 성공한 조회 이후 지난 초입니다. |
+
+`GET /api/metrics/catalog`는 모든 시리즈의 단위, 집계 방식, 해상도, 지금까지 기록된 범위를 보여 줍니다. `GET /api/metrics/query`는 점을 반환합니다. `series`를 반복해 시리즈를 최대 20개까지 지정하고, 필요하면 다음 매개변수를 더합니다.
+
+- `scope`: 플릿 전체는 생략하고, 그 밖에는 `pool:NAME`, `host:NAME`, `repo:OWNER/NAME`을 씁니다. `pool:*`, `host:*`, `repo:*`는 그 종류로 기록된 범위를 모두 반환하며, 시리즈는 최대 20개입니다.
+- `from`과 `to`: Unix 초 또는 RFC 3339 시각이며, 간격은 90일 이내입니다. 기본값은 최근 6시간입니다.
+- `step`: 점 하나가 차지하는 초이며, 해상도의 배수여야 합니다.
+- `agg`: `avg`, `min`, `max`, `sum`, `p50`, `p95` 중 하나입니다. 기본값은 시리즈마다 첫 번째 집계 방식입니다.
+
+6시간 이하의 범위는 1분 단위 점을, 7일 이하는 5분 단위 점을, 그보다 긴 범위는 1시간 단위 점을 읽습니다. 응답 하나에는 점이 최대 1500개 들어가며, `step`을 생략하면 Runquill이 이 한도에 맞는 가장 촘촘한 간격을 고릅니다. 각 점은 `[unix_seconds, value]` 형식이고, 데이터가 없는 구간은 `null`입니다. 한 간격이 저장된 점 여러 개에 걸치면 p50과 p95는 작업 수로 가중 평균한 값이므로 추정치로 보세요. 두 경로 모두 `fleet:read` 권한이 필요하므로 뷰어와 `fleet:read` [API 토큰](panel.ko.md#역할과-토큰)으로 읽을 수 있습니다. MCP [`fleet_trends`](mcp.ko.md#도구) 도구는 같은 점을 요약합니다.
+
+```sh
+curl --fail -H "Authorization: Bearer $TOKEN" \
+  "https://runquill.example.com/api/metrics/query?series=queue.ready&scope=pool:*&agg=max"
+```

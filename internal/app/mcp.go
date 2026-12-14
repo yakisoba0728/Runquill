@@ -483,6 +483,19 @@ var mcpTools = []mcpTool{
 		InputSchema: mcpObject(nil, map[string]*mcpSchema{
 			"days": mcpInteger("Jobs that finished in this many days.", 1, 7, rightsizingDefaultAge),
 		})},
+	{Name: "fleet_trends", Title: "Fleet trends", Annotations: mcpReadOnly,
+		Description: "Summarize the panel's recorded time series over a window ending now: minimum, maximum, mean, last value and trend, " +
+			"with the number of points GET /api/metrics/query returns for the same window. Without series, summarizes the fleet's " +
+			"queue.ready, queue.oldest_wait, slots.used, runners.running, hosts.offline, jobs.finished, jobs.finished.failure, " +
+			"latency.scheduler_wait (p95) and github.rate_remaining. Values cover the minutes the manager ran.",
+		InputSchema: mcpObject(nil, map[string]*mcpSchema{
+			"series": {Type: "string", Description: "One series, such as queue.ready, slots.used, jobs.finished or latency.execution; an unknown name lists the others.",
+				Pattern: `^[a-z][a-z0-9_.]*$`, MaxLength: 64},
+			"scope": {Type: "string", Description: "pool:NAME, host:NAME or repo:OWNER/NAME, or pool:*, host:* or repo:* for every recorded scope of that kind. Omit for the fleet.",
+				Pattern: `^(pool|host|repo):\S+$`, MaxLength: metricMaxScope},
+			"window": {Type: "string", Description: "The window, ending now.", Enum: []string{"1h", "6h", "24h", "7d", "30d", "90d"}, Default: "24h"},
+			"agg":    {Type: "string", Description: "The aggregation; defaults to the series' first. Needs series.", Enum: []string{"avg", "min", "max", "sum", "p50", "p95"}},
+		})},
 }
 
 type mcpArgs map[string]json.RawMessage
@@ -526,6 +539,7 @@ var mcpHandlers = map[string]func(*mcpServer, context.Context, mcpArgs) (any, er
 	"job_rightsizing":   (*mcpServer).jobRightsizing,
 	// The pool tool accepts no group argument, so the handler uses its pool default.
 	"pool_rightsizing": (*mcpServer).jobRightsizing,
+	"fleet_trends":     (*mcpServer).fleetTrends,
 }
 
 func (s *mcpServer) snapshot() panelSnapshot {

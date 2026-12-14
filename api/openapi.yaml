@@ -24,6 +24,8 @@ tags:
   - name: tokens
   - name: operations
   - name: usage
+  - name: metrics
+    description: Time series the manager records each minute while the panel is enabled. The MCP fleet_trends tool summarizes the same points.
   - name: logs
   - name: migrate
   - name: backups
@@ -1161,6 +1163,121 @@ components:
         cost_rates:
           $ref: '#/components/schemas/UsageCost'
           description: The rates the cost fields were computed with. Absent, together with every cost field, when no rate is set. Rates apply to the whole range, including days before they were set.
+    MetricsCatalog:
+      type: object
+      required: [max_points, max_series, resolutions, series]
+      properties:
+        max_points:
+          type: integer
+          description: The most points one query returns over all its series.
+        max_series:
+          type: integer
+          description: The most series one query returns.
+        resolutions:
+          type: array
+          items:
+            $ref: '#/components/schemas/MetricResolution'
+        series:
+          type: array
+          description: The built-in series, followed by any a later feature registers.
+          items:
+            $ref: '#/components/schemas/MetricCatalogSeries'
+    MetricResolution:
+      type: object
+      required: [seconds, retention_seconds, max_range_seconds]
+      properties:
+        seconds:
+          type: integer
+          enum: [60, 300, 3600]
+        retention_seconds:
+          type: integer
+          description: How long points of this resolution are kept, by their start time.
+        max_range_seconds:
+          type: integer
+          description: The longest query range answered at this resolution; a longer range uses the next one.
+    MetricCatalogSeries:
+      type: object
+      required: [name, unit, kind, aggs, scope_kinds, resolutions, scopes]
+      properties:
+        name:
+          type: string
+        unit:
+          type: string
+          description: jobs, seconds, runners, slots, hosts or ratio (a share from 0 to 1).
+        kind:
+          type: string
+          enum: [gauge, counter, latency]
+          description: 'gauge is sampled each minute. counter counts events in each interval, read with sum. latency is the stage duration of the jobs that finished in each 5-minute or hourly interval, computed exactly from those jobs; it has no 1-minute points.'
+        aggs:
+          type: array
+          description: The aggregations the series serves; the first is the default.
+          items:
+            type: string
+            enum: [avg, min, max, sum, p50, p95]
+        scope_kinds:
+          type: array
+          items:
+            type: string
+            enum: [fleet, pool, host, repo]
+        resolutions:
+          type: array
+          items:
+            type: integer
+            enum: [60, 300, 3600]
+        scopes:
+          type: array
+          description: 'The scopes recorded so far: an empty string for the fleet, then pool:NAME, host:NAME or repo:OWNER/NAME. A scope without points is dropped within an hour.'
+          items:
+            type: string
+    MetricsQueryResult:
+      type: object
+      required: [from, to, series]
+      properties:
+        from:
+          type: integer
+          description: Unix seconds.
+        to:
+          type: integer
+          description: Unix seconds.
+        series:
+          type: array
+          description: One entry per requested series and scope, in request order; a KIND:* scope expands to the recorded scopes in name order.
+          items:
+            $ref: '#/components/schemas/MetricSeriesData'
+        truncated:
+          type: boolean
+          description: Present and true when a KIND:* scope matched more than max_series series and the rest were left out.
+    MetricSeriesData:
+      type: object
+      required: [name, scope, unit, agg, resolution, step, points]
+      properties:
+        name:
+          type: string
+        scope:
+          type: string
+          description: Empty for the fleet.
+        unit:
+          type: string
+        agg:
+          type: string
+          enum: [avg, min, max, sum, p50, p95]
+        resolution:
+          type: integer
+          enum: [60, 300, 3600]
+          description: The stored resolution read, in seconds.
+        step:
+          type: integer
+          description: Seconds per point, a multiple of resolution.
+        points:
+          type: array
+          description: 'One [unix_seconds, value] pair per step-aligned bucket from from to to. The value is null where nothing was recorded, such as while the manager was stopped or before a scope existed. A step that spans several stored points merges them: avg weighted by minutes, min, max and sum exactly, and p50 or p95 averaged by job count.'
+          items:
+            type: array
+            prefixItems:
+              - type: integer
+              - type: [number, 'null']
+            minItems: 2
+            maxItems: 2
     MigrationError:
       type: object
       required: [error, code]
@@ -2735,6 +2852,111 @@ paths:
           $ref: '#/components/responses/TooManyFailures'
         '503':
           $ref: '#/components/responses/AccessUnavailable'
+  /api/metrics/catalog:
+    get:
+      operationId: getMetricsCatalog
+      tags: [metrics]
+      summary: The recorded time series with their units, aggregations, resolutions and scopes.
+      description: The manager samples the scheduler's fleet snapshot once a minute while the panel is enabled, rolls the points up to 5-minute and hourly points, and keeps 1-minute points for 1 day, 5-minute points for 7 days and hourly points for 90 days. Queue backups keep only the hourly points.
+      x-runquill-permission: fleet:read
+      security:
+        - sessionCookie: []
+        - bearerToken: []
+      responses:
+        '200':
+          description: The catalog.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsCatalog'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyFailures'
+        '503':
+          description: 'Body "Could not read metrics." or "Could not check panel access."'
+          content:
+            text/plain:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/metrics/query:
+    get:
+      operationId: queryMetrics
+      tags: [metrics]
+      summary: Points of 1 to 20 series over a range, at most 1500 points in all.
+      description: 'Each series is read at the finest resolution whose range limit covers the query and whose retention still reaches from: 1 minute for ranges up to 6 hours, 5 minutes up to 7 days, otherwise 1 hour. Latency series start at 5 minutes. Without step, each series gets the finest multiple of its resolution that keeps the response within 1500 points.'
+      x-runquill-permission: fleet:read
+      security:
+        - sessionCookie: []
+        - bearerToken: []
+      parameters:
+        - name: series
+          in: query
+          required: true
+          description: A series name from the catalog; repeat the parameter for up to 20 different series.
+          style: form
+          explode: true
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 20
+            items:
+              type: string
+        - name: scope
+          in: query
+          description: 'Omit for the fleet. pool:NAME, host:NAME or repo:OWNER/NAME, or pool:*, host:* or repo:* for every recorded scope of that kind, at most 20 series in all. Every requested series must record the kind. jobs.finished records the 20 repositories with the most jobs over the last 7 days and repo:other for the rest.'
+          schema:
+            type: string
+            maxLength: 300
+        - name: from
+          in: query
+          description: Unix seconds or an RFC 3339 time; defaults to 6 hours before to. At most 90 days before to.
+          schema:
+            type: string
+        - name: to
+          in: query
+          description: Unix seconds or an RFC 3339 time; defaults to now.
+          schema:
+            type: string
+        - name: step
+          in: query
+          description: Seconds per point, a multiple of each series' resolution.
+          schema:
+            type: integer
+            minimum: 1
+        - name: agg
+          in: query
+          description: Defaults to each series' first aggregation; every requested series must support it.
+          schema:
+            type: string
+            enum: [avg, min, max, sum, p50, p95]
+      responses:
+        '200':
+          description: The points.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MetricsQueryResult'
+        '400':
+          description: 'Body "Name 1 to 20 different series from GET /api/metrics/catalog.", "Use a scope that every requested series records: none for the fleet, pool:NAME, host:NAME, repo:OWNER/NAME, or pool:*, host:* or repo:* for every recorded scope of that kind.", "Use from and to as Unix seconds or RFC 3339 times, with from before to and at most 90 days apart.", "Use a step in seconds that is a multiple of the resolution and gives at most 1500 points." or "Use an agg that every requested series supports, as GET /api/metrics/catalog lists."'
+          content:
+            text/plain:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyFailures'
+        '503':
+          description: 'Body "Could not read metrics." or "Could not check panel access."'
+          content:
+            text/plain:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/usage:
     get:
       operationId: getUsage
@@ -3116,7 +3338,7 @@ paths:
       operationId: callMCP
       tags: [mcp]
       summary: Read-only Model Context Protocol endpoint for agents. API tokens with the fleet:read scope only; browser sessions are always refused.
-      description: 'Accepts one JSON-RPC message per request (body at most 64 KiB) and answers application/json; there is no event stream and no session, so GET and DELETE answer 405. Protocol revision 2026-07-28 is served statelessly: each request carries _meta io.modelcontextprotocol/protocolVersion and io.modelcontextprotocol/clientCapabilities, the MCP-Protocol-Version and Mcp-Method headers, and Mcp-Name for tools/call. Clients that start with initialize get revision 2025-11-25 and must send MCP-Protocol-Version on later requests. Tools are fleet_status, list_jobs, get_job, list_hosts, usage_summary, elastic_decisions, job_rightsizing and pool_rightsizing. At most 4 requests run at once and each is limited to 5 seconds. A present Origin header must equal the panel origin.'
+      description: 'Accepts one JSON-RPC message per request (body at most 64 KiB) and answers application/json; there is no event stream and no session, so GET and DELETE answer 405. Protocol revision 2026-07-28 is served statelessly: each request carries _meta io.modelcontextprotocol/protocolVersion and io.modelcontextprotocol/clientCapabilities, the MCP-Protocol-Version and Mcp-Method headers, and Mcp-Name for tools/call. Clients that start with initialize get revision 2025-11-25 and must send MCP-Protocol-Version on later requests. Tools are fleet_status, list_jobs, get_job, list_hosts, usage_summary, elastic_decisions, job_rightsizing, pool_rightsizing and fleet_trends. At most 4 requests run at once and each is limited to 5 seconds. A present Origin header must equal the panel origin.'
       x-runquill-permission: fleet:read
       security:
         - bearerToken: []
