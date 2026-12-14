@@ -344,7 +344,6 @@ export function incidentSummary(): IncidentSummary {
 /** GET /api/incidents: newest first, filtered like the server (incidents open at or after since, opened at or before until). */
 function incidents(params: URLSearchParams) {
   const status = params.get("status");
-  const scope = params.get("scope");
   const since = Number(params.get("since") || 0);
   const until = Number(params.get("until") || Infinity);
   const before = Number(params.get("before") || Infinity);

@@ -745,7 +745,6 @@
   "Lease": "리스",
   "Runner start": "러너 시작",
   "Cleanup": "정리",
-  "Job details": "작업 상세",
   "Workflow": "워크플로",
   "{workflow} on {branch}": "{workflow} · {branch} 브랜치",
   "Open the runner's log screen": "러너 로그 화면 열기",
