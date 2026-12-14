@@ -2,6 +2,8 @@ package app
 
 import (
 	"cmp"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 )
@@ -19,6 +21,11 @@ type jobPlacementDiagnostics struct {
 
 func (r *statusReport) configure(backend, repositoryScope string, pools workerPools, jobs []job, hosts []hostCapacity, placement jobPlacementDiagnostics) {
 	r.pools, r.Backend, r.RepositoryScope = pools, backend, repositoryScope
+	r.Pools = nil
+	for _, name := range slices.Sorted(maps.Keys(pools)) {
+		pool := pools[name]
+		r.Pools = append(r.Pools, statusPool{Name: name, Warm: pool.Warm, WarmTimezone: pool.WarmTimezone, WarmSchedule: pool.WarmSchedule})
+	}
 	now := time.Now()
 	for i := range r.Hosts {
 		// Outbound workers never keep warm runners (worker_pools.go refuses the setting there).

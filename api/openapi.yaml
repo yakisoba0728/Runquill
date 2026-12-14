@@ -475,6 +475,28 @@ components:
         docker_error:
           type: string
           description: 'For an API token, one of host_unreachable, auth_failed, timeout, github_api or unknown (runner_image_pending, runner_image_rejected or waiting_for_github_queue for Runquill''s own waits) instead of the raw error text; signed-in panel sessions get the text.'
+        pools:
+          type: array
+          description: The warm runner settings of each configured worker pool, by name. Absent without RUNQUILL_WORKER_POOLS or worker pools set in the panel.
+          items:
+            $ref: '#/components/schemas/StatusPool'
+    StatusPool:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        warm:
+          type: integer
+          description: Warm runners each local or SSH host keeps outside every warm_schedule window. Absent when 0.
+        warm_timezone:
+          type: string
+          description: IANA time zone of warm_schedule's days and times; absent means UTC.
+        warm_schedule:
+          type: array
+          description: The pool's weekly warm windows, as configured. Absent without a schedule.
+          items:
+            $ref: '#/components/schemas/WarmScheduleWindow'
     StatusRunners:
       type: object
       required: [known_running, occupied_slots, reserved_slots, unassigned_reserved_slots, offline_hosts]
