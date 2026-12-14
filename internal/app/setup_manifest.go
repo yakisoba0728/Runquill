@@ -148,9 +148,9 @@ func registerManifestApp(ctx context.Context, out io.Writer, client *http.Client
 		localURL = web.origin + "/connect"
 	}
 	state := rand.Text()
-	action := "https://github.com/settings/apps/new"
+	action := opts.github.webURL() + "/settings/apps/new"
 	if opts.organization != "" {
-		action = "https://github.com/organizations/" + url.PathEscape(opts.organization) + "/settings/apps/new"
+		action = opts.github.webURL() + "/organizations/" + url.PathEscape(opts.organization) + "/settings/apps/new"
 	}
 	runnerPermission, permissionLabel := "administration", "repository Administration"
 	if opts.runnerGroupID > 0 {
@@ -237,7 +237,7 @@ func registerManifestApp(ctx context.Context, out io.Writer, client *http.Client
 	if web := currentWizard(ctx); web != nil {
 		res, err = wizardStep(ctx, web, "/connect", mux, converted)
 	} else {
-		res, err = runSetupBrowser(ctx, out, listener, mux, "to create your GitHub App", " https://github.com", converted)
+		res, err = runSetupBrowser(ctx, out, listener, mux, "to create your GitHub App", " "+opts.github.webURL(), converted)
 	}
 	if err != nil {
 		return manifestApp{}, err

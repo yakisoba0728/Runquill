@@ -141,6 +141,22 @@ To register runners in an organization runner group, create an organization-owne
 
 `runquill doctor --repo YOUR_ORG/REPO` checks App coverage and group membership. Use `runquill diagnose YOUR_ORG/REPO` for queued jobs.
 
+### Use GitHub Enterprise Server
+
+Runquill uses github.com unless `RUNQUILL_GITHUB_URL` is set. For GitHub Enterprise Server, set it to the instance's web URL, such as `https://github.example.com`. Runquill then calls the REST API at `https://github.example.com/api/v3`. If your API has a different address, also set `RUNQUILL_GITHUB_API_URL`. Both settings take an HTTPS URL. An HTTP URL works only for a loopback host, for tests. The manager, `setup` and `wizard` refuse an invalid value at startup, and `runquill doctor` reports it as a failed check. When both are unset, Runquill uses `https://github.com` and `https://api.github.com` as before.
+
+Set the variable before setup so that App creation, the installation link and panel sign-in use your instance:
+
+```sh
+RUNQUILL_GITHUB_URL=https://github.example.com sh install.sh --dir "$HOME/runquill"
+# With a standalone binary in the installation directory:
+RUNQUILL_GITHUB_URL=https://github.example.com ./runquill setup
+```
+
+`setup` saves `RUNQUILL_GITHUB_URL`, and `RUNQUILL_GITHUB_API_URL` when you set it, in `.env`. `compose.yaml` passes both to the manager, and for K3s they go into the `runquill-config` Secret with the rest of `.env`. Rerun `setup` with the same values: it refuses a directory that is configured for another GitHub instance. For an existing App or a manual `.env`, add the lines yourself and recreate the manager. GitHub App calls, polling, JIT runner registration, panel sign-in and team lookups use the configured instance. So do the job links in the panel and `runquill status`, and `runquill doctor` prints the configured addresses. Each GitHub Enterprise Server instance needs its own App. [GitHub Apps on GitHub Enterprise Server](https://docs.github.com/en/apps/sharing-github-apps/making-your-github-app-available-for-github-enterprise-server)
+
+Runquill sends `X-GitHub-Api-Version: 2026-03-10` on REST API calls. Runners run the `actions/runner` release in the runner image. Use a GitHub Enterprise Server release that supports both. This support has been tested only against a local GitHub Enterprise Server stand-in, not a real instance.
+
 ### Start the manager
 
 From a source checkout, build the runner image and start the manager.

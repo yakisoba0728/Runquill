@@ -103,7 +103,13 @@ func Main(buildVersion, registryImage string) {
 			flags.Usage()
 			os.Exit(2)
 		}
-		if err := setup(withSetupMigrate(ctx, *migrate), os.Stdout, ".", &http.Client{Timeout: 10 * time.Second}, githubAPIBase, options); err != nil {
+		endpoints, err := githubEndpointsFromEnv()
+		if err != nil {
+			slog.Error("runquill setup", "error", err)
+			os.Exit(1)
+		}
+		options.github = endpoints
+		if err := setup(withSetupMigrate(ctx, *migrate), os.Stdout, ".", &http.Client{Timeout: 10 * time.Second}, endpoints.apiURL(), options); err != nil {
 			slog.Error("runquill setup", "error", err)
 			os.Exit(1)
 		}

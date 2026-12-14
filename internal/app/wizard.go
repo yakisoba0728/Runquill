@@ -34,6 +34,7 @@ type setupWizard struct {
 	dir              string
 	client           *http.Client
 	apiBase          string
+	github           githubEndpoints
 	log              io.Writer
 	ctx              context.Context
 	mu               sync.Mutex
@@ -539,10 +540,14 @@ func wizardCommand(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	return runWizard(ctx, os.Stdout, dir, &http.Client{Timeout: 10 * time.Second}, githubAPIBase, *port, *checkCompose)
+	endpoints, err := githubEndpointsFromEnv()
+	if err != nil {
+		return err
+	}
+	return runWizard(ctx, os.Stdout, dir, &http.Client{Timeout: 10 * time.Second}, endpoints, *port, *checkCompose)
 }
 
-func runWizard(ctx context.Context, out io.Writer, dir string, client *http.Client, apiBase string, port uint, checkCompose bool) error {
+func runWizard(ctx context.Context, out io.Writer, dir string, client *http.Client, endpoints githubEndpoints, port uint, checkCompose bool) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Hour)
 	defer cancel()
 	sshConnection, user := os.Getenv("SSH_CONNECTION"), wizardUser()
@@ -553,7 +558,7 @@ func runWizard(ctx context.Context, out io.Writer, dir string, client *http.Clie
 	defer listener.Close()
 	web := &setupWizard{
 		origin: "http://" + listener.Addr().String(), key: rand.Text(), dir: dir,
-		client: client, apiBase: apiBase, log: out, ctx: ctx, language: "en", phase: "options",
+		client: client, apiBase: endpoints.apiURL(), github: endpoints, log: out, ctx: ctx, language: "en", phase: "options",
 		host: detectWizardHost(), command: execWizardCommand,
 		skipTailscale: os.Getenv("RUNQUILL_SKIP_TAILSCALE") == "1", sshConnection: sshConnection,
 	}
@@ -637,7 +642,7 @@ func (web *setupWizard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self' https://github.com; frame-ancestors 'none'; base-uri 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self' "+web.github.webURL()+"; frame-ancestors 'none'; base-uri 'none'")
 	if "http://"+r.Host != web.origin {
 		http.Error(w, "Use the configured loopback address.", http.StatusForbidden)
 		return
@@ -851,7 +856,7 @@ func (web *setupWizard) wizardOptions(form url.Values) (setupOptions, string, er
 	opts := setupOptions{
 		panel: true, kubernetes: form.Get("backend") == "k3s", organization: strings.TrimSpace(form.Get("organization")),
 		repositoryScope: form.Get("repositories"), panelURL: strings.TrimSpace(form.Get("panel_url")),
-		webhookURL: strings.TrimSpace(form.Get("webhook_url")),
+		webhookURL: strings.TrimSpace(form.Get("webhook_url")), github: web.github,
 	}
 	if opts.organization != "" && !setupLogin.MatchString(opts.organization) {
 		return opts, "", newWizardIssue("organization", "GitHub 조직 로그인 이름을 정확히 입력하세요.", "Enter the GitHub organization's login name.")

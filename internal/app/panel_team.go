@@ -23,7 +23,7 @@ var errGitHubUserNotFound = errors.New("No GitHub user has this login.")
 func (a *panelAccess) lookupGitHubUser(ctx context.Context, login string) (int64, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, githubAPIBase+"/users/"+login, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.cfg.github.apiURL()+"/users/"+login, nil)
 	if err != nil {
 		return 0, "", err
 	}
