@@ -27,6 +27,14 @@ export function LoadError({ error, retry, lead }: { error: ApiError | string; re
   );
 }
 
+/**
+ * Every failed time series read the same way, over the charts it leaves empty. A 404 is not shown: the manager records
+ * no series, which the charts say themselves.
+ */
+export function SeriesError({ error }: { error: ApiError | null | undefined }) {
+  return error && error.status !== 404 ? <LoadError error={error} lead={t("Charts are unavailable.")} /> : null;
+}
+
 /** A polite status line for an action's progress and result (v1 statusLine); an empty one stays in place, silent. */
 export function StatusLine({ text, tone }: { text?: ReactNode; tone?: "ok" | "failed" }) {
   return <p role="status" className="status-line" data-tone={tone}>{text}</p>;

@@ -6,6 +6,8 @@
 // A built-in rule's row shows the rule in force. Only the fields changed here are written over its saved changes, so
 // the channels and anything else the screen does not edit stay as saved; "use the built-in rule" drops them all.
 import { t } from "../../i18n";
+import type { SeriesData } from "../../series";
+import { absoluteRange } from "../../timerange";
 import type { Severity } from "../../types";
 
 export type Op = ">" | ">=" | "<" | "<=";
@@ -351,7 +353,7 @@ export interface Opening {
  * How often a rule would have opened over these points (MetricSeriesData points, `step` seconds apart), the way the
  * manager evaluates it (alert_eval.go): the condition must hold over consecutive points for `forSeconds`, counted to
  * the end of the last point; a missing point starts the duration over; the first point that fails resolves it.
- * The manager checks each 1- or 5-minute point, so on coarser points this is an estimate.
+ * The manager checks each point at the series' finest resolution, so on coarser points this is an estimate.
  */
 export function previewOpenings(points: [number, number | null][], step: number, rule: { op: Op; threshold: number; forSeconds: number }): Opening[] {
   const openings: Opening[] = [];
@@ -379,6 +381,26 @@ export function previewOpenings(points: [number, number | null][], step: number,
     openings.push({ start: at });
   }
   return openings;
+}
+
+const previewWeek = 7 * 86400_000;
+const fiveMinutes = 300_000;
+
+/**
+ * The last 7 days as two halves on 5-minute boundaries. The first starts a quarter of an hour late, so the manager's
+ * 5-minute points, kept for 7 days, still reach it on its clock.
+ */
+export function previewHalves(now: number) {
+  const to = Math.floor(now / 60_000) * 60_000;
+  const from = Math.ceil((to - previewWeek + 15 * 60_000) / fiveMinutes) * fiveMinutes;
+  const middle = from + Math.round((to - from) / 2 / fiveMinutes) * fiveMinutes;
+  return [absoluteRange(from, middle), absoluteRange(middle, to)] as const;
+}
+
+/** The halves as one series; the recent half alone if they came at different steps. */
+export function joinHalves(first?: SeriesData, second?: SeriesData): SeriesData | undefined {
+  if (!first || !second) return undefined;
+  return first.step === second.step ? { ...second, points: [...first.points, ...second.points] } : second;
 }
 
 /**

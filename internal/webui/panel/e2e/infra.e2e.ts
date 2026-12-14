@@ -53,7 +53,7 @@ test.describe("sample panel", () => {
     const build = pools.filter({ has: page.getByRole("heading", { name: "build", exact: true }) });
     await expect(build).toContainText("2 of 3 hosts ready");
     await expect(build).toContainText("2 per host");
-    await expect(build).toContainText("Windows in Asia/Seoul. Outside them, 2 warm runners per host.");
+    await expect(build).toContainText("Days and windows in Asia/Seoul. Outside the windows, 2 warm runners per host.");
     await expect(build.getByLabel("Warm schedule of build")).toBeVisible();
     await expect(build.getByText("0 warm").first()).toBeVisible();
     await expect(pools.filter({ hasText: "Default pool" })).toContainText("No warm schedule: 1 warm runners per host all week.");

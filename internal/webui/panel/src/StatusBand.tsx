@@ -1,5 +1,5 @@
 // The status band (panel-v3.md §3): the fleet's health in one line under the top bar. GitHub, webhook and poll
-// freshness, hosts online, the last backup and the alert channels, with the notifications they failed to deliver. Only items with a problem take a colour, each with a
+// freshness, hosts online, the last backup and the alert channels, with the notifications that failed or were dropped. Only items with a problem take a colour, each with a
 // shape and words as well, and each opens the screen that explains it. On a phone it folds to "All healthy" or
 // "2 problems", with the items behind a button.
 import { StatusDot } from "@yakihyuk0728/stratum-ui";
@@ -82,12 +82,12 @@ export const failedWithinMinutes = 60;
 export const recentFailures = (page: NotifyDeliveryPage | undefined, now: number) =>
   (page?.deliveries ?? []).filter((delivery) => ["failed", "dropped"].includes(delivery.status) && minutes(delivery.updated_at, now) <= failedWithinMinutes).length;
 
-/** failed: deliveries that failed lately (recentFailures); they open the delivery log when there is one. */
+/** failed: deliveries that failed or were dropped lately (recentFailures); they open the delivery log when there is one. */
 export function channelItem(channels: Channel[] | undefined, href?: string, failed = 0, log?: string): BandItem | null {
   if (!channels) return null;
   const enabled = channels.filter((channel) => channel.enabled);
   if (enabled.some((channel) => channel.needs_secret)) return { key: "alerts", tone: "danger", text: t("An alert channel needs its secret"), href };
-  if (failed) return { key: "alerts", tone: "warning", text: failed === 1 ? t("1 alert delivery failed in the last hour") : t("{n} alert deliveries failed in the last hour", { n: failed }), href: log ?? href };
+  if (failed) return { key: "alerts", tone: "warning", text: failed === 1 ? t("1 alert not delivered in the last hour") : t("{n} alerts not delivered in the last hour", { n: failed }), href: log ?? href };
   if (!enabled.length) return { key: "alerts", tone: "neutral", text: t("No alert channels"), href };
   return { key: "alerts", tone: "neutral", text: t("Alert channels: {n}", { n: enabled.length }), href };
 }
@@ -109,7 +109,7 @@ export function StatusBand({ admin, alertsHref }: { admin: boolean; alertsHref?:
   // Read on load and every five minutes; they change rarely, and the band only needs the gist.
   const backups = useRequest<BackupStatus>(admin ? "./api/backups/status" : null, { poll: () => 300_000 });
   const channels = useRequest<Channel[]>(admin ? "./api/notify/channels" : null, { poll: () => 300_000 });
-  const failures = useRequest<NotifyDeliveryPage>(admin ? "./api/notify/deliveries?status=failed&limit=50" : null, { poll: () => 300_000 });
+  const failures = useRequest<NotifyDeliveryPage>(admin ? "./api/notify/deliveries?status=failed,dropped&limit=50" : null, { poll: () => 300_000 });
   const items = useMemo(() => [
     ...fleetItems(snapshot, now),
     backupItem(backups.data, now),

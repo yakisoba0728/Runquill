@@ -6,7 +6,7 @@ import { Button, Checkbox, CheckboxGroup, EmptyState, Field, Input, Select, Skel
 import { useMemo } from "react";
 import { isSample } from "../../api";
 import { saveFile } from "../../actions";
-import { LoadError, Page } from "../../components";
+import { LoadError, Page, SeriesError } from "../../components";
 import { t } from "../../i18n";
 import { stratumLocale } from "../../i18n/stratum";
 import {
@@ -40,7 +40,7 @@ function DashboardView({ dashboard, catalog }: { dashboard: Dashboard; catalog: 
   if (!shown.panels.length) return <EmptyState title={t("This manager records none of these series yet.")} />;
   return (
     <>
-      {series.error && series.error.status !== 404 && <LoadError error={series.error} lead={t("Charts are unavailable.")} />}
+      <SeriesError error={series.error} />
       <div className="monitor-grid">
         {shown.panels.map((panel) => (
           <Panel key={panel.id} panel={panel} series={series} channels={channels} rangeText={rangeText} syncId={"monitor-" + dashboard.id}
@@ -50,6 +50,9 @@ function DashboardView({ dashboard, catalog }: { dashboard: Dashboard; catalog: 
     </>
   );
 }
+
+/** A compared period's colour: its scope's palette slot faded toward the background. panel.css dashes its line. */
+const comparedColor = (slot: number) => `color-mix(in oklab, var(--chart-${slot}) 55%, var(--color-surface))`;
 
 const csvName = (state: Explore, from: number) => "runquill-" + state.series + "-" + new Date(from).toISOString().slice(0, 16).replace(/[-:T]/g, "") + ".csv";
 
@@ -70,10 +73,11 @@ function Explorer({ route, catalog }: { route: Route; catalog: MetricCatalogSeri
 
   const columns: Column[] = queries.flatMap((query, i) => {
     const label = scopeLabel(query.scope ?? "", channels);
-    const now: Column = { key: "s" + i, label, points: series.get(query)?.[0]?.points ?? [] };
+    // Each scope keeps its palette slot (maxOverlay is at most 8), and its compared period (key p…) a faded, dashed shade of it.
+    const now: Column = { key: "s" + i, label, points: series.get(query)?.[0]?.points ?? [], color: i + 1 };
     if (!fixed) return [now];
     const then = before.get(query)?.[0]?.points ?? [];
-    return [now, { key: "p" + i, label: t("{name}, {period}", { name: label, period: t(compareLabels[state.compare]) }), points: shiftPoints(then, state.compare), color: "var(--chart-other)" }];
+    return [now, { key: "p" + i, label: t("{name}, {period}", { name: label, period: t(compareLabels[state.compare]) }), points: shiftPoints(then, state.compare), color: comparedColor(i + 1) }];
   });
   const offered = scopesOf(def);
   const unit = def.unit;
@@ -129,7 +133,7 @@ function Explorer({ route, catalog }: { route: Route; catalog: MetricCatalogSeri
               : <span className="text-sm text-text-hint">{t("Enter a threshold to create an alert rule.")}</span>)}
           </div>
         </div>
-        {series.error && series.error.status !== 404 && <LoadError error={series.error} lead={t("Charts are unavailable.")} />}
+        <SeriesError error={series.error} />
         <div className="chart-frame">
           <TimeSeriesChart data={join(columns)} height={320} x={{ key: "time", domain: [series.from, series.to] }} syncId="monitor-explore"
             unit={chartUnit(unit)} thresholds={thresholds} loading={loading} emptyLabel={empty} label={seriesName(state.series)}
@@ -140,7 +144,7 @@ function Explorer({ route, catalog }: { route: Route; catalog: MetricCatalogSeri
             }) : rangeText}
             onRangeSelect={zoom} />
         </div>
-        <p className="chart-hint text-xs text-text-hint">{t("Drag across the chart to zoom in. The compared period is drawn in grey.")}</p>
+        <p className="chart-hint text-xs text-text-hint">{t("Drag across the chart to zoom in. A compared period is dashed, in a lighter shade of its scope's colour.")}</p>
       </section>
     </div>
   );

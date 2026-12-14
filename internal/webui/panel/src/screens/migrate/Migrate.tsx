@@ -6,7 +6,7 @@
 import { Accordion, Button, DataTable, Field, Input, Select, toast, type Column } from "@yakihyuk0728/stratum-ui";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { errorText, isSample, request, type ApiError } from "../../api";
-import { KeyValue, Notice, Page, StatusLine } from "../../components";
+import { KeyValue, LoadError, Notice, Page, StatusLine } from "../../components";
 import { AdminTabs, State } from "../admin/parts";
 import { confirm } from "../../dialogs";
 import { poolName } from "../../fleet";
@@ -67,9 +67,7 @@ function Permissions({ status, recheck }: { status: Status; recheck: () => void 
         </Notice>
       )}
       {status.state === "error" && (
-        <Notice tone="danger" role="alert" action={<Button variant="secondary" size="sm" onClick={recheck}>{t("Check again")}</Button>}>
-          <p>{status.error}</p>
-        </Notice>
+        <LoadError error={status.error ?? ""} retry={recheck} />
       )}
     </section>
   );

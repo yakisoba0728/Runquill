@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeWindow, parseDays, warmItems, wallToInstant, windowMinutes, zoneOffset } from "./warm";
+import { activeWindow, instantToWall, parseDays, wallWeek, warmItems, wallToInstant, windowMinutes, zoneOffset } from "./warm";
 
 const iso = (ms: number) => new Date(ms).toISOString();
 const label = (warm: number) => warm + " warm";
@@ -47,6 +47,20 @@ describe("warm schedules", () => {
     expect(night[0].tone).toBe("neutral");
     expect(activeWindow(items, Date.UTC(2026, 11, 15, 3))?.warm).toBe(3);
     expect(activeWindow(items, Date.UTC(2026, 11, 15, 12))).toBeUndefined();
+  });
+
+  it("keeps the windows on the pool's wall clock for a Gantt that draws the pool's own week", () => {
+    const pool = { name: "build", warm: 1, warm_timezone: "America/New_York", warm_schedule: [{ days: "sun", from: "01:00", to: "04:00", warm: 2 }] };
+    // Sunday 2026-03-08 03:30 in New York, just after clocks moved forward; the browser's zone plays no part.
+    const now = instantToWall(Date.parse("2026-03-08T07:30:00Z"), "America/New_York");
+    expect(iso(now)).toBe("2026-03-08T03:30:00.000Z");
+    const week = wallWeek(now);
+    expect([iso(week.start.getTime()), iso(week.end.getTime())]).toEqual(["2026-03-08T00:00:00.000Z", "2026-03-15T00:00:00.000Z"]);
+    const items = warmItems(pool, { start: week.start.getTime(), end: week.end.getTime() }, label, undefined, "wall");
+    // 01:00 to 04:00 as written, though the day skipped 02:00 to 03:00.
+    expect(items.map((item) => [iso(item.start), iso(item.end)])).toEqual([["2026-03-08T01:00:00.000Z", "2026-03-08T04:00:00.000Z"]]);
+    // A Saturday's week starts the Sunday before.
+    expect(iso(wallWeek(Date.UTC(2026, 11, 19, 23, 59)).start.getTime())).toBe("2026-12-13T00:00:00.000Z");
   });
 
   it("draws nothing for a pool without a schedule or with a window it cannot read", () => {

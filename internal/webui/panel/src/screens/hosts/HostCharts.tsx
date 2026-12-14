@@ -3,6 +3,7 @@
 // makes that span the time range. Only local and ssh:// hosts record the reservation series.
 import { TimeSeriesChart, formatTimeRange } from "@yakihyuk0728/stratum-ui";
 import { useMemo } from "react";
+import { SeriesError } from "../../components";
 import { number } from "../../format";
 import { t } from "../../i18n";
 import { stratumLocale } from "../../i18n/stratum";
@@ -47,6 +48,7 @@ export default function HostCharts({ name }: { name: string }) {
   return (
     <section className="host-charts" aria-labelledby="host-charts">
       <h3 id="host-charts">{t("Charts")}</h3>
+      <SeriesError error={series.error} />
       <TimeSeriesChart data={slots} height={160} x={{ key: "time", domain }} syncId="host" loading={series.loading && !slots.length} emptyLabel={empty}
         series={[{ key: "used", label: t("Slots used") }, { key: "limit", label: t("Slot limit") }, { key: "running", label: t("Running runners") }]}
         label={t("Slots and runners on {host}", { host: name })} formatValue={(value) => number(Math.round(value * 10) / 10)}

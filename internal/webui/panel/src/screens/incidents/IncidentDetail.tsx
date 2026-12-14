@@ -9,7 +9,7 @@ import {
 import { useMemo, useState, type ReactNode } from "react";
 import { post, useBusy } from "../../actions";
 import { isSample } from "../../api";
-import { Ago, KeyValue, LoadError } from "../../components";
+import { Ago, KeyValue, LoadError, SeriesError } from "../../components";
 import { date, duration, number } from "../../format";
 import { serverText, t } from "../../i18n";
 import { ackLabel, incidentTitle, scopeHref, scopeName, severityLabel, severityTone } from "../../incidents";
@@ -147,6 +147,7 @@ function RelatedCharts({ incident, catalog }: { incident: Detail; catalog: Metri
   return (
     <section className="block" aria-labelledby="related-title">
       <h2 id="related-title">{t("Related series")}</h2>
+      <SeriesError error={series.error} />
       <div className="incident-charts">
         {queries.map((query) => {
           const def = catalog.find((each) => each.name === query.series);
@@ -213,7 +214,7 @@ interface ChannelResult {
   error?: string;
 }
 
-/** The deliveries of one incident by channel, newest first as the API lists them. */
+/** The deliveries of one incident (GET /api/notify/deliveries?incident=ID) by channel, newest first as the API lists them. */
 export function byChannel(deliveries: NotifyDelivery[], incident: number): ChannelResult[] {
   const out = new Map<number, ChannelResult>();
   for (const delivery of deliveries) {
@@ -230,7 +231,7 @@ export function byChannel(deliveries: NotifyDelivery[], incident: number): Chann
 }
 
 function Deliveries({ incident }: { incident: Detail }) {
-  const page = useRequest<NotifyDeliveryPage>("./api/notify/deliveries?limit=200");
+  const page = useRequest<NotifyDeliveryPage>("./api/notify/deliveries?" + new URLSearchParams({ incident: String(incident.id), limit: "200" }));
   const channels = useRequest<NotifyChannelBrief[]>("./api/notify/channels").data;
   const rows = useMemo(() => byChannel(page.data?.deliveries ?? [], incident.id), [page.data, incident.id]);
   const narrow = useNarrow();
