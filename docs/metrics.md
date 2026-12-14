@@ -184,7 +184,7 @@ While the [panel](panel.md) is enabled, the manager also keeps its own time seri
 
 `GET /api/metrics/catalog` lists every series with its unit, aggregations, resolutions and the scopes recorded so far. `GET /api/metrics/query` returns points. Repeat `series` for up to 20 series, and add these parameters as needed:
 
-- `scope`: omit it for the whole fleet, or use `pool:NAME`, `host:NAME`, `repo:OWNER/NAME`, `channel:env` or `channel:ID`. `pool:*`, `host:*`, `repo:*` and `channel:*` return every recorded scope of that kind, up to 20 series.
+- `scope`: omit it for the whole fleet, or use `pool:NAME`, `host:NAME`, `repo:OWNER/NAME`, `channel:env` or `channel:ID`. `pool:*`, `host:*`, `repo:*` and `channel:*` return every recorded scope of that kind. Repeat `scope` to read every series in several scopes at once, such as `scope=host:a&scope=host:b`. A query returns at most 20 series in all.
 - `from` and `to`: Unix seconds or RFC 3339 times, at most 90 days apart. The default is the last 6 hours.
 - `step`: seconds per point, a multiple of the resolution.
 - `agg`: `avg`, `min`, `max`, `sum`, `p50` or `p95`. Each series uses its first aggregation by default.

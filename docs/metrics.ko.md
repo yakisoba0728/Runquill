@@ -184,7 +184,7 @@ rule_files:
 
 `GET /api/metrics/catalog`는 모든 시리즈의 단위, 집계 방식, 해상도, 지금까지 기록된 범위를 보여 줍니다. `GET /api/metrics/query`는 점을 반환합니다. `series`를 반복해 시리즈를 최대 20개까지 지정하고, 필요하면 다음 매개변수를 더합니다.
 
-- `scope`: 플릿 전체는 생략하고, 그 밖에는 `pool:NAME`, `host:NAME`, `repo:OWNER/NAME`, `channel:env`, `channel:ID`를 씁니다. `pool:*`, `host:*`, `repo:*`, `channel:*`는 그 종류로 기록된 범위를 모두 반환하며, 시리즈는 최대 20개입니다.
+- `scope`: 플릿 전체는 생략하고, 그 밖에는 `pool:NAME`, `host:NAME`, `repo:OWNER/NAME`, `channel:env`, `channel:ID`를 씁니다. `pool:*`, `host:*`, `repo:*`, `channel:*`는 그 종류로 기록된 범위를 모두 반환합니다. `scope=host:a&scope=host:b`처럼 `scope`를 반복하면 모든 시리즈를 여러 범위에서 한 번에 읽습니다. 한 번에 반환하는 시리즈는 모두 합쳐 최대 20개입니다.
 - `from`과 `to`: Unix 초 또는 RFC 3339 시각이며, 간격은 90일 이내입니다. 기본값은 최근 6시간입니다.
 - `step`: 점 하나가 차지하는 초이며, 해상도의 배수여야 합니다.
 - `agg`: `avg`, `min`, `max`, `sum`, `p50`, `p95` 중 하나입니다. 기본값은 시리즈마다 첫 번째 집계 방식입니다.

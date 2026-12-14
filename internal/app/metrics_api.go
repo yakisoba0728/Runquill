@@ -35,11 +35,12 @@ var (
 
 var metricScopeKinds = []string{"pool", "host", "repo", "channel"}
 
-// metricQuery is a validated GET /api/metrics/query. scope is "" for the fleet, KIND:VALUE, or KIND:*
-// for every recorded scope of a kind. step 0 picks the finest step that fits the point limit.
+// metricQuery is a validated GET /api/metrics/query. Each scope is "" for the fleet, KIND:VALUE, or
+// KIND:* for every recorded scope of a kind; every series is read in every scope. step 0 picks the
+// finest step that fits the point limit.
 type metricQuery struct {
 	defs     []metricDef
-	scope    string
+	scopes   []string
 	from, to int64
 	step     int64
 	agg      string
@@ -58,15 +59,26 @@ func parseMetricQuery(query url.Values, now time.Time, catalog []metricDef) (met
 		}
 		q.defs = append(q.defs, *def)
 	}
-	q.scope = query.Get("scope")
-	kind, value, scoped := strings.Cut(q.scope, ":")
-	if q.scope != "" && (!scoped || value == "" || len(q.scope) > metricMaxScope || !slices.Contains(metricScopeKinds, kind) ||
-		strings.IndexFunc(value, func(r rune) bool { return r < ' ' || r == 0x7f }) >= 0) {
+	scopes := query["scope"]
+	if len(scopes) == 0 {
+		scopes = []string{""}
+	}
+	if len(scopes) > metricMaxSeries {
 		return q, errMetricScope
 	}
-	for _, def := range q.defs {
-		if !slices.Contains(def.scopes, kind) {
+	for _, scope := range scopes {
+		kind, value, scoped := strings.Cut(scope, ":")
+		if scope != "" && (!scoped || value == "" || len(scope) > metricMaxScope || !slices.Contains(metricScopeKinds, kind) ||
+			strings.IndexFunc(value, func(r rune) bool { return r < ' ' || r == 0x7f }) >= 0) {
 			return q, errMetricScope
+		}
+		for _, def := range q.defs {
+			if !slices.Contains(def.scopes, kind) {
+				return q, errMetricScope
+			}
+		}
+		if !slices.Contains(q.scopes, scope) {
+			q.scopes = append(q.scopes, scope)
 		}
 	}
 	var err error
@@ -139,36 +151,41 @@ type metricRef struct {
 	step       int64
 }
 
-// resolveMetricSeries finds the series a query names, expanding a KIND:* scope to the recorded scopes.
-// It returns at most metricMaxSeries and reports whether it left any out.
+// resolveMetricSeries finds the series a query names in each of its scopes, expanding a KIND:* scope
+// to the recorded scopes. It returns at most metricMaxSeries and reports whether it left any out.
 func resolveMetricSeries(ctx context.Context, db *sql.DB, q metricQuery) ([]metricRef, bool, error) {
 	var refs []metricRef
-	prefix, wildcard := strings.CutSuffix(q.scope, "*")
 	for _, def := range q.defs {
-		if !wildcard {
-			ref := metricRef{def: def, scope: q.scope}
-			err := db.QueryRowContext(ctx, `SELECT id FROM metric_series WHERE name = ? AND scope = ?`, def.name, q.scope).Scan(&ref.id)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		for _, scope := range q.scopes {
+			if len(refs) > metricMaxSeries {
+				return refs[:metricMaxSeries], true, nil
+			}
+			prefix, wildcard := strings.CutSuffix(scope, "*")
+			if !wildcard {
+				ref := metricRef{def: def, scope: scope}
+				err := db.QueryRowContext(ctx, `SELECT id FROM metric_series WHERE name = ? AND scope = ?`, def.name, scope).Scan(&ref.id)
+				if err != nil && !errors.Is(err, sql.ErrNoRows) {
+					return nil, false, err
+				}
+				refs = append(refs, ref)
+				continue
+			}
+			rows, err := db.QueryContext(ctx, `SELECT id, scope FROM metric_series WHERE name = ? AND substr(scope, 1, ?) = ?
+                ORDER BY scope LIMIT ?`, def.name, len(prefix), prefix, metricMaxSeries+1)
+			if err != nil {
 				return nil, false, err
 			}
-			refs = append(refs, ref)
-			continue
-		}
-		rows, err := db.QueryContext(ctx, `SELECT id, scope FROM metric_series WHERE name = ? AND substr(scope, 1, ?) = ?
-            ORDER BY scope LIMIT ?`, def.name, len(prefix), prefix, metricMaxSeries+1)
-		if err != nil {
-			return nil, false, err
-		}
-		for rows.Next() {
-			ref := metricRef{def: def}
-			if err := rows.Scan(&ref.id, &ref.scope); err != nil {
-				rows.Close()
+			for rows.Next() {
+				ref := metricRef{def: def}
+				if err := rows.Scan(&ref.id, &ref.scope); err != nil {
+					rows.Close()
+					return nil, false, err
+				}
+				refs = append(refs, ref)
+			}
+			if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 				return nil, false, err
 			}
-			refs = append(refs, ref)
-		}
-		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-			return nil, false, err
 		}
 	}
 	if len(refs) > metricMaxSeries {
@@ -207,7 +224,7 @@ type metricQueryResponse struct {
 	From   int64              `json:"from"`
 	To     int64              `json:"to"`
 	Series []metricSeriesData `json:"series"`
-	// Truncated means a KIND:* scope matched more than max_series series and the rest were left out.
+	// Truncated means the series and scopes, KIND:* scopes expanded, came to more than max_series series and the rest were left out.
 	Truncated bool `json:"truncated,omitempty"`
 }
 
