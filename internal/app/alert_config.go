@@ -78,6 +78,8 @@ type alertUserRule struct {
 type alertDocument struct {
 	Defaults map[string]alertOverride `json:"defaults,omitempty"`
 	Rules    []alertUserRule          `json:"rules"`
+	// Maintenance are weekly windows that hold back notifications.
+	Maintenance []alertMaintenance `json:"maintenance,omitempty"`
 	// NextID numbers new rules; IDs are never reused, so an incident names one rule.
 	NextID int64 `json:"next_id"`
 }
@@ -213,6 +215,7 @@ func (doc alertDocument) ruleSet(cfg notifyConfig, revision int64) *alertRuleSet
 	}
 	set := newAlertRuleSet(kinds)
 	set.doc, set.revision = doc, revision
+	set.maintenance = compileMaintenance(doc.Maintenance)
 	for _, rule := range doc.Rules {
 		compiled := alertCompiledRule{alertUserRule: rule}
 		compiled.forDuration, _ = alertParseDuration(rule.For, 0, alertMaxFor)

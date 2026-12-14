@@ -305,6 +305,11 @@ func TestAlertSettingsInBackups(t *testing.T) {
 	if _, err := q.Exec(`INSERT INTO alert_config (id, revision, document) VALUES (1, 3, '{"rules":[],"next_id":4}')`); err != nil {
 		t.Fatal(err)
 	}
+	// An ended silence holds nothing back, so the backup leaves it out.
+	if _, err := q.Exec(`INSERT INTO alert_silences (host, ends_at, created_by, created_at) VALUES ('w1', 1, 1, 1), ('w2', ?, 1, 1)`,
+		time.Now().Add(time.Hour).Unix()); err != nil {
+		t.Fatal(err)
+	}
 	backup := filepath.Join(dir, "backup.sqlite3")
 	if err := backupQueue(t.Context(), io.Discard, live, backup); err != nil {
 		t.Fatal(err)
@@ -317,5 +322,9 @@ func TestAlertSettingsInBackups(t *testing.T) {
 	doc, revision, err := loadAlertDocument(t.Context(), db)
 	if err != nil || revision != 3 || doc.NextID != 4 {
 		t.Fatalf("backed up alert settings: revision %d, %+v, %v", revision, doc, err)
+	}
+	var hosts string
+	if err := db.QueryRow("SELECT group_concat(host) FROM alert_silences").Scan(&hosts); err != nil || hosts != "w2" {
+		t.Fatalf("backed up silences %q, %v", hosts, err)
 	}
 }

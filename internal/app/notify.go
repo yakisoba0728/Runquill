@@ -419,6 +419,8 @@ type notifier struct {
 	incidents *incidentTracker
 	// rules are the alert rules in force.
 	rules atomic.Pointer[alertRuleSet]
+	// silences are the silences in force.
+	silences atomic.Pointer[[]alertSilence]
 
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -504,7 +506,7 @@ func newNotifier(cfg notifyConfig) (*notifier, error) {
 		}
 		return nil, err
 	}
-	if _, err := n.db.ExecContext(start, notifySchema+incidentSchema+alertSchema); err != nil {
+	if _, err := n.db.ExecContext(start, notifySchema+incidentSchema+alertSchema+alertSilenceSchema); err != nil {
 		return fail(fmt.Errorf("create notification tables: %w", err))
 	}
 	if cfg.URL != "" {
@@ -516,6 +518,11 @@ func newNotifier(cfg notifyConfig) (*notifier, error) {
 		return fail(fmt.Errorf("read alert rules: %w", err))
 	}
 	n.rules.Store(doc.ruleSet(n.cfg, revision))
+	silences, err := loadSilences(start, n.db, n.cfg.now())
+	if err != nil {
+		return fail(fmt.Errorf("read silences: %w", err))
+	}
+	n.silences.Store(&silences)
 	targets, err := loadNotifyTargets(start, n.db, n.cfg, n.log)
 	if err != nil {
 		return fail(fmt.Errorf("load notification channels: %w", err))
@@ -640,7 +647,14 @@ func (n *notifier) Notify(ev notifyEvent) {
 	if err != nil {
 		n.log.Warn("record incident", "kind", msg.Kind, "error", err)
 	}
-	if !rule.Enabled {
+	// A silence or maintenance window keeps the incident and holds back its messages.
+	held := n.held(msg, now)
+	if !held.IsZero() && ref.ID != 0 && !msg.Resolved {
+		if _, err := n.db.ExecContext(ctx, "UPDATE incidents SET silenced_until = ? WHERE id = ?", held.Unix(), ref.ID); err != nil {
+			n.log.Warn("mark silenced incident", "error", err)
+		}
+	}
+	if !rule.Enabled || !held.IsZero() {
 		for _, sent := range n.lastSent {
 			delete(sent, ev.key())
 		}
@@ -863,6 +877,12 @@ func (n *notifier) housekeep(ctx context.Context, now time.Time) {
 	}
 	if _, err := n.pruneDeliveries(ctx, time.Now()); err != nil && ctx.Err() == nil {
 		n.log.Warn("prune notification deliveries", "error", err)
+	}
+	if err := n.pruneSilences(ctx, now); err != nil && ctx.Err() == nil {
+		n.log.Warn("prune silences", "error", err)
+	}
+	if err := n.markSilenced(ctx, now); err != nil && ctx.Err() == nil {
+		n.log.Warn("mark silenced incidents", "error", err)
 	}
 }
 

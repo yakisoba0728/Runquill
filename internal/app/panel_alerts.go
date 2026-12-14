@@ -52,6 +52,8 @@ type alertRulesResponse struct {
 	Defaults []alertDefaultView `json:"defaults"`
 	Rules    []alertUserRule    `json:"rules"`
 	MaxRules int                `json:"max_rules"`
+	// Maintenance are the weekly maintenance windows.
+	Maintenance []alertMaintenance `json:"maintenance"`
 }
 
 // alertUserRuleInput is a rule as PUT receives it: no ID for a new rule, and enabled unless false.
@@ -76,6 +78,8 @@ type alertRulesRequest struct {
 	Revision *int64                   `json:"revision"`
 	Defaults map[string]alertOverride `json:"defaults"`
 	Rules    []alertUserRuleInput     `json:"rules"`
+	// Maintenance replaces the maintenance windows.
+	Maintenance []alertMaintenance `json:"maintenance"`
 }
 
 func registerAlertRoutes(mux *http.ServeMux, a *panelAccess, panel *panelState) {
@@ -101,7 +105,10 @@ func (a *panelAccess) alertRules(w http.ResponseWriter, r *http.Request, n *noti
 func alertRulesView(doc alertDocument, revision int64, cfg notifyConfig) alertRulesResponse {
 	set := doc.ruleSet(cfg, revision)
 	response := alertRulesResponse{Revision: revision, Rules: doc.Rules, MaxRules: alertMaxRules,
-		Defaults: make([]alertDefaultView, 0, len(incidentKindNames))}
+		Defaults: make([]alertDefaultView, 0, len(incidentKindNames)), Maintenance: doc.Maintenance}
+	if response.Maintenance == nil {
+		response.Maintenance = []alertMaintenance{}
+	}
 	for _, kind := range alertDefaultKinds() {
 		rule := set.kinds[kind]
 		view := alertDefaultView{Kind: kind, Enabled: rule.Enabled, Severity: rule.Severity,
@@ -237,6 +244,13 @@ func (in alertRulesRequest) document(current alertDocument, channels map[int64]b
 			rule.ID = input.ID
 		}
 		next.Rules = append(next.Rules, rule)
+	}
+	maintenance, err := normalizeMaintenance(in.Maintenance)
+	if err != nil {
+		return next, err
+	}
+	if len(maintenance) > 0 {
+		next.Maintenance = maintenance
 	}
 	return next, nil
 }
@@ -391,5 +405,5 @@ func alertAuditSummary(before, after alertDocument, revision int64) string {
 			changed++
 		}
 	}
-	return fmt.Sprintf("revision %d: %d default rules changed, %d threshold rules", revision, changed, len(after.Rules))
+	return fmt.Sprintf("revision %d: %d default rules changed, %d threshold rules, %d maintenance windows", revision, changed, len(after.Rules), len(after.Maintenance))
 }

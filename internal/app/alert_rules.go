@@ -78,6 +78,8 @@ func builtinAlertRule(kind string, cfg notifyConfig) alertKindRule {
 type alertRuleSet struct {
 	kinds map[string]alertKindRule
 	users []alertCompiledRule
+	// maintenance are the weekly maintenance windows.
+	maintenance []compiledMaintenance
 	// longest is the longest cooldown, after which a cooldown stamp can be forgotten.
 	longest time.Duration
 	// doc and revision are the saved settings the set was built from.

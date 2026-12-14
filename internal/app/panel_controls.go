@@ -142,6 +142,7 @@ func (a *panelAccess) register(mux *http.ServeMux, panel *panelState) {
 	registerIncidentRoutes(mux, a, panel)
 	registerNotifyRoutes(mux, a, panel)
 	registerAlertRoutes(mux, a, panel)
+	registerSilenceRoutes(mux, a, panel)
 }
 
 func panelJSON(w http.ResponseWriter, status int, value any) {

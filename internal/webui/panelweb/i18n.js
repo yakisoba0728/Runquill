@@ -59,6 +59,16 @@ const words = {
   "Keep the rule IDs GET /api/alerts/rules returns, once each, and leave the ID out for a new rule.": "규칙 ID는 GET /api/alerts/rules가 준 값을 한 번씩만 쓰고, 새 규칙에는 ID를 넣지 마세요.",
   "Name each threshold rule with 1 to 100 characters.": "임계값 규칙마다 1~100자 이름을 붙이세요.",
   "Choose a series, scope and agg for each threshold rule as GET /api/metrics/catalog lists them.": "임계값 규칙마다 GET /api/metrics/catalog에 있는 시계열, 범위, 집계를 고르세요.",
+  "Limit a silence or maintenance window to a reported incident kind, a host, a pool or an owner/name repository.": "무음이나 점검 창은 Runquill이 보고하는 사건 종류, 호스트, 풀 또는 owner/name 형식의 저장소로만 한정하세요.",
+  "End a silence within 30 days, with ends_at as an RFC 3339 time or duration as a length such as 2h.": "무음은 30일 안에 끝나야 합니다. ends_at에는 RFC 3339 시각을, duration에는 2h 같은 길이를 넣으세요.",
+  "Keep a silence comment to 500 characters.": "무음 설명은 500자까지 쓸 수 있습니다.",
+  "Keep up to 100 silences in force. End one first.": "적용 중인 무음은 100개까지입니다. 먼저 하나를 끝내세요.",
+  "This silence does not exist.": "이 무음이 없습니다.",
+  "Give each maintenance window a name, days such as mon-fri, from and to as HH:MM, and an IANA time zone such as Asia/Seoul.": "점검 창마다 이름, mon-fri 같은 요일, HH:MM 형식의 from과 to, Asia/Seoul 같은 IANA 시간대를 지정하세요.",
+  "Keep up to 32 maintenance windows.": "점검 창은 32개까지 둘 수 있습니다.",
+  "Could not read silences.": "무음 목록을 읽지 못했습니다.",
+  "Could not save the silence.": "무음을 저장하지 못했습니다.",
+  "Could not end the silence.": "무음을 끝내지 못했습니다.",
   "Compare with >, >=, < or <= against a finite threshold.": ">, >=, <, <= 중 하나로 유한한 임계값과 비교하세요.",
   "Enter for as a duration up to 24h, such as 15m.": "for는 24h 이하의 기간으로 입력하세요. 예: 15m",
   "Could not read the alert rules.": "알림 규칙을 읽지 못했습니다.",
@@ -1141,6 +1151,8 @@ const words = {
   "notify.channel.delete": "알림 채널 삭제",
   "notify.channel.test": "알림 채널 시험 발송",
   "alerts.rules.update": "알림 규칙 변경",
+  "silence.create": "무음 추가",
+  "silence.delete": "무음 종료",
 };
 
 // Server-originated messages whose dynamic parts are matched by {placeholder}.

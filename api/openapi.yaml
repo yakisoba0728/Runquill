@@ -2071,7 +2071,7 @@ components:
           type: string
     AlertRules:
       type: object
-      required: [revision, defaults, rules, max_rules]
+      required: [revision, defaults, rules, max_rules, maintenance]
       properties:
         revision:
           type: integer
@@ -2088,6 +2088,93 @@ components:
             $ref: '#/components/schemas/AlertUserRule'
         max_rules:
           type: integer
+        maintenance:
+          type: array
+          items:
+            $ref: '#/components/schemas/AlertMaintenance'
+    AlertMaintenance:
+      type: object
+      required: [name, from, to, kind, host, pool, repository]
+      description: A weekly window, in the warm_schedule format, during which matching notifications are held back. Incidents still open and close. Empty kind, host, pool and repository match everything.
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        days:
+          type: string
+          description: Day names such as mon-fri or sat,sun; every day when empty.
+        from:
+          type: string
+          description: Start, HH:MM in the time zone.
+        to:
+          type: string
+          description: End, HH:MM; a window whose end is before its start ends the next day.
+        timezone:
+          type: string
+          description: IANA time zone name such as Asia/Seoul; UTC when empty.
+        kind:
+          type: string
+        host:
+          type: string
+        pool:
+          type: string
+        repository:
+          type: string
+          description: owner/name, matched without regard to case.
+    AlertSilence:
+      type: object
+      required: [id, kind, host, pool, repository, comment, ends_at, created_by, created_at]
+      description: Holds back matching notifications until ends_at. Matching incidents still open and close and show silenced_until. Empty kind, host, pool and repository match everything.
+      properties:
+        id:
+          type: integer
+          format: int64
+        kind:
+          type: string
+        host:
+          type: string
+        pool:
+          type: string
+        repository:
+          type: string
+        comment:
+          type: string
+        ends_at:
+          type: string
+          format: date-time
+        created_by:
+          type: integer
+          format: int64
+          description: GitHub user ID of the operator who added it.
+        created_at:
+          type: string
+          format: date-time
+    AlertSilenceRequest:
+      type: object
+      additionalProperties: false
+      description: Give ends_at or duration, ending within 30 days.
+      properties:
+        kind:
+          type: string
+          description: An incident kind, or empty for every kind.
+        host:
+          type: string
+          maxLength: 100
+        pool:
+          type: string
+          maxLength: 100
+        repository:
+          type: string
+          description: owner/name.
+        comment:
+          type: string
+          maxLength: 500
+        ends_at:
+          type: string
+          format: date-time
+        duration:
+          type: string
+          description: Length from now, from 1m to 720h, such as 2h.
     AlertRulesUpdate:
       type: object
       additionalProperties: false
@@ -2107,6 +2194,12 @@ components:
           maxItems: 50
           items:
             $ref: '#/components/schemas/AlertUserRuleInput'
+        maintenance:
+          type: array
+          maxItems: 32
+          description: Replaces the maintenance windows; left out, the saved windows are removed.
+          items:
+            $ref: '#/components/schemas/AlertMaintenance'
     NotifyChannelRequest:
       type: object
       additionalProperties: false
@@ -4784,6 +4877,118 @@ paths:
           $ref: '#/components/responses/TooManyFailures'
         '503':
           description: 'Body "Could not save the alert rules.", "Could not read the alert rules." or "Could not check panel access."'
+          content:
+            text/plain:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/silences:
+    get:
+      operationId: listSilences
+      tags: [alerts]
+      summary: The silences in force, newest first.
+      x-runquill-permission: fleet:read
+      security:
+        - sessionCookie: []
+        - bearerToken: []
+      responses:
+        '200':
+          description: The silences.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AlertSilence'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyFailures'
+        '503':
+          description: 'Body "Could not read silences." or "Could not check panel access."'
+          content:
+            text/plain:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      operationId: createSilence
+      tags: [alerts]
+      summary: Holds back matching notifications until the silence ends (body at most 8 KiB). Audited as silence.create.
+      x-runquill-permission: operator
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertSilenceRequest'
+      responses:
+        '201':
+          description: The silence.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertSilence'
+        '400':
+          description: Invalid JSON, scope, comment or end. The body says which.
+          content:
+            text/plain:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: 'Body "Keep up to 100 silences in force. End one first."'
+          content:
+            text/plain:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          $ref: '#/components/responses/NotJSON'
+        '429':
+          $ref: '#/components/responses/TooManyFailures'
+        '503':
+          description: 'Body "Could not save the silence." or "Could not check panel access."'
+          content:
+            text/plain:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/silences/{id}:
+    delete:
+      operationId: deleteSilence
+      tags: [alerts]
+      summary: Ends a silence. Audited as silence.delete.
+      x-runquill-permission: operator
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '204':
+          description: The silence ended.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 'Body "This silence does not exist."'
+          content:
+            text/plain:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyFailures'
+        '503':
+          description: 'Body "Could not end the silence." or "Could not check panel access."'
           content:
             text/plain:
               schema:
