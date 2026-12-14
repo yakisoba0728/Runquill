@@ -1,9 +1,9 @@
-// Jobs (design §3.3, §3.4, §4.4): the live queue (waiting, running, cleaned up) from the snapshot and the 7-day
-// history from GET /api/jobs, one detail pane for all four. Ported from panelweb/views/queue.js and jobs.js. Admins
-// check a repository from the header ("Missing a job?"); operators retry and cancel from the pane (JobDetail.tsx) and
-// from a waiting row's menu.
+// Jobs (panel-v3.md §5.2): the live queue (waiting, running, cleaned up) from the snapshot and the 7-day history from
+// GET /api/jobs, one detail pane for all four. The rows can be grouped by repository, workflow or pool (?group=), the
+// columns chosen, and the whole view saved under a name in this browser (ViewsMenu.tsx). Admins check a repository from
+// the header ("Missing a job?"); operators retry and cancel from the pane (JobDetail.tsx) and from a waiting row's menu.
 import {
-  Button, DataTable, EmptyState, Field, Input, Menu, SearchInput, Select, SplitView, Tabs, useSplitViewNavigation, type Column,
+  Button, DataTable, EmptyState, Field, Input, Menu, SearchInput, Select, SplitView, Tabs, useSplitViewNavigation, type Column, type ColumnVisibility,
 } from "@yakihyuk0728/stratum-ui";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
@@ -22,8 +22,10 @@ import type { HistoryJob, Job } from "../../types";
 import { refocus } from "../../dialogs";
 import { can } from "../../session";
 import { Diagnose } from "./Diagnose";
+import { groupings, groupRows, pickGrouping, type Grouping } from "./group";
 import { actionText, applyJobAction, askJobAction, Conclusion, historyReason, jobActions, JobPane, outcomeStatus, type Action } from "./JobDetail";
 import { historyQuery, historyWindow, holder, jobId, olderQuery, outcomes, pickTab, ranges, tabs, type Tab } from "./params";
+import { useJobViews, ViewsMenu } from "./ViewsMenu";
 
 const tabNames: Record<Tab, string> = { waiting: "Waiting", running: "Running", cleaned: "Cleaned up", history: "History" };
 // Stratum's DataTable renders every row it gets; a live tab shows this many at a time (and always the open job).
@@ -60,12 +62,17 @@ const TimedRowActions = (props: RowMenuProps) => <RowActions {...props} now={use
  */
 export const JobRowMenu = (props: RowMenuProps) => (props.job.retry_at ? <TimedRowActions {...props} /> : <RowActions {...props} now={Date.now()} />);
 
+const groupingNames: Record<Grouping, string> = { repository: "Group by repository", workflow: "Group by workflow", pool: "Group by pool" };
+
+/** A group's heading: the repository, the workflow (or none), the pool. */
+const groupName = (by: Grouping, key: string) => (by === "pool" ? poolName(key) : by === "workflow" && !key ? t("No workflow name") : key);
+
 /** The job number under the repository at phone width, where the Job column is left out. */
 const PhoneId = ({ id }: { id: number }) => <span className="block-sub phone-only">{"#" + id}</span>;
 
 function liveColumns(tab: Tab, menu?: (job: Job) => ReactNode): Column<Job>[] {
   return [
-    { key: "repository", header: t("Repository"), sticky: true, width: 180, cell: (job) => <>{job.repository}<PhoneId id={job.id} /></> },
+    { key: "repository", header: t("Repository"), sticky: true, width: 180, hideable: false, cell: (job) => <>{job.repository}<PhoneId id={job.id} /></> },
     { key: "id", header: t("Job"), width: 90, cell: (job) => "#" + job.id },
     ...(tab === "waiting" ? [{ key: "position", header: t("Position"), align: "end" as const, width: 90, cell: (job: Job) => job.queue_position ?? "—" }] : []),
     { key: "pool", header: t("Pool"), cell: (job) => (
@@ -78,12 +85,14 @@ function liveColumns(tab: Tab, menu?: (job: Job) => ReactNode): Column<Job>[] {
     // The queue time grows each snapshot; only this cell changes, and rows keep their id.
     { key: "wait", header: t("Queue time"), align: "end", width: 110, cell: (job) => duration(job.timing?.runquill_queue_seconds) },
     { key: "host", header: t("Host"), cell: (job) => job.runner_host || "—" },
-    ...(tab === "waiting" && menu ? [{ key: "actions", header: <span className="sr-only">{t("Actions")}</span>, align: "end" as const, width: 56, cell: menu }] : []),
+    ...(tab === "waiting" && menu ? [{
+      key: "actions", header: <span className="sr-only">{t("Actions")}</span>, label: t("Actions"), hideable: false, align: "end" as const, width: 56, cell: menu,
+    }] : []),
   ];
 }
 
 const historyColumns: Column<HistoryJob>[] = [
-  { key: "repository", header: t("Repository"), sticky: true, width: 180, cell: (job) => <>{isGitHubJobURL(job.url)
+  { key: "repository", header: t("Repository"), sticky: true, width: 180, hideable: false, cell: (job) => <>{isGitHubJobURL(job.url)
     ? <a href={job.url} target="_blank" rel="noopener noreferrer" aria-label={t("{repo} job {id} on GitHub", { repo: job.repository, id: job.id })}>{job.repository}</a>
     : job.repository}<PhoneId id={job.id} /></> },
   { key: "id", header: t("Job"), width: "minmax(140px, 1fr)", cell: (job) => (
@@ -164,17 +173,25 @@ export default function Jobs({ route }: { route: Route }) {
   const narrow = useNarrow();
   const diagnoseButton = useRef<HTMLButtonElement>(null);
   const history = useHistory(route.params, tab === "history", round);
+  const views = useJobViews(route.params);
+  const grouping = pickGrouping(route.params.get("group"));
 
   const pools = useMemo(() => [...new Set([...(lists ? [...lists.waiting, ...lists.running, ...lists.cleaned] : []),
     ...(snapshot?.fleet?.hosts ?? [])].map((item) => item.pool || "default"))].sort(), [lists, snapshot]);
   // The states in the tab, and the address's even when no job has it now.
   const states = useMemo(() => (lists && tab !== "history" ? [...new Set([...lists[tab].map(jobStatus), ...(state ? [state] : [])])].sort() : []),
     [lists, tab, state]);
-  const rows = useMemo(() => (lists && tab !== "history" ? filterJobs(lists[tab], query, pool, state) : []), [lists, tab, query, pool, state]);
+  // Grouped rows come group by group, so j/k and the pane's arrows walk them in the order shown.
+  const rows = useMemo(() => {
+    const list = lists && tab !== "history" ? filterJobs(lists[tab], query, pool, state) : [];
+    return grouping ? groupRows(list, grouping).flatMap((group) => group.rows) : list;
+  }, [lists, tab, query, pool, state, grouping]);
+  const historyRows = useMemo(() => (grouping ? groupRows(history.rows, grouping).flatMap((group) => group.rows) : history.rows),
+    [history.rows, grouping]);
   // j/k and the pane's arrows walk every row; the table shows the first rows up to the limit, and up to the open job.
-  const ids = tab === "history" ? history.rows.map((job) => job.id) : rows.map((job) => job.id);
+  const ids = tab === "history" ? historyRows.map((job) => job.id) : rows.map((job) => job.id);
   const [limit, setLimit] = useState(rowCap);
-  useEffect(() => setLimit(rowCap), [tab, query, pool, state]);
+  useEffect(() => setLimit(rowCap), [tab, query, pool, state, grouping]);
   const openAt = id === null || tab === "history" ? -1 : ids.indexOf(id);
   const shownRows = useMemo(() => rows.slice(0, Math.max(limit, openAt + 1)), [rows, limit, openAt]);
   const showMore = (event: MouseEvent<HTMLElement>) => {
@@ -247,6 +264,27 @@ export default function Jobs({ route }: { route: Route }) {
     </Tabs.List>
   );
 
+  const liveCols = tab === "history" ? [] : phoneColumns(liveColumns(tab, operator ? rowMenu : undefined), { repository: 0, status: 140, actions: 48 }, narrow);
+  const liveTable = (list: Job[], label: string, empty?: ReactNode) => (
+    <DataTable
+      className="rows-2"
+      aria-label={label}
+      columns={liveCols}
+      columnVisibility={views.columns.live}
+      rows={list}
+      getRowId={(job) => job.id}
+      onRowAction={(job) => open(job.id)}
+      onFocus={tab === "waiting" && operator ? rowMenuTabs : undefined}
+      loading={!lists}
+      empty={empty}
+    />
+  );
+  const liveEmpty = tab !== "history" && (filtered
+    ? <EmptyState title={t("No jobs match these filters.")} actions={<Button variant="secondary" size="sm" onClick={() => clearFilters()}>{t("Clear filters")}</Button>} />
+    : <EmptyState title={t(emptyText[tab])} description={tab === "waiting"
+      ? fill("Missing a job? Run {command} to check GitHub App access, its job label and delivery.", { command: <code>runquill diagnose OWNER/REPO</code> })
+      : undefined} actions={tab === "waiting" && admin
+      ? <Button variant="secondary" size="sm" onClick={() => setDiagnose(true)}>{t("Check repository")}</Button> : undefined} />);
   const liveContent = tab !== "history" && (
     <>
       <div className="filter-bar">
@@ -255,23 +293,10 @@ export default function Jobs({ route }: { route: Route }) {
           options={[{ value: "", label: t("All pools") }, ...pools.map((name) => ({ value: name, label: poolName(name) }))]} />
         <Select aria-label={t("State")} value={state} onValueChange={(value) => setParams({ state: value })}
           options={[{ value: "", label: t("All states") }, ...states.map((value) => ({ value, label: statusLabel(value) }))]} />
+        <TableTools grouping={grouping} columns={liveCols} visibility={views.columns.live} onVisibility={(next) => views.setTabColumns("live", next)} />
       </div>
-      <DataTable
-        className="rows-2"
-        aria-label={t(tabNames[tab])}
-        columns={phoneColumns(liveColumns(tab, operator ? rowMenu : undefined), { repository: 0, status: 140, actions: 48 }, narrow)}
-        rows={shownRows}
-        getRowId={(job) => job.id}
-        onRowAction={(job) => open(job.id)}
-        onFocus={tab === "waiting" && operator ? rowMenuTabs : undefined}
-        loading={!lists}
-        empty={filtered
-          ? <EmptyState title={t("No jobs match these filters.")} actions={<Button variant="secondary" size="sm" onClick={() => clearFilters()}>{t("Clear filters")}</Button>} />
-          : <EmptyState title={t(emptyText[tab])} description={tab === "waiting"
-            ? fill("Missing a job? Run {command} to check GitHub App access, its job label and delivery.", { command: <code>runquill diagnose OWNER/REPO</code> })
-            : undefined} actions={tab === "waiting" && admin
-            ? <Button variant="secondary" size="sm" onClick={() => setDiagnose(true)}>{t("Check repository")}</Button> : undefined} />}
-      />
+      {grouping && shownRows.length ? <Grouped rows={shownRows} by={grouping} list={t(tabNames[tab])} table={liveTable} />
+        : liveTable(shownRows, t(tabNames[tab]), liveEmpty)}
       {rows.length > shownRows.length && (
         <div className="table-foot">
           <span className="text-sm text-text-hint">{t("{shown} of {total} shown", { shown: number(shownRows.length), total: number(rows.length) })}</span>
@@ -281,6 +306,20 @@ export default function Jobs({ route }: { route: Route }) {
     </>
   );
 
+  const historyCols = phoneColumns(historyColumns, { repository: 0, outcome: 150 }, narrow);
+  const historyTable = (list: HistoryJob[], label: string) => (
+    <DataTable
+      className="rows-3"
+      aria-label={label}
+      columns={historyCols}
+      columnVisibility={views.columns.history}
+      rows={list}
+      getRowId={(job) => job.id}
+      onRowAction={(job) => open(job.id)}
+      loading={history.loading && !history.rows.length}
+      empty={<EmptyState title={t("No jobs match these filters.")} />}
+    />
+  );
   const interval = historyWindow(route.params);
   const historyContent = tab === "history" && (
     <>
@@ -295,16 +334,12 @@ export default function Jobs({ route }: { route: Route }) {
       {history.error && (
         <LoadError lead={t("Job history is unavailable.")} error={history.error} retry={() => setRound((n) => n + 1)} />
       )}
-      <DataTable
-        className="rows-3"
-        aria-label={t("Job history")}
-        columns={phoneColumns(historyColumns, { repository: 0, outcome: 150 }, narrow)}
-        rows={history.rows}
-        getRowId={(job) => job.id}
-        onRowAction={(job) => open(job.id)}
-        loading={history.loading && !history.rows.length}
-        empty={<EmptyState title={t("No jobs match these filters.")} />}
-      />
+      <div className="filter-bar">
+        <TableTools grouping={grouping} columns={historyCols} visibility={views.columns.history}
+          onVisibility={(next) => views.setTabColumns("history", next)} />
+      </div>
+      {grouping && historyRows.length ? <Grouped rows={historyRows} by={grouping} list={t("Job history")} table={historyTable} />
+        : historyTable(historyRows, t("Job history"))}
       <div className="table-foot">
         <span className="text-sm text-text-hint">{!history.loading && t("{n} shown", { n: number(history.rows.length) })}</span>
         {history.next > 0 && <Button variant="secondary" size="sm" loading={history.loading} onClick={history.loadMore}>{t("Load older jobs")}</Button>}
@@ -315,7 +350,10 @@ export default function Jobs({ route }: { route: Route }) {
   return (
     <Tabs value={tab} onValueChange={showTab}>
       <Page title={t("Jobs")} description={t("The live queue and the 7-day job history")} tabs={tabList}
-        actions={admin && <Button ref={diagnoseButton} variant="secondary" onClick={() => setDiagnose(true)}>{t("Check repository")}</Button>}>
+        actions={<>
+          <ViewsMenu views={views} />
+          {admin && <Button ref={diagnoseButton} variant="secondary" onClick={() => setDiagnose(true)}>{t("Check repository")}</Button>}
+        </>}>
         <SplitView className="page-split" open={id !== null} onOpenChange={(next) => !next && close()} navigation={navigation}>
           <SplitView.List>
             <Tabs.Panels>
@@ -341,6 +379,41 @@ export default function Jobs({ route }: { route: Route }) {
         if (!next) refocus(diagnoseButton.current); // opened from the palette, which is gone
       }} />}
     </Tabs>
+  );
+}
+
+/** Grouping and column choice above a table; both are part of a saved view. */
+function TableTools<T>({ grouping, columns, visibility, onVisibility }: {
+  grouping: Grouping | null; columns: Column<T>[]; visibility?: ColumnVisibility; onVisibility: (next: ColumnVisibility) => void;
+}) {
+  return (
+    <div className="table-tools">
+      <Select className="table-grouping" aria-label={t("Grouping")} value={grouping ?? ""} onValueChange={(value) => setParams({ group: value })}
+        options={[{ value: "", label: t("No grouping") }, ...groupings.map((value) => ({ value, label: t(groupingNames[value]) }))]} />
+      <DataTable.ColumnsMenu columns={columns} columnVisibility={visibility} onColumnVisibilityChange={onVisibility} label={t("Columns")}
+        heading={t("Show columns")} align="end" />
+    </div>
+  );
+}
+
+/** The rows as one table per group, under the group's name and count. */
+function Grouped<T extends { repository: string; pool?: string; workflow_name?: string }>({ rows, by, list, table }: {
+  rows: T[]; by: Grouping; list: string; table: (rows: T[], label: string) => ReactNode;
+}) {
+  return (
+    <div className="job-groups">
+      {groupRows(rows, by).map((group) => {
+        const name = groupName(by, group.key);
+        return (
+          <section key={group.key} className="job-group" aria-label={t("{list}: {group}", { list, group: name })}>
+            <h3 className="job-group-head">{name}<span className="job-group-count">
+              {group.rows.length === 1 ? t("1 job") : t("{n} jobs", { n: number(group.rows.length) })}
+            </span></h3>
+            {table(group.rows, t("{list}: {group}", { list, group: name }))}
+          </section>
+        );
+      })}
+    </div>
   );
 }
 
