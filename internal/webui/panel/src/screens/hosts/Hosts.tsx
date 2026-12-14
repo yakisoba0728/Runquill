@@ -1,13 +1,14 @@
-// Hosts (design §3.5, §4.6): worker hosts (or Kubernetes targets), the same capacity per pool, server resources and
-// elastic limits, with a host detail pane. Ported from panelweb/views/hosts.js. Resources and elastic limits poll only
-// while their tab is shown.
+// Hosts (design §3.5, panel-v3.md §5.3): worker hosts (or Kubernetes targets) as cards or a table, and server resources,
+// with a host detail pane: its charts over the time range, its runners, worker credentials and recent incidents. The
+// per-pool capacity and elastic limits moved to the worker pools screen (#/infra/pools). Resources poll only while their
+// tab or the cards are shown.
 // Operators pause and resume assignments (pane footer, row menu and palette, no confirmation as in v1); admins enroll
 // an outbound agent:// worker, and rotate or revoke (after a confirmation) the token of one enrolled from the panel
 // (pane footer and row menu).
 import {
-  Badge, Button, DataTable, Dialog, EmptyState, Menu, Skeleton, SplitView, Tabs, toast, useSplitViewNavigation, type Column,
+  Button, DataTable, Dialog, EmptyState, Menu, SegmentedControl, Skeleton, SplitView, StatusDot, Tabs, toast, useSplitViewNavigation, type Column,
 } from "@yakihyuk0728/stratum-ui";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { post, send, useBusy } from "../../actions";
 import type { ApiError } from "../../api";
 import { useScreenCommands, type ScreenCommand } from "../../commands";
@@ -16,23 +17,30 @@ import { Meter } from "../../components/metrics";
 import { CopyField } from "../../components/CopyField";
 import { RowMenu, rowMenuTabs } from "../../components/RowMenu";
 import { confirm } from "../../dialogs";
-import { availableSlots, poolName, pools, runnerRows, workerState, type PoolRow } from "../../fleet";
-import { bytes, cpus, date, duration, mib, number, timeOfDay } from "../../format";
+import { availableSlots, poolName, runnerRows, workerState } from "../../fleet";
+import { bytes, cpus, date, number, timeOfDay } from "../../format";
 import { fill, serverText, t } from "../../i18n";
 import { live, useLive } from "../../live";
 import { phoneColumns, useNarrow } from "../../narrow";
+import { incidentHref, incidentTitle, severityLabel, severityTone } from "../../incidents";
 import { format, navigate, setParams, type Route } from "../../router";
 import { useRequest } from "../../request";
 import { can } from "../../session";
-import type { ElasticReport, Host, ResourceReport } from "../../types";
+import type { Host, IncidentPage, ResourceReport } from "../../types";
+import { HostCards } from "./HostCards";
+import { chooseHostView, hostView, hostViews, storedHostView, type HostView } from "./view";
+
+const HostCharts = lazy(() => import("./HostCharts"));
 
 const enc = encodeURIComponent;
-const tabs = ["hosts", "pools", "resources", "elastic"] as const;
+const tabs = ["hosts", "resources"] as const;
+/** v2 tabs that are now the worker pools screen. */
+const poolTabs = ["pools", "elastic"];
 const noHosts: Host[] = []; // one array, so memos keyed on the hosts hold while there are none
 type Tab = (typeof tabs)[number];
 
 // image_status is set only for local and ssh:// hosts while RUNQUILL_IMAGE_PULL is missing or always.
-const imageStates: Record<string, string> = { ready: "Image ready", pulling: "Pulling image", missing: "Image missing", failed: "Image pull failed" };
+export const imageStates: Record<string, string> = { ready: "Image ready", pulling: "Pulling image", missing: "Image missing", failed: "Image pull failed" };
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 function HostState({ host }: { host: Host }) {
@@ -60,22 +68,6 @@ const hostColumns = (menu?: (host: Host) => ReactNode): Column<Host>[] => [
   ...(menu ? [{ key: "actions", header: <span className="sr-only">{t("Actions")}</span>, align: "end" as const, width: 56, cell: menu }] : []),
 ];
 
-const poolColumns: Column<PoolRow>[] = [
-  { key: "name", header: t("Pool"), sticky: true, width: 160, cell: (pool) => poolName(pool.name) },
-  { key: "ready", header: t("Ready hosts"), align: "end", cell: (pool) => t("{ready} of {total}", { ready: pool.ready, total: pool.hosts }) },
-  { key: "occupied", header: t("Occupied"), align: "end", cell: (pool) => number(pool.occupied) },
-  { key: "reserved", header: t("Reserved"), align: "end", cell: (pool) => number(pool.reserved) },
-  { key: "free", header: t("Available"), align: "end", cell: (pool) => number(pool.free) },
-  { key: "limit", header: t("Slot limit"), align: "end", cell: (pool) => number(pool.limit) },
-  { key: "warm", header: t("Warm runners"), align: "end", cell: (pool) => pool.warmTarget || pool.warmScheduled
-    ? <>{t("{n} idle", { n: number(pool.warm) })}<span className="block-sub">
-      {t(pool.warmScheduled ? "{n} per host by schedule" : "{n} per host", { n: number(pool.warmTarget) })}</span></>
-    : pool.warm ? t("{n} idle", { n: number(pool.warm) }) : <span className="text-text-hint">{t("Off")}</span> },
-  { key: "usage", header: t("Usage"), width: "minmax(140px, 1fr)", cell: (pool) => (
-    <Meter value={Math.min(pool.limit, pool.occupied + pool.reserved)} max={pool.limit} label={t("{host} capacity", { host: poolName(pool.name) })} />
-  ) },
-];
-
 function RequestError({ error, reload }: { error: ApiError; reload: () => void }) {
   return (
     <LoadError error={error} retry={reload} />
@@ -85,18 +77,18 @@ function RequestError({ error, reload }: { error: ApiError; reload: () => void }
 const notAvailable = (note?: string) => <span className="text-text-hint">{t("Not available")}{note && <span className="block-sub">{t(note)}</span>}</span>;
 
 /** "used / total" over a meter; total may be unknown. */
-function Share({ used, total, text, label }: { used: number; total?: number; text: (n: number) => string; label: string }) {
+export function Share({ used, total, text, label }: { used: number; total?: number; text: (n: number) => string; label: string }) {
   if (!total || total <= 0) return <>{text(used)}</>;
   return <>{t("{used} / {total}", { used: text(used), total: text(total) })}<Meter value={Math.min(total, used)} max={total} label={label} /></>;
 }
 
-type ResourceEntry = NonNullable<ResourceReport["hosts"]>[number];
-const unavailableText: Record<string, string> = {
+export type ResourceEntry = NonNullable<ResourceReport["hosts"]>[number];
+export const unavailableText: Record<string, string> = {
   agent: "Outbound worker: the manager cannot read this host.",
   kubernetes: "Kubernetes: the manager sees Pods, not the nodes they run on.",
 };
 
-function Reserved({ entry, kind }: { entry: ResourceEntry; kind: "cpu" | "memory" }) {
+export function Reserved({ entry, kind }: { entry: ResourceEntry; kind: "cpu" | "memory" }) {
   const reserved = entry.reserved;
   if (!reserved) return notAvailable();
   const perRunner = kind === "cpu" ? reserved.runner_cpus : reserved.runner_memory_bytes;
@@ -184,65 +176,6 @@ function Resources({ hosts }: { hosts: Host[] }) {
   );
 }
 
-const modes: Record<string, string> = { off: "Off", observe: "Observe only", apply: "Apply" };
-
-function Elastic() {
-  // The report's own interval, at least 5s; 15s without one (off); a minute after an error (v1 elasticSection).
-  const report = useRequest<ElasticReport>("./api/elastic", {
-    poll: (data, error) => (error ? 60000 : data?.interval_seconds ? Math.max(5000, data.interval_seconds * 1000) : 15000),
-  });
-  const data = report.data;
-  const mode = data && modes[data.mode] ? data.mode : "off";
-  const amount = (resource: string, value: number) => (resource === "memory" ? mib(value) : cpus(value));
-  return (
-    <section className="block-flat" aria-labelledby="elastic-title">
-      <h2 id="elastic-title">{t("Elastic limits")}</h2>
-      <p className="summary-line">{t("Runners may borrow CPU and memory that no other runner was promised.")}</p>
-      {report.error && <RequestError error={report.error} reload={report.reload} />}
-      {!data ? !report.error && <Skeleton /> : mode === "off" ? (
-        <EmptyState title={t("Off")} description={fill("Elastic limits are off. Set {variable} on the manager to see what Runquill would lend, then {apply} to change runner limits.",
-          { variable: <code>RUNQUILL_ELASTIC=observe</code>, apply: <code>apply</code> })} />
-      ) : (
-        <>
-          <KeyValue label={t("Elastic limits")} rows={[
-            [t("Mode"), <>{<Badge tone={mode === "apply" ? "success" : "neutral"} dot>{t(modes[mode])}</Badge>}
-              {mode === "observe" && <span className="block-sub">{t("Decisions are recorded but runner limits are not changed.")}</span>}</>],
-            [t("Check interval"), duration(data.interval_seconds)],
-          ]} />
-          <h3>{t("Surplus per host")}</h3>
-          <DataTable className="rows-2" aria-label={t("Elastic surplus per host")} rows={data.hosts ?? []} getRowId={(host) => host.host}
-            empty={<EmptyState title={t("No hosts sampled yet.")} />} columns={[
-              { key: "host", header: t("Host"), sticky: true, width: 160, cell: (host) => (
-                <>{host.host}{host.memory_overcommitted && <span className="block-sub"><StatusBadge status="FAILED" label={t("Memory overcommitted")} /></span>}</>
-              ) },
-              { key: "cpus", header: t("Host CPUs"), align: "end", cell: (host) => number(host.cpus) },
-              { key: "surplus", header: t("Surplus CPUs"), align: "end", cell: (host) => number(round2(host.surplus_cpus)) },
-              { key: "lent", header: t("Lent CPUs"), align: "end", cell: (host) => number(round2(host.lent_cpus)) },
-              { key: "memory", header: t("Host memory"), align: "end", cell: (host) => mib(host.memory_mib) },
-              { key: "surplusMemory", header: t("Surplus memory"), align: "end", cell: (host) => mib(host.surplus_memory_mib) },
-              { key: "extra", header: t("Extra memory"), align: "end", cell: (host) => mib(host.extra_memory_mib) },
-              { key: "held", header: t("Held slots"), align: "end", cell: (host) => number(host.held_slots) },
-            ]} />
-          <h3>{t("Recent decisions")}</h3>
-          <DataTable className="rows-2" aria-label={t("Recent elastic decisions")} rows={data.decisions ?? []} getRowId={(d) => d.at + d.host + d.runner + d.resource}
-            empty={<EmptyState title={t("No decisions yet.")} />} columns={[
-              { key: "at", header: t("Time"), align: "end", width: 130, cell: (d) => timeOfDay(d.at) },
-              { key: "runner", header: t("Runner"), width: "minmax(180px, 1.5fr)", cell: (d) => <><span className="font-mono">{d.runner}</span><span className="block-sub">{d.host}</span></> },
-              { key: "resource", header: t("Resource"), width: 100, cell: (d) => t(d.resource === "memory" ? "Memory" : "CPU") },
-              { key: "change", header: t("Change"), align: "end", width: "minmax(170px, 1fr)", cell: (d) => t("{from} → {to}", { from: amount(d.resource, d.from), to: amount(d.resource, d.to) }) },
-              { key: "reason", header: t("Reason"), width: "minmax(240px, 3fr)", cell: (d) => (
-                <>{d.reason ? serverText(d.reason) : "—"}{d.forced && <span className="block-sub">{t("Reclaimed at once to keep host guarantees.")}</span>}</>
-              ) },
-              { key: "applied", header: t("Applied"), cell: (d) => d.error
-                ? <><StatusBadge status="FAILED" /><span className="block-sub">{serverText(d.error)}</span></>
-                : d.applied ? <StatusBadge status="DONE" label={t("Applied")} /> : <Badge>{t("Observed only")}</Badge> },
-            ]} />
-        </>
-      )}
-    </section>
-  );
-}
-
 /** POST /api/hosts/cordon for one host at a time; the snapshot is read again after it. */
 function useCordon() {
   const [busy, run] = useBusy<string>();
@@ -319,6 +252,32 @@ function useEnrollment() {
   return { busy, issue: (host: Host) => show(host, false), rotate: (host: Host) => show(host, true), revoke, dialog };
 }
 
+/** The host's five most recent incidents, open or resolved (GET /api/incidents?scope=host:NAME). */
+function HostIncidents({ name }: { name: string }) {
+  const loaded = useRequest<IncidentPage>("./api/incidents?" + new URLSearchParams({ scope: "host:" + name, limit: "5" }));
+  const list = loaded.data?.incidents ?? [];
+  return (
+    <section aria-labelledby="host-incidents">
+      <h3 id="host-incidents">{t("Recent incidents")}</h3>
+      {loaded.error ? <LoadError error={loaded.error} retry={loaded.reload} />
+        : !loaded.data ? <Skeleton />
+          : list.length ? (
+            <ul className="pane-list host-incidents">{list.map((incident) => (
+              <li key={incident.id}>
+                <a href={incidentHref(incident.id)}>{incidentTitle(incident)}</a>
+                <span className="block-sub">
+                  {incident.status === "open"
+                    ? <StatusDot tone={severityTone[incident.severity]} mark="shape">{t(severityLabel[incident.severity])}</StatusDot>
+                    : <StatusDot tone="neutral">{t("Resolved")}</StatusDot>}
+                  {" "}{t("Opened")} <Ago at={incident.opened_at} />
+                </span>
+              </li>
+            ))}</ul>
+          ) : <p className="text-sm text-text-hint">{t("No incidents on this host.")}</p>}
+    </section>
+  );
+}
+
 function HostPane({ name, host, cordon, enrollment }: {
   name: string; host?: Host; cordon: ReturnType<typeof useCordon>; enrollment: ReturnType<typeof useEnrollment>;
 }) {
@@ -355,6 +314,7 @@ function HostPane({ name, host, cordon, enrollment }: {
           </Notice>
         )}
         <KeyValue rows={rows} />
+        <Suspense fallback={<Skeleton variant="rect" className="host-chart-skeleton" />}><HostCharts name={name} /></Suspense>
         <section aria-labelledby="host-runners">
           <h3 id="host-runners">{t("Runners")}</h3>
           {runners.length ? (
@@ -363,6 +323,7 @@ function HostPane({ name, host, cordon, enrollment }: {
             ))}</ul>
           ) : <p className="text-sm text-text-hint">{t("No runners on this host.")}</p>}
         </section>
+        <HostIncidents name={name} />
       </div>
     );
   }
@@ -399,14 +360,20 @@ export default function Hosts({ route }: { route: Route }) {
   const hosts = fleet?.hosts ?? noHosts;
   const param = route.params.get("tab");
   const tab: Tab = tabs.includes(param as Tab) ? (param as Tab) : "hosts";
+  const view = hostView(route.params, storedHostView());
+  // v2's worker pools and elastic limits tabs are the worker pools screen now.
+  const moved = poolTabs.includes(param ?? "");
+  useEffect(() => {
+    if (moved) navigate("#/infra/pools", { replace: true });
+  }, [moved]);
   const name = route.id ?? null;
   const kubernetes = fleet?.backend === "kubernetes";
   const open = (next: string, replace = false) => navigate(format({ screen: "infra/hosts", id: next, params: route.params }), { replace });
   const navigation = useSplitViewNavigation(hosts.map((host) => host.name), name, (next) => open(next, true));
   const shown = useRef(name);
   if (name !== null) shown.current = name;
-  const poolRows = useMemo(() => pools(hosts), [hosts]);
-  const tabNames: Record<Tab, string> = { hosts: kubernetes ? "Runtime targets" : "Hosts", pools: "Worker pools", resources: "Server resources", elastic: "Elastic limits" };
+  const tabNames: Record<Tab, string> = { hosts: kubernetes ? "Runtime targets" : "Hosts", resources: "Server resources" };
+  const viewNames: Record<HostView, string> = { cards: "Cards", table: "Table" };
   const empty = <EmptyState title={t("No host observations yet.")} />;
   const cordon = useCordon();
   const enrollment = useEnrollment();
@@ -430,17 +397,21 @@ export default function Hosts({ route }: { route: Route }) {
 
   const content: Record<Tab, () => ReactNode> = {
     hosts: () => (
-      <DataTable className="rows-3" aria-label={t(tabNames.hosts)} columns={phoneColumns(hostColumns(operator ? hostMenu : undefined), { name: 0, state: 130, actions: 48 }, narrow)} rows={hosts}
-        getRowId={(host) => host.name} onRowAction={(host) => open(host.name)} onFocus={operator ? rowMenuTabs : undefined} loading={!fleet} empty={empty} />
-    ),
-    pools: () => (
       <>
-        <p className="summary-line">{t("Host capacity before the fleet slot limit applies.")}</p>
-        <DataTable className="rows-2" aria-label={t("Worker pools")} columns={poolColumns} rows={poolRows} getRowId={(pool) => pool.name} loading={!fleet} empty={empty} />
+        <div className="view-bar">
+          <SegmentedControl size="sm" aria-label={t("Layout")} value={view} onValueChange={(value) => setParams(chooseHostView(value as HostView))}
+            options={hostViews.map((value) => ({ value, label: t(viewNames[value]) }))} />
+        </div>
+        {view === "cards" ? (
+          <HostCards hosts={hosts} loading={!fleet} empty={empty} href={(host) => format({ screen: "infra/hosts", id: host, params: route.params })}
+            menu={operator ? hostMenu : undefined} current={name} />
+        ) : (
+          <DataTable className="rows-3" aria-label={t(tabNames.hosts)} columns={phoneColumns(hostColumns(operator ? hostMenu : undefined), { name: 0, state: 130, actions: 48 }, narrow)} rows={hosts}
+            getRowId={(host) => host.name} onRowAction={(host) => open(host.name)} onFocus={operator ? rowMenuTabs : undefined} loading={!fleet} empty={empty} />
+        )}
       </>
     ),
     resources: () => <Resources hosts={hosts} />,
-    elastic: () => <Elastic />,
   };
 
   return (

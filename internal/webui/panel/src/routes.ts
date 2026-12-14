@@ -26,7 +26,8 @@ const Alerts = lazy(() => import("./screens/alerts/Alerts"));
 export const screens: Screen[] = [
   { id: "", title: "Home", section: "Operations", icon: "home", role: "viewer", demo: true, timed: true, component: lazy(() => import("./screens/home/Home")) },
   { id: "jobs", title: "Jobs", section: "Operations", icon: "jobs", role: "viewer", demo: true, component: lazy(() => import("./screens/jobs/Jobs")) },
-  { id: "infra/hosts", title: "Hosts", section: "Operations", icon: "hosts", role: "viewer", demo: true, component: lazy(() => import("./screens/hosts/Hosts")) },
+  { id: "infra/hosts", title: "Hosts", section: "Operations", icon: "hosts", role: "viewer", demo: true, timed: true, component: lazy(() => import("./screens/hosts/Hosts")) },
+  { id: "infra/pools", title: "Worker pools", section: "Operations", icon: "pools", role: "viewer", demo: true, timed: true, component: lazy(() => import("./screens/pools/Pools")) },
   { id: "infra/runners", title: "Runners", section: "Operations", icon: "runners", role: "viewer", demo: true, component: lazy(() => import("./screens/runners/Runners")) },
   { id: "incidents", title: "Incidents", section: "Observability", icon: "incidents", role: "viewer", demo: true, timed: true, component: lazy(() => import("./screens/incidents/Incidents")) },
   { id: "monitor", title: "Monitoring", section: "Observability", icon: "monitor", role: "viewer", demo: true, timed: true, component: lazy(() => import("./screens/monitor/Monitor")) },
