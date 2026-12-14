@@ -52,6 +52,7 @@ type notifyChannelView struct {
 	URL             string                       `json:"url,omitempty"`
 	HeaderNames     []string                     `json:"header_names,omitempty"`
 	QuietHours      *notifyQuietHours            `json:"quiet_hours,omitempty"`
+	Digest          *notifyDigestSettings        `json:"digest,omitempty"`
 	Secrets         map[string]notifySecretState `json:"secrets"`
 	// NeedsSecret is set when a required secret is missing, as after
 	// restoring an unsealed backup, which leaves secrets out.
@@ -68,7 +69,7 @@ func notifyChannelViewOf(t *notifyTarget) notifyChannelView {
 	view := notifyChannelView{ID: t.id, Name: t.name, Kind: t.kind, Enabled: t.enabled, ReadOnly: t.kind == notifyKindEnv,
 		Locale: s.Locale, Detail: s.Detail, MinSeverity: s.MinSeverity, Kinds: slices.Clone(s.Kinds), Format: s.Format,
 		ThreadID: s.ThreadID, MentionRole: s.MentionRole, ChatID: s.ChatID, MessageThreadID: s.MessageThreadID, URL: s.URL,
-		QuietHours:  s.QuietHours,
+		QuietHours: s.QuietHours, Digest: s.Digest,
 		HeaderNames: slices.Clone(t.headerNames), Secrets: maps.Clone(t.secretState), NeedsSecret: len(t.missing) > 0}
 	if view.Kinds == nil {
 		view.Kinds = []string{}
@@ -87,25 +88,26 @@ func notifyChannelViewOf(t *notifyTarget) notifyChannelView {
 // an empty value keeps the stored one. headers replaces the extra webhook
 // headers when present, and {} removes them.
 type notifyChannelRequest struct {
-	Name                string            `json:"name"`
-	Kind                string            `json:"kind"`
-	Enabled             *bool             `json:"enabled"`
-	Locale              string            `json:"locale"`
-	Detail              string            `json:"detail"`
-	MinSeverity         string            `json:"min_severity"`
-	Kinds               []string          `json:"kinds"`
-	Format              string            `json:"format"`
-	ThreadID            string            `json:"thread_id"`
-	MentionRole         string            `json:"mention_role"`
-	ChatID              string            `json:"chat_id"`
-	MessageThreadID     int64             `json:"message_thread_id"`
-	URL                 string            `json:"url"`
-	WebhookURL          string            `json:"webhook_url"`
-	BotToken            string            `json:"bot_token"`
-	SigningSecret       string            `json:"signing_secret"`
-	RotateSigningSecret bool              `json:"rotate_signing_secret"`
-	Headers             map[string]string `json:"headers"`
-	QuietHours          *notifyQuietHours `json:"quiet_hours"`
+	Name                string                `json:"name"`
+	Kind                string                `json:"kind"`
+	Enabled             *bool                 `json:"enabled"`
+	Locale              string                `json:"locale"`
+	Detail              string                `json:"detail"`
+	MinSeverity         string                `json:"min_severity"`
+	Kinds               []string              `json:"kinds"`
+	Format              string                `json:"format"`
+	ThreadID            string                `json:"thread_id"`
+	MentionRole         string                `json:"mention_role"`
+	ChatID              string                `json:"chat_id"`
+	MessageThreadID     int64                 `json:"message_thread_id"`
+	URL                 string                `json:"url"`
+	WebhookURL          string                `json:"webhook_url"`
+	BotToken            string                `json:"bot_token"`
+	SigningSecret       string                `json:"signing_secret"`
+	RotateSigningSecret bool                  `json:"rotate_signing_secret"`
+	Headers             map[string]string     `json:"headers"`
+	QuietHours          *notifyQuietHours     `json:"quiet_hours"`
+	Digest              *notifyDigestSettings `json:"digest"`
 }
 
 // resolve validates the request for a channel of kind with the stored
@@ -118,7 +120,8 @@ func (in notifyChannelRequest) resolve(kind string, stored map[string]string) (s
 	}
 	settings := notifyChannelSettings{Locale: in.Locale, Detail: in.Detail, MinSeverity: in.MinSeverity, Kinds: in.Kinds,
 		Format: in.Format, ThreadID: strings.TrimSpace(in.ThreadID), MentionRole: strings.TrimSpace(in.MentionRole),
-		ChatID: in.ChatID, MessageThreadID: in.MessageThreadID, URL: in.URL, QuietHours: in.QuietHours}
+		ChatID: in.ChatID, MessageThreadID: in.MessageThreadID, URL: in.URL, QuietHours: in.QuietHours,
+		Digest: in.Digest}
 	if !slices.Contains(notifyChannelKinds, kind) {
 		return "", settings, nil, "", errNotifyChannelKind
 	}

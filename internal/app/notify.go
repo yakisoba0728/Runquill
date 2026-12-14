@@ -515,7 +515,7 @@ func newNotifier(cfg notifyConfig) (*notifier, error) {
 		}
 		return nil, err
 	}
-	if _, err := n.db.ExecContext(start, notifySchema+incidentSchema+alertSchema+alertSilenceSchema+notifyHeldSchema); err != nil {
+	if _, err := n.db.ExecContext(start, notifySchema+incidentSchema+alertSchema+alertSilenceSchema+notifyHeldSchema+notifyDigestSchema); err != nil {
 		return fail(fmt.Errorf("create notification tables: %w", err))
 	}
 	if cfg.URL != "" {

@@ -219,7 +219,7 @@ func (n *notifier) flushHeld(ctx context.Context, now time.Time) error {
 	}
 	for _, channel := range channels {
 		t := n.target(channel)
-		if t != nil && t.quietAt(now) {
+		if t != nil && (t.quietAt(now) || t.settings.Digest != nil) {
 			continue
 		}
 		msgs, err := n.takeHeld(ctx, channel)

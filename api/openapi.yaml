@@ -1821,6 +1821,17 @@ components:
         last4:
           type: string
           description: The last four characters, shown only for secrets of 12 characters or more.
+    NotifyDigest:
+      type: object
+      required: [at]
+      description: Sends a daily digest at a local time with the last day's jobs and success rate, wait p95, incidents opened and resolved, cost when rates are set, the three repositories that waited longest, and the messages quiet hours held back. The day runs from the previous digest time on the wall clock, so it lasts 23 or 25 hours across a DST change. Leave it out for none.
+      properties:
+        at:
+          type: string
+          description: HH:MM in the time zone.
+        timezone:
+          type: string
+          description: IANA time zone name such as Asia/Seoul; UTC when empty.
     NotifyQuietHours:
       type: object
       required: [from, to]
@@ -1898,6 +1909,8 @@ components:
             type: string
         quiet_hours:
           $ref: '#/components/schemas/NotifyQuietHours'
+        digest:
+          $ref: '#/components/schemas/NotifyDigest'
         secrets:
           type: object
           description: Each secret of the channel, keyed webhook_url, bot_token, signing_secret or url. Values are never returned.
@@ -2270,6 +2283,8 @@ components:
           description: Signed webhook URL, https or http to a loopback host.
         quiet_hours:
           $ref: '#/components/schemas/NotifyQuietHours'
+        digest:
+          $ref: '#/components/schemas/NotifyDigest'
         webhook_url:
           type: string
           writeOnly: true

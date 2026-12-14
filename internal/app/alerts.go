@@ -474,6 +474,9 @@ func (w *alertWatch) check(ctx context.Context, now time.Time) {
 	for _, ev := range events {
 		n.Notify(ev)
 	}
+	if err := w.digests(ctx, now); err != nil && ctx.Err() == nil {
+		slog.Warn("send daily digests", "error", err)
+	}
 }
 
 // rate reports github_rate_low while the lowest share of the rate limit seen since the last check is under the rule's ratio.

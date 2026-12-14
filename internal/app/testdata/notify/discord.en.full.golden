@@ -178,3 +178,22 @@ User-Agent: runquill
   ]
 }
 
+POST https://discord.com/api/webhooks/123/discord-secret?thread_id=998877665544332211&wait=true
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "allowed_mentions": {
+    "parse": []
+  },
+  "embeds": [
+    {
+      "color": 3051770,
+      "description": "Jobs: 120, 97.5% succeeded\nWait p95: 2m\nIncidents: 3 opened, 2 resolved\nCost: 12.50 USD\nLongest waits \\(p95\\): acme/app 5m\n\nHeld during quiet hours: 1\n🟠 \\[warning\\] Runner capacity saturated — 95% of runner slots have been in use for 20m while 12 jobs wait \\(threshold 90%\\).",
+      "fields": [],
+      "timestamp": "2026-12-01T12:30:00Z",
+      "title": "🔵 Daily digest: 2026-12-01 21:30 KST"
+    }
+  ]
+}
+

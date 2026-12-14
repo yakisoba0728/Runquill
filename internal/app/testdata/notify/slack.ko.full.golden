@@ -243,6 +243,31 @@ Content-Type: application/json
 User-Agent: runquill
 
 {
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "🔵 일간 요약: 2026-12-01 21:30 KST",
+        "type": "plain_text"
+      },
+      "type": "header"
+    },
+    {
+      "text": {
+        "text": "작업: 120개, 성공률 97.5%\n대기 p95: 2분\n인시던트: 3건 열림, 2건 해결\n비용: 12.50 USD\n대기가 가장 긴 저장소(p95): acme/app 5분\n\n조용한 시간에 보류한 알림: 1\n🟠 [warning] 러너 용량 포화 — 러너 슬롯의 95%를 20분째 쓰고 있고 작업 12개가 기다립니다(기준 90%).",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    }
+  ],
+  "text": "🔵 [info] 일간 요약: 2026-12-01 21:30 KST\n작업: 120개, 성공률 97.5%\n대기 p95: 2분\n인시던트: 3건 열림, 2건 해결\n비용: 12.50 USD\n대기가 가장 긴 저장소(p95): acme/app 5분\n\n조용한 시간에 보류한 알림: 1\n🟠 [warning] 러너 용량 포화 — 러너 슬롯의 95%를 20분째 쓰고 있고 작업 12개가 기다립니다(기준 90%)."
+}
+
+POST https://hooks.slack.com/services/T000/B000/slack-secret
+Content-Type: application/json
+User-Agent: runquill
+
+{
   "text": "🔴 [critical] 호스트 오프라인: builder-1\n이 호스트의 러너 목록을 읽지 못했습니다. 다시 응답할 때까지 러너 슬롯을 그대로 잡아 둡니다.\n\u003chttps://runquill.example.com/#/incidents/7|패널에서 보기\u003e"
 }
 
@@ -276,5 +301,13 @@ User-Agent: runquill
 
 {
   "text": "🔴 [critical] 알림 3건\n🔴 [critical] 호스트 오프라인: builder-1 — 이 호스트의 러너 목록을 읽지 못했습니다. 다시 응답할 때까지 러너 슬롯을 그대로 잡아 둡니다.\n🟠 [warning] 작업 실패: acme/app — Runquill이 작업 \"build \u0026amp; test \u0026lt;linux\u0026gt;\"(42)을(를) 실패로 기록했습니다: not started within 24 hours; last error: docker: Error response from daemon: pull access denied for \"ghcr.io/acme/runner\" \u0026lt;img\u0026gt;\n✅ [resolved] 호스트 복구: builder-1 — 호스트가 다시 응답합니다. 28분 동안 열려 있었습니다."
+}
+
+POST https://hooks.slack.com/services/T000/B000/slack-secret
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "text": "🔵 [info] 일간 요약: 2026-12-01 21:30 KST\n작업: 120개, 성공률 97.5%\n대기 p95: 2분\n인시던트: 3건 열림, 2건 해결\n비용: 12.50 USD\n대기가 가장 긴 저장소(p95): acme/app 5분\n\n조용한 시간에 보류한 알림: 1\n🟠 [warning] 러너 용량 포화 — 러너 슬롯의 95%를 20분째 쓰고 있고 작업 12개가 기다립니다(기준 90%)."
 }
 

@@ -220,3 +220,73 @@ X-Team: ci
   ]
 }
 
+POST https://hooks.example.com/runquill
+Content-Type: application/json
+User-Agent: runquill
+X-Runquill-Delivery: 5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b
+X-Runquill-Event: digest
+X-Runquill-Signature: sha256=d3f5a026d8ebe796dbf2c0851c6c2a4d5192ca86bd11300b7fcbfea6edaea2b3
+X-Runquill-Timestamp: 1796119200
+X-Team: ci
+
+{
+  "schema": "runquill.event.v1",
+  "delivery": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
+  "event": "digest",
+  "kind": "digest",
+  "severity": "info",
+  "resolved": false,
+  "scope": "",
+  "title": "일간 요약: 2026-12-01 21:30 KST",
+  "summary": "작업: 120개, 성공률 97.5%\n대기 p95: 2분\n인시던트: 3건 열림, 2건 해결\n비용: 12.50 USD\n대기가 가장 긴 저장소(p95): acme/app 5분\n\n조용한 시간에 보류한 알림: 1\n🟠 [warning] 러너 용량 포화 — 러너 슬롯의 95%를 20분째 쓰고 있고 작업 12개가 기다립니다(기준 90%).",
+  "occurred_at": "2026-12-01T12:30:00Z",
+  "data": {},
+  "digest": {
+    "from": "2026-11-30T12:30:00Z",
+    "to": "2026-12-01T12:30:00Z",
+    "timezone": "Asia/Seoul",
+    "jobs": 120,
+    "success_rate": 0.975,
+    "wait_p95_seconds": 130,
+    "incidents_opened": 3,
+    "incidents_resolved": 2,
+    "cost": 12.5,
+    "currency": "USD",
+    "slow_repositories": [
+      {
+        "repository": "acme/app",
+        "jobs": 80,
+        "wait_p95_seconds": 300
+      }
+    ],
+    "held": 1
+  },
+  "held": [
+    {
+      "schema": "runquill.event.v1",
+      "delivery": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+      "event": "capacity_saturated",
+      "kind": "capacity_saturated",
+      "severity": "warning",
+      "resolved": false,
+      "scope": "",
+      "title": "러너 용량 포화",
+      "summary": "러너 슬롯의 95%를 20분째 쓰고 있고 작업 12개가 기다립니다(기준 90%).",
+      "occurred_at": "2026-12-01T11:30:00Z",
+      "url": "https://runquill.example.com/#/incidents/9",
+      "incident": {
+        "id": 9,
+        "occurrences": 1,
+        "flapping": false,
+        "opened_at": "2026-12-01T11:30:00Z"
+      },
+      "data": {
+        "waiting_seconds": 1200,
+        "value": 0.95,
+        "limit": 0.9,
+        "count": 12
+      }
+    }
+  ]
+}
+

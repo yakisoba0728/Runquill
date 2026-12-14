@@ -178,3 +178,22 @@ User-Agent: runquill
   ]
 }
 
+POST https://discord.com/api/webhooks/123/discord-secret?thread_id=998877665544332211&wait=true
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "allowed_mentions": {
+    "parse": []
+  },
+  "embeds": [
+    {
+      "color": 3051770,
+      "description": "작업: 120개, 성공률 97.5%\n대기 p95: 2분\n인시던트: 3건 열림, 2건 해결\n비용: 12.50 USD\n대기가 가장 긴 저장소\\(p95\\): acme/app 5분\n\n조용한 시간에 보류한 알림: 1\n🟠 \\[warning\\] 러너 용량 포화 — 러너 슬롯의 95%를 20분째 쓰고 있고 작업 12개가 기다립니다\\(기준 90%\\).",
+      "fields": [],
+      "timestamp": "2026-12-01T12:30:00Z",
+      "title": "🔵 일간 요약: 2026-12-01 21:30 KST"
+    }
+  ]
+}
+

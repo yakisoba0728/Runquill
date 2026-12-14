@@ -1103,6 +1103,7 @@ const words = {
   "Choose info, warning or critical as the minimum severity.": "최소 심각도는 info, warning, critical 중에서 고르세요.",
   "Choose event kinds from the incident kinds Runquill reports, such as queue_stalled or host_offline.": "이벤트 종류는 Runquill이 보고하는 인시던트 종류(예: queue_stalled, host_offline) 중에서 고르세요.",
   "Set quiet hours with days such as mon-fri, from and to as HH:MM, and an IANA time zone such as Asia/Seoul.": "조용한 시간은 mon-fri 같은 요일, HH:MM 형식의 from과 to, Asia/Seoul 같은 IANA 시간대로 지정하세요.",
+  "Set the daily digest time as HH:MM with an IANA time zone such as Asia/Seoul.": "일간 요약 시각은 HH:MM 형식과 Asia/Seoul 같은 IANA 시간대로 지정하세요.",
   "Choose blocks or text as the Slack format.": "Slack 형식은 blocks나 text로 고르세요.",
   "Enter Discord thread and role IDs as numbers.": "Discord 스레드 ID와 역할 ID는 숫자로 입력하세요.",
   "Enter a Telegram chat ID such as -1001234567890 or @channelname, and a positive topic ID.": "Telegram 채팅 ID는 -1001234567890이나 @channelname 형식으로, 토픽 ID는 양수로 입력하세요.",

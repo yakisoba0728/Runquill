@@ -19,7 +19,7 @@ var updateGolden = flag.Bool("update", false, "rewrite the golden files under te
 
 // notifyGoldenMessages are a flapping critical incident, its recovery, a
 // one-shot failure whose reason holds raw error text and markup, a measured
-// problem, and a batch of the first three.
+// problem, a batch of the first three, and a daily digest.
 func notifyGoldenMessages() []notifyMessage {
 	at := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
 	offline := newNotifyMessage(notifyEvent{Kind: notifyHostOffline, Host: "builder-1", Time: at})
@@ -37,7 +37,13 @@ func notifyGoldenMessages() []notifyMessage {
 		Waiting: 20 * time.Minute, Time: at.Add(2 * time.Hour)})
 	saturated.attach(incidentRef{ID: 9, Occurrences: 1, OpenedAt: at.Add(2 * time.Hour), Opened: true}, "https://runquill.example.com")
 	saturated.Delivery = "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f"
-	return []notifyMessage{offline, recovered, failed, saturated, newBatchMessage([]notifyMessage{offline, failed, recovered})}
+	rate, cost := 0.975, 12.5
+	digest := notifyMessage{Event: notifyDigestKind, Kind: string(notifyDigestKind), Severity: severityInfo, Time: at.Add(3 * time.Hour),
+		Delivery: "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b", Batch: []notifyMessage{saturated},
+		Digest: &notifyDigest{From: at.Add(-21 * time.Hour), To: at.Add(3 * time.Hour), Timezone: "Asia/Seoul", Jobs: 120,
+			SuccessRate: &rate, WaitP95Seconds: 130, IncidentsOpened: 3, IncidentsResolved: 2, Cost: &cost, Currency: "USD", Held: 1,
+			SlowRepositories: []notifyDigestRepository{{Repository: "acme/app", Jobs: 80, WaitP95Seconds: 300}}}}
+	return []notifyMessage{offline, recovered, failed, saturated, newBatchMessage([]notifyMessage{offline, failed, recovered}), digest}
 }
 
 // renderNotifyGolden writes each request a channel renders: method, URL,

@@ -82,6 +82,7 @@ var (
 	errNotifyDetail        = errors.New("Choose full or codes as the channel detail level.")
 	errNotifySeverity      = errors.New("Choose info, warning or critical as the minimum severity.")
 	errNotifyEventKind     = errors.New("Choose event kinds from the incident kinds Runquill reports, such as queue_stalled or host_offline.")
+	errNotifyDigest        = errors.New("Set the daily digest time as HH:MM with an IANA time zone such as Asia/Seoul.")
 	errNotifyQuietHours    = errors.New("Set quiet hours with days such as mon-fri, from and to as HH:MM, and an IANA time zone such as Asia/Seoul.")
 	errNotifySlackFormat   = errors.New("Choose blocks or text as the Slack format.")
 	errNotifyDiscordID     = errors.New("Enter Discord thread and role IDs as numbers.")
@@ -131,6 +132,8 @@ type notifyChannelSettings struct {
 	URL             string   `json:"url,omitempty"`
 	// QuietHours hold back all but critical messages for the next digest.
 	QuietHours *notifyQuietHours `json:"quiet_hours,omitempty"`
+	// Digest sends a daily summary at a local time.
+	Digest *notifyDigestSettings `json:"digest,omitempty"`
 }
 
 // validate checks the settings shared by every kind and fills in defaults.
@@ -166,9 +169,14 @@ func (s *notifyChannelSettings) validate(kind string) error {
 			return errNotifyQuietHours
 		}
 	}
+	if s.Digest != nil {
+		if _, _, err := s.Digest.compile(); err != nil {
+			return errNotifyDigest
+		}
+	}
 	// Each kind keeps only its own settings.
 	keep := notifyChannelSettings{Locale: s.Locale, Detail: s.Detail, MinSeverity: s.MinSeverity, Kinds: s.Kinds,
-		QuietHours: s.QuietHours}
+		QuietHours: s.QuietHours, Digest: s.Digest}
 	switch kind {
 	case notifyKindSlack:
 		keep.Format = s.Format
@@ -655,6 +663,9 @@ type notifyWebhookEvent struct {
 	URL        string                 `json:"url,omitempty"`
 	Incident   *notifyWebhookIncident `json:"incident,omitempty"`
 	Data       notifyWebhookData      `json:"data"`
+	// Digest and Held are set on a daily digest: its figures and the messages quiet hours held back.
+	Digest *notifyDigest        `json:"digest,omitempty"`
+	Held   []notifyWebhookEvent `json:"held,omitempty"`
 }
 
 type notifyWebhookIncident struct {
@@ -707,7 +718,14 @@ type notifyWebhookBatch struct {
 
 func (c *webhookChannel) Render(msg notifyMessage, locale string) (*http.Request, error) {
 	var document any = c.event(msg, locale)
-	if len(msg.Batch) > 0 {
+	if msg.Digest != nil {
+		event := c.event(msg, locale)
+		event.Digest = msg.Digest
+		for _, item := range msg.Batch {
+			event.Held = append(event.Held, c.event(item, locale))
+		}
+		document = event
+	} else if len(msg.Batch) > 0 {
 		batch := notifyWebhookBatch{Schema: notifyWebhookBatchSchema, Delivery: msg.Delivery, Event: string(notifyBatchKind),
 			Severity: msg.Severity, Resolved: msg.Resolved, Title: msg.text(locale, c.detail).Title,
 			OccurredAt: msg.Time.UTC().Format(time.RFC3339), Events: make([]notifyWebhookEvent, 0, len(msg.Batch))}
