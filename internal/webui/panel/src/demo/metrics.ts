@@ -1,5 +1,6 @@
-// Sample time series and incidents for the sample panel: GET /api/metrics/catalog, /api/metrics/query, /api/incidents
-// and /api/incidents/{id}, in the server's shapes (metrics_api.go, incidents.go).
+// Sample time series, incidents and notifications for the sample panel: GET /api/metrics/catalog, /api/metrics/query,
+// /api/incidents, /api/incidents/{id}, /api/notify/channels, /api/notify/deliveries and /api/silences, in the server's
+// shapes (metrics_api.go, incidents.go, notify_api.go, alert_silences.go). Nothing is ever sent.
 //
 // Every value is a function of the series, its scope and the minute it describes, so the charts stay the same when they
 // are read again and only grow at the right edge. Points exist for the last 7 days only, as if the manager was installed
@@ -278,7 +279,8 @@ function metricsCatalog() {
 const iso = (seconds: number) => new Date(seconds * 1000).toISOString();
 
 interface SampleIncident { id: number; kind: Incident["kind"]; scope: string; severity: Incident["severity"]; title: string; opened: number;
-  last?: number; resolved?: number; occurrences?: number; flapping?: boolean; acked?: number; detail: Incident["detail"] }
+  last?: number; resolved?: number; occurrences?: number; flapping?: boolean; acked?: number; detail: Incident["detail"];
+  notes?: { at: number; body: string }[] }
 
 function incidentsFor(): SampleIncident[] {
   const now = Date.now() / 1000;
@@ -287,24 +289,29 @@ function incidentsFor(): SampleIncident[] {
     { id: 31, kind: "queue_stalled", scope: "", severity: "warning", title: "Queue stalled", opened: ago(5.6 * 86400), resolved: ago(5.6 * 86400 - 1140),
       detail: { event: "queue_stalled", waiting_seconds: 742, threshold_seconds: 600 } },
     { id: 34, kind: "host_offline", scope: "host:builder-east", severity: "critical", title: "Host offline", opened: ago(3.2 * 86400),
-      resolved: ago(3.2 * 86400 - 480), occurrences: 2, flapping: true, acked: ago(3.2 * 86400 - 120), detail: { event: "host_offline", host: "builder-east" } },
+      resolved: ago(3.2 * 86400 - 480), occurrences: 2, flapping: true, acked: ago(3.2 * 86400 - 120), detail: { event: "host_offline", host: "builder-east" },
+      notes: [{ at: ago(3.2 * 86400 - 300), body: "Switch port flapping in rack 2. Moved the uplink; watching it." }] },
     { id: 37, kind: "job_failed", scope: "repo:garden-lab/pattern-kit", severity: "warning", title: "Job failed", opened: ago(1.4 * 86400),
       resolved: ago(1.4 * 86400 - 3600), detail: { event: "job_failed", repository: "garden-lab/pattern-kit", job: "lint", job_id: 4819,
         reason: "cancelled by @garden-admin" } },
     { id: 39, kind: "backup_failed", scope: "", severity: "critical", title: "Scheduled backup failed", opened: ago(26 * 3600), resolved: ago(26 * 3600 - 3600 * 1.5),
-      acked: ago(26 * 3600 - 600), detail: { event: "backup_failed", reason: "upload to s3.example.com timed out" } },
+      acked: ago(26 * 3600 - 600), detail: { event: "backup_failed", reason: "upload to s3.example.com timed out" },
+      notes: [{ at: ago(26 * 3600 - 900), body: "Object storage maintenance window. The next scheduled run should pass." },
+        { at: ago(26 * 3600 - 3600 * 1.6), body: "Confirmed: the next run uploaded fine." }] },
   ];
   if (scenario === "first") {
     return [...past, { id: 42, kind: "job_failed", scope: "repo:garden-lab/forecast", severity: "warning", title: "Job failed", opened: ago(24),
       detail: { event: "job_failed", repository: "garden-lab/forecast", job: "forecast", job_id: 4825,
-        reason: "The container engine reported an out-of-memory kill. Check the worker pool memory limit." } }];
+        reason: "The container engine reported an out-of-memory kill. Check the worker pool memory limit." },
+      notes: [{ at: ago(12), body: "Same memory spike as last week. Raising the default pool limit to 6 GiB." }] }];
   }
   if (scenario === "missed") {
     return [...past, { id: 41, kind: "github_unreachable", scope: "", severity: "critical", title: "GitHub unreachable", opened: ago(3 * 3600 + 400),
       resolved: ago(3 * 3600), detail: { event: "github_unreachable", reason: "webhook deliveries stopped; polling took over", waiting_seconds: 400 } }];
   }
   return [...past, { id: 43, kind: "host_offline", scope: "host:builder-west", severity: "critical", title: "Host offline", opened: ago(1260),
-    detail: { event: "host_offline", host: "builder-west" } }];
+    acked: ago(1080), detail: { event: "host_offline", host: "builder-west" },
+    notes: [{ at: ago(1000), body: "Power cycled builder-west from the console; waiting for it to boot." }] }];
 }
 
 function incidentsOpenAt(at: number) {
@@ -341,22 +348,69 @@ function incidents(params: URLSearchParams) {
   const until = Number(params.get("until") || Infinity);
   const before = Number(params.get("before") || Infinity);
   const limit = Math.min(200, Math.max(1, Number(params.get("limit") || 50)));
+  const severity = params.get("severity");
+  const kind = params.get("kind");
+  const scope = params.get("scope");
   const list = incidentsFor()
     .filter((incident) => (!status || (status === "open") === !incident.resolved) && (incident.resolved ?? Infinity) >= since &&
-      incident.opened <= until && incident.id < before)
+      incident.opened <= until && incident.id < before && (!severity || incident.severity === severity) && (!kind || incident.kind === kind) &&
+      (!scope || incident.scope === scope))
     .sort((a, b) => b.opened - a.opened || b.id - a.id);
   const page = list.slice(0, limit);
   return { incidents: page.map(full), ...(list.length > limit ? { next: page[page.length - 1].id } : {}) };
 }
 
-const seriesOfKind: Record<Incident["kind"], string[]> = {
+// The series each kind names (incidentKinds in notify_message.go).
+const seriesOfKind: Record<string, string[]> = {
   queue_stalled: ["queue.oldest_wait", "queue.ready", "slots.used"], host_offline: ["hosts.offline", "slots.reserved"],
-  job_failed: ["jobs.finished"], backup_failed: [], github_unreachable: ["github.rate_remaining"],
+  job_failed: ["jobs.finished"], github_unreachable: ["github.rate_remaining"], launch_failing: ["queue.retry", "runners.running"],
+  job_oom: ["jobs.finished.failure"], capacity_saturated: ["slots.used", "slots.limit", "queue.ready", "queue.oldest_wait"],
+  warm_target_unmet: ["runners.warm_idle"], github_rate_low: ["github.rate_remaining"], job_conclusion: ["jobs.finished.failure"],
 };
+
+const admin = { id: 583231, login: "garden-admin" };
 
 function incident(id: number) {
   const found = incidentsFor().find((candidate) => candidate.id === id);
-  return found ? { ...full(found), notes: [], series: seriesOfKind[found.kind] } : undefined;
+  if (!found) return undefined;
+  const notes = (found.notes ?? []).map((note, i) => ({ id: found.id * 10 + i, author: admin.id, author_login: admin.login, at: iso(note.at), body: note.body }));
+  return { ...full(found), notes, series: seriesOfKind[found.kind] ?? [] };
+}
+
+// Deliveries: what each incident sent to the two channels. The Slack channel takes warnings and above, the webhook
+// channel critical host, GitHub and backup incidents. The webhook failed once, for the backup incident, long ago enough
+// that the status band stays calm.
+function deliveries(params: URLSearchParams) {
+  const rows: Record<string, unknown>[] = [];
+  let id = 900;
+  for (const each of incidentsFor().sort((a, b) => a.opened - b.opened)) {
+    const sends = [{ at: each.opened, event: each.kind }, ...(each.resolved && !["job_failed"].includes(each.kind) ? [{ at: each.resolved, event: each.kind + "_recovered" }] : [])];
+    for (const send of sends) {
+      const channels = [1, ...(each.severity === "critical" ? [2] : [])];
+      for (const channel of channels) {
+        const failed = channel === 2 && each.id === 39 && send.event === each.kind;
+        rows.push({
+          id: ++id, delivery: "00000000-0000-4000-8000-" + String(id).padStart(12, "0"), channel, event: send.event, kind: each.kind,
+          severity: each.severity, incident: each.id, status: failed ? "failed" : "sent", attempts: failed ? 3 : 1,
+          response_code: failed ? 502 : channel === 1 ? 200 : 204, duration_ms: failed ? 10000 : 180 + (id % 7) * 40,
+          ...(failed ? { error: "webhook answered 502 Bad Gateway" } : {}),
+          created_at: iso(send.at + 1), updated_at: iso(send.at + (failed ? 34 : 2)),
+        });
+      }
+    }
+  }
+  const status = params.get("status");
+  const channel = params.get("channel");
+  const limit = Math.min(200, Math.max(1, Number(params.get("limit") || 50)));
+  const list = rows.reverse().filter((row) => (!status || row.status === status) && (channel === null || row.channel === Number(channel)));
+  return { deliveries: list.slice(0, limit), ...(list.length > limit ? { next: list[limit - 1].id } : {}) };
+}
+
+// GET /api/silences: one silence in force, for a flaky repository's failures.
+function silences() {
+  const now = Math.floor(Date.now() / 1000);
+  return [{ id: 5, kind: "job_failed", host: "", pool: "", repository: "garden-lab/pattern-kit", comment: "Flaky lint job; fix in review.",
+    ends_at: iso(now + 5400), created_by: admin.id, created_at: iso(now - 1800) }];
 }
 
 // GET /api/notify/channels: the environment URL and a Slack channel.
@@ -383,6 +437,8 @@ export function metricsAnswer(path: string, params: URLSearchParams): unknown {
   if (path === "/api/metrics/catalog") return metricsCatalog();
   if (path === "/api/incidents") return incidents(params);
   if (path === "/api/notify/channels") return notifyChannels();
+  if (path === "/api/notify/deliveries") return deliveries(params);
+  if (path === "/api/silences") return silences();
   const one = /^\/api\/incidents\/(\d+)$/.exec(path);
   if (one) return incident(Number(one[1])) ?? null;
   return undefined;
