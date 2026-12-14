@@ -19,11 +19,18 @@ no_install=false
 prepare_only=false
 no_docker=false
 no_tailscale=false
+# The oldest release this installer installs, and upgrades to or from.
+oldest_release=v0.5.0
+# The last release whose installer still upgrades installs older than oldest_release.
+bridge_release=v0.7.1
 
 # Docker's published signing keys (https://docs.docker.com/engine/install/).
 docker_apt_fingerprint=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
 docker_rpm_fingerprint=060A61C51B558A7F742B77AAC52FEB6B621E9F35
 docker_packages='docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin'
+# SHA256 of https://tailscale.com/install.sh, computed on 2026-12-14. The script runs only when
+# it matches. After checking a newer script yourself, pass its hash in RUNQUILL_TAILSCALE_SCRIPT_SHA256.
+tailscale_script_sha256=${RUNQUILL_TAILSCALE_SCRIPT_SHA256:-361bef21cb4bd5d6a5d09d00863231dec9da07a0d17a8cd9f39bc55e62628558}
 # Only the offline installer tests set this; it prefixes /etc, /proc, /run and /sys reads.
 sysroot=${RUNQUILL_INSTALL_SYSROOT:-}
 
@@ -65,7 +72,9 @@ host. The browser setup can also install and connect Tailscale for webhooks.
   -h, --help                 Show this help.
 
 The installer asks once before changing the host. Tailscale sign-in requires
-a terminal and account approval. Polling works without Tailscale.
+a terminal and account approval. Polling works without Tailscale. Tailscale's
+install script runs only when its SHA256 matches the pinned value, or the value
+in RUNQUILL_TAILSCALE_SCRIPT_SHA256.
 EOF_USAGE
 }
 
@@ -98,6 +107,17 @@ image_repository() {
     *:*) image_ref=${image_ref%:*} ;;
     esac
     printf '%s' "$image_ref"
+}
+
+# release_before TAG FLOOR succeeds when TAG is a release tag older than FLOOR (vX.Y.Z).
+release_before() {
+    awk -v tag="$1" -v floor="$2" 'BEGIN {
+        if (tag !~ /^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$/) exit 1
+        split(substr(tag, 2), a, /[.-]/)
+        split(substr(floor, 2), b, /[.-]/)
+        for (i = 1; i <= 3; i++) if (a[i] + 0 != b[i] + 0) exit !(a[i] + 0 < b[i] + 0)
+        exit !index(tag, "-")
+    }'
 }
 
 original_args=
@@ -139,6 +159,9 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
+if release_before "$tag" "$oldest_release"; then
+    fail "This installer supports Runquill $oldest_release and later. For $tag, use the installer from that release: $repo/releases/download/$tag/install.sh"
+fi
 if [ -n "$runner_group_id" ] && [ -z "$organization" ]; then
     printf '%s\n' '--runner-group-id requires --organization.' >&2
     exit 2
@@ -862,7 +885,7 @@ plan_tailscale() {
         esac
     elif [ "$systemd" = true ] || [ "$openrc" = true ]; then
         case $pkg_manager in apt-get|dnf|yum|apk|zypper)
-            tailscale_plan='Install Tailscale from tailscale.com, enable its service at boot, and offer browser sign-in.'
+            tailscale_plan='Install Tailscale with the tailscale.com install script if it matches the pinned SHA256, enable its service at boot, and offer browser sign-in.'
             ;;
         esac
     fi
@@ -873,6 +896,16 @@ prepare_tailscale() {
         ts_tmp=$(mktemp -d "$temp_root/runquill-tailscale.XXXXXX") || return 1
         curl --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 30 \
             -fsSL https://tailscale.com/install.sh -o "$ts_tmp/install.sh" || return 1
+        ts_sum=$(sha256sum "$ts_tmp/install.sh") || return 1
+        ts_sum=${ts_sum%% *}
+        if [ "$ts_sum" != "$tailscale_script_sha256" ]; then
+            item warn Tailscale 'the tailscale.com install script did not match the pinned SHA256 and was not run'
+            printf '        Received %s, expected %s.\n' "$ts_sum" "$tailscale_script_sha256"
+            printf '%s\n' '        Install Tailscale yourself (https://tailscale.com/download/linux) and rerun the installer,' \
+                '        or rerun with --no-tailscale. To run a newer script you have checked, set' \
+                '        RUNQUILL_TAILSCALE_SCRIPT_SHA256 to its SHA256.'
+            return 1
+        fi
         run_root sh "$ts_tmp/install.sh" || return 1
     fi
     state=$(tailscale_state)
@@ -1025,6 +1058,17 @@ if [ "$upgrade" = true ]; then
     if [ ! -f "$directory/runquill" ] || [ -L "$directory/runquill" ]; then
         fail "No Runquill install found in $directory. Pass the existing install with --dir."
     fi
+    installed_tag=$("$directory/runquill" --version </dev/null 2>/dev/null) || installed_tag=
+    if release_before "$installed_tag" "$oldest_release"; then
+        directory=$(cd "$directory" && pwd)
+        printf 'runquill install: The install in %s runs Runquill %s. This installer upgrades from %s or later.\n' \
+            "$directory" "$installed_tag" "$oldest_release" >&2
+        printf 'Upgrade to %s with its installer first, restart the manager as it explains, then rerun this installer:\n' \
+            "$bridge_release" >&2
+        printf '  curl -fsSL -o install-%s.sh %s/releases/download/%s/install.sh\n' "$bridge_release" "$repo" "$bridge_release" >&2
+        printf '  sh install-%s.sh --upgrade --version %s --dir %s\n' "$bridge_release" "$bridge_release" "$(quote "$directory")" >&2
+        exit 1
+    fi
 fi
 
 umask 077
@@ -1163,10 +1207,6 @@ done
 printf 'Runquill %s is in %s\n' "$tag" "$(pwd)"
 if [ "$download_only" = true ]; then exit 0; fi
 if [ "$wizard" = true ]; then
-    if [ ! -f compose.panel.yaml ] || ! ./runquill --help 2>&1 | grep -q 'runquill wizard'; then
-        printf '%s\n' 'This release does not support browser setup. Select a newer release.' >&2
-        exit 1
-    fi
     relogin_note
     set -- wizard
     if [ -n "$listen_port" ]; then set -- "$@" --listen-port "$listen_port"; fi
@@ -1178,26 +1218,12 @@ fi
 set -- setup
 if [ -n "$webhook" ]; then set -- "$@" --webhook-url "$webhook"; fi
 if [ -n "$listen_port" ]; then set -- "$@" --listen-port "$listen_port"; fi
-if [ -n "$repository_scope" ]; then
-    if ! ./runquill setup --help 2>&1 | grep -q -- '--repository-scope'; then
-        printf '%s\n' 'This release does not support selecting repository scope. Select a newer release.' >&2
-        exit 1
-    fi
-    set -- "$@" --repository-scope "$repository_scope"
-fi
+if [ -n "$repository_scope" ]; then set -- "$@" --repository-scope "$repository_scope"; fi
 if [ -n "$organization" ]; then
-    if ! ./runquill setup --help 2>&1 | grep -q -- '--organization'; then
-        printf '%s\n' 'This release does not support organization setup. Select a newer release.' >&2
-        exit 1
-    fi
     set -- "$@" --organization "$organization"
     if [ -n "$runner_group_id" ]; then set -- "$@" --runner-group-id "$runner_group_id"; fi
 fi
 if [ "$panel" = true ]; then
-    if [ ! -f compose.panel.yaml ] || ! ./runquill setup --help 2>&1 | grep -q -- '--panel'; then
-        printf '%s\n' 'This release does not support guided panel setup. Select a newer release.' >&2
-        exit 1
-    fi
     set -- "$@" --panel
     if [ -n "$panel_url" ]; then set -- "$@" --panel-url "$panel_url"; fi
 fi
@@ -1210,8 +1236,6 @@ if ! printf '%s\n' "$runner_image" | grep -Eq '^ghcr\.io/[a-z0-9_./-]+:[A-Za-z0-
 fi
 set --
 if [ "$panel" = true ]; then set -- -f compose.yaml -f compose.panel.yaml; fi
-# Managers from v0.3.1 fetch missing runner images in the background.
-case ${tag%%-*} in v0.[012].*|v0.3.0) docker pull "$runner_image" ;; esac
 docker compose "$@" up -d --no-build --pull missing
 docker compose "$@" exec -T manager runquill doctor
 printf 'First job guide: %s/blob/%s/README.md#verify-your-first-job\n' "$repo" "$tag"

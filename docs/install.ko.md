@@ -52,6 +52,8 @@ sudo usermod -aG docker "$USER"
 
 설치 프로그램은 Tailscale을 준비하고 브라우저 로그인을 시작할 수 있습니다. Docker Compose에서 tailnet이 허용하면 마법사가 Serve로 패널을 비공개 연결하고 Funnel로 GitHub 웹훅을 받습니다. 폴링도 계속 사용할 수 있습니다. [브라우저 설치 가이드](browser-setup.ko.md)
 
+설치 프로그램은 `https://tailscale.com/install.sh`에서 받은 Tailscale 설치 스크립트의 SHA256이 `install.sh`에 고정한 값과 같을 때만 실행합니다. Tailscale이 스크립트를 바꿨다면 실행하지 않습니다. 받은 해시를 출력하고 Tailscale 설정 없이 계속 진행하며, Runquill은 폴링으로 작업을 찾습니다. [Tailscale Linux 설치 안내](https://tailscale.com/download/linux)에 따라 직접 설치한 뒤 설치 스크립트를 다시 실행하거나 `--no-tailscale`을 붙입니다. 새 스크립트를 직접 확인한 뒤 실행하려면 그 해시를 넘깁니다. 예: `RUNQUILL_TAILSCALE_SCRIPT_SHA256=<sha256> sh install.sh --wizard`
+
 마법사는 `127.0.0.1`에서 접속을 받습니다. SSH로 접속하면 내 컴퓨터에서 실행할 포트 포워딩 명령을 출력합니다.
 
 ```text
@@ -77,7 +79,7 @@ sh install.sh --dir "$HOME/runquill"
 2. 설치 프로그램이 Compose를 시작하고 `Preflight passed.`를 출력할 때까지 기다립니다.
 3. 내 비공개 저장소에서 [첫 작업을 실행합니다](workflows.ko.md#첫-작업-확인).
 
-설치 스크립트는 다운로드 체크섬을 확인하고 같은 버전의 이미지를 사용합니다. `--version v0.4.0`로 공개 버전을 지정하거나 `--download-only`로 바이너리와 배포 파일을 먼저 받을 수 있습니다.
+설치 스크립트는 다운로드 체크섬을 확인하고 같은 버전의 이미지를 사용합니다. `--version v1.0.0`로 v0.5.0 이후의 공개 버전을 지정하거나 `--download-only`로 바이너리와 배포 파일을 먼저 받을 수 있습니다.
 
 ### GitHub App 연결
 
