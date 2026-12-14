@@ -79,7 +79,7 @@ sh install.sh --dir "$HOME/runquill"
 2. 설치 프로그램이 Compose를 시작하고 `Preflight passed.`를 출력할 때까지 기다립니다.
 3. 내 비공개 저장소에서 [첫 작업을 실행합니다](workflows.ko.md#첫-작업-확인).
 
-설치 스크립트는 다운로드 체크섬을 확인하고 같은 버전의 이미지를 사용합니다. `--version v1.0.0`로 v0.5.0 이후의 공개 버전을 지정하거나 `--download-only`로 바이너리와 배포 파일을 먼저 받을 수 있습니다.
+설치 스크립트는 다운로드 체크섬을 확인하고 같은 버전의 이미지를 사용합니다. `--version v1.1.0`로 v0.5.0 이후의 공개 버전을 지정하거나 `--download-only`로 바이너리와 배포 파일을 먼저 받을 수 있습니다.
 
 ### GitHub App 연결
 
@@ -105,7 +105,7 @@ gh attestation verify runquill-linux-amd64 --repo yakisoba0728/Runquill
 gh attestation verify oci://ghcr.io/yakisoba0728/runquill:VERSION --repo yakisoba0728/Runquill
 ```
 
-v1.0.0 이후 릴리스에는 실행 파일마다 `runquill-linux-ARCH.spdx.json`, 이미지마다 아키텍처별로 `image-IMAGE-ARCH.spdx.json` SPDX JSON SBOM도 첨부되며, 각각 서명된 SBOM 증명이 붙습니다. predicate 형식을 지정해 확인합니다. 이미지는 아키텍처 태그로 지정합니다. 그 아키텍처에서 `VERSION`을 받을 때 선택되는 이미지입니다.
+v1.1.0부터 릴리스에는 실행 파일마다 `runquill-linux-ARCH.spdx.json`, 이미지마다 아키텍처별로 `image-IMAGE-ARCH.spdx.json` SPDX JSON SBOM도 첨부되며, 각각 서명된 SBOM 증명이 붙습니다. predicate 형식을 지정해 확인합니다. 이미지는 아키텍처 태그로 지정합니다. 그 아키텍처에서 `VERSION`을 받을 때 선택되는 이미지입니다.
 
 ```sh
 gh attestation verify runquill-linux-amd64 --repo yakisoba0728/Runquill --predicate-type https://spdx.dev/Document/v2.3

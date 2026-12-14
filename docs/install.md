@@ -79,7 +79,7 @@ sh install.sh --dir "$HOME/runquill"
 2. Wait for the installer to start Compose and report `Preflight passed.`
 3. [Run your first job](workflows.md#verify-your-first-job) from a private repository you own.
 
-The installer verifies release checksums and uses images from the same release. Use `--version v1.0.0` to pin a published release (v0.5.0 or later), or `--download-only` to fetch the binary and deployment files before setup.
+The installer verifies release checksums and uses images from the same release. Use `--version v1.1.0` to pin a published release (v0.5.0 or later), or `--download-only` to fetch the binary and deployment files before setup.
 
 ### Create and install the GitHub App
 
@@ -105,7 +105,7 @@ gh attestation verify runquill-linux-amd64 --repo yakisoba0728/Runquill
 gh attestation verify oci://ghcr.io/yakisoba0728/runquill:VERSION --repo yakisoba0728/Runquill
 ```
 
-Releases after v1.0.0 also attach an SPDX JSON SBOM for each binary, as `runquill-linux-ARCH.spdx.json`, and for each image on each architecture, as `image-IMAGE-ARCH.spdx.json`, each with a signed SBOM attestation. Check one by its predicate type. For an image, name the architecture tag, which is the image that `VERSION` resolves to on that architecture:
+Starting with v1.1.0, releases also attach an SPDX JSON SBOM for each binary, as `runquill-linux-ARCH.spdx.json`, and for each image on each architecture, as `image-IMAGE-ARCH.spdx.json`, each with a signed SBOM attestation. Check one by its predicate type. For an image, name the architecture tag, which is the image that `VERSION` resolves to on that architecture:
 
 ```sh
 gh attestation verify runquill-linux-amd64 --repo yakisoba0728/Runquill --predicate-type https://spdx.dev/Document/v2.3
