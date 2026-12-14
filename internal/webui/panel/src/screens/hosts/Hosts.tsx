@@ -360,7 +360,13 @@ export default function Hosts({ route }: { route: Route }) {
   const hosts = fleet?.hosts ?? noHosts;
   const param = route.params.get("tab");
   const tab: Tab = tabs.includes(param as Tab) ? (param as Tab) : "hosts";
-  const view = hostView(route.params, storedHostView());
+  // The remembered layout is state, so a switch that leaves the address as it was (back to cards) still shows.
+  const [stored, setStored] = useState(storedHostView);
+  const view = hostView(route.params, stored);
+  const chooseView = (next: HostView) => {
+    setStored(next);
+    setParams(chooseHostView(next));
+  };
   // v2's worker pools and elastic limits tabs are the worker pools screen now.
   const moved = poolTabs.includes(param ?? "");
   useEffect(() => {
@@ -399,7 +405,7 @@ export default function Hosts({ route }: { route: Route }) {
     hosts: () => (
       <>
         <div className="view-bar">
-          <SegmentedControl size="sm" aria-label={t("Layout")} value={view} onValueChange={(value) => setParams(chooseHostView(value as HostView))}
+          <SegmentedControl size="sm" aria-label={t("Layout")} value={view} onValueChange={(value) => chooseView(value as HostView)}
             options={hostViews.map((value) => ({ value, label: t(viewNames[value]) }))} />
         </div>
         {view === "cards" ? (

@@ -86,13 +86,13 @@ function PoolCard({ row, settings, wait, elastic, hosts }: {
             : t("No warm schedule.")}</p>
         )}
         {elasticOn && (
-          <section aria-label={t("Elastic decisions in {pool}", { pool: poolName(row.name) })}>
+          <div>
             <h3 className="pool-subhead">{t("Recent elastic decisions")}</h3>
             {decisions.length ? (
               <DataTable className="rows-2" aria-label={t("Elastic decisions in {pool}", { pool: poolName(row.name) })} rows={decisions}
                 getRowId={(d) => d.at + d.host + d.runner + d.resource} columns={decisionColumns(true)} />
             ) : <p className="text-sm text-text-hint">{t("No elastic decisions on this pool's hosts.")}</p>}
-          </section>
+          </div>
         )}
       </Card.Body>
     </Card>

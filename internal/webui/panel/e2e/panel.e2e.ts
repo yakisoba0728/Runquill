@@ -38,7 +38,7 @@ test.describe("sample panel", () => {
     await expect(page.getByRole("heading", { name: "Job #4828" })).toBeVisible();
     await expect(page.getByRole("button", { name: /Retry now|Cancel job|Check repository/ })).toHaveCount(0);
     await page.goto("./#/infra/hosts/local");
-    await expect(page.getByRole("heading", { name: "local", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "local", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: /assignments/ })).toHaveCount(0);
     expect(sent).toEqual([]);
   });

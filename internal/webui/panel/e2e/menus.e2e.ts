@@ -95,7 +95,7 @@ test("the sample panel has no row menus", async ({ page }) => {
   await page.goto("./#/jobs");
   await expect(waiting(page).getByRole("row")).toHaveCount(3);
   await expect(page.getByRole("button", { name: /^Actions/ })).toHaveCount(0);
-  await page.goto("./#/infra/hosts");
+  await page.goto("./#/infra/hosts?view=table");
   await expect(page.getByRole("grid", { name: "Hosts" }).getByRole("row").nth(1)).toBeVisible();
   await expect(page.getByRole("button", { name: /^Actions/ })).toHaveCount(0);
 });
@@ -105,7 +105,7 @@ test("viewers have no row menus", async ({ page }) => {
   await page.goto("./#/jobs");
   await expect(waiting(page).getByRole("row")).toHaveCount(3);
   await expect(page.getByRole("button", { name: /^Actions/ })).toHaveCount(0);
-  await page.goto("./#/infra/hosts");
+  await page.goto("./#/infra/hosts?view=table");
   await expect(page.getByRole("grid", { name: "Hosts" }).getByRole("row").nth(1)).toBeVisible();
   await expect(page.getByRole("button", { name: /^Actions/ })).toHaveCount(0);
 });
