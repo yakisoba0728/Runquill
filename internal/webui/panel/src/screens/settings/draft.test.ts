@@ -160,6 +160,35 @@ describe("settings draft", () => {
     expect(settingsBody(draft).worker_pools.build.egress).toEqual({ allow: ["ghcr.io", "*.docker.com", "registry.npmjs.org"] });
   });
 
+  it("round-trips kept Docker images and their numbers, and leaves the defaults absent", () => {
+    const loaded = settings();
+    Object.assign(loaded.policy.worker_pools!.build, { docker_store: true, docker_store_volumes: 4, docker_store_max_gb: 50 });
+    const draft = draftOf(loaded);
+    expect(draft.pools.map(({ dockerStore, storeVolumes, storeMaxGB }) => [dockerStore, storeVolumes, storeMaxGB])).toEqual([
+      [true, "4", "50"], [false, "", ""],
+    ]);
+    let pools = JSON.parse(JSON.stringify(settingsBody(draft).worker_pools));
+    expect(pools.build).toMatchObject({ docker_store: true, docker_store_volumes: 4, docker_store_max_gb: 50 });
+    for (const field of ["docker_store", "docker_store_volumes", "docker_store_max_gb"]) expect(pools.lint).not.toHaveProperty(field);
+    // Turning the store off keeps its numbers for later; clearing a number returns it to the default.
+    Object.assign(draft.pools[0], { dockerStore: false, storeMaxGB: " " });
+    Object.assign(draft.pools[1], { dockerStore: true, storeVolumes: " 8 " });
+    expect(listChanges(draftOf(loaded).pools, draft.pools)).toBe(2);
+    pools = JSON.parse(JSON.stringify(settingsBody(draft).worker_pools));
+    expect(pools.build).not.toHaveProperty("docker_store");
+    expect(pools.build).not.toHaveProperty("docker_store_max_gb");
+    expect(pools.build.docker_store_volumes).toBe(4);
+    expect(pools.lint).toMatchObject({ docker_store: true, docker_store_volumes: 8 });
+    for (const storeVolumes of ["-1", "2.5", "33"]) {
+      draft.pools[1].storeVolumes = storeVolumes;
+      expect(() => settingsBody(draft)).toThrow("Pool lint: Docker stores per repository must be a whole number up to 32.");
+    }
+    draft.pools[1].storeVolumes = "0";
+    expect(JSON.parse(JSON.stringify(settingsBody(draft).worker_pools.lint))).not.toHaveProperty("docker_store_volumes");
+    draft.pools[1].storeMaxGB = "100001";
+    expect(() => settingsBody(draft)).toThrow("Pool lint: the Docker store size limit must be a whole number of GB up to 100000.");
+  });
+
   it("drops empty warm, OS list and unrestricted repositories, and trims", () => {
     const draft = draftOf(settings());
     Object.assign(draft.pools[0], { warm: "", warmIdle: "0", images: " ", restrict: false, repositories: "o/x", name: " build " });

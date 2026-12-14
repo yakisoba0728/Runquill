@@ -179,6 +179,29 @@ test.describe("settings", () => {
     expect((bodies[0].worker_pools as Record<string, unknown>).build).toMatchObject({ egress: { allow: ["registry.npmjs.org", "*.docker.io", "bad_host"] } });
   });
 
+  test("kept Docker images turn on with their numbers and save", async ({ page }) => {
+    await startLive(page, "admin");
+    const bodies: Record<string, unknown>[] = [];
+    await page.route("**/api/settings", (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ json: settings() });
+      bodies.push(route.request().postDataJSON());
+      return text(route, 400, 'worker pool "build": docker_store needs Docker, but host "local" uses podman');
+    });
+    await page.goto("./#/admin/settings");
+    const stores = page.getByRole("spinbutton", { name: "Docker stores per repository and host" });
+    await expect(stores).toBeDisabled();
+    await page.getByRole("checkbox", { name: "Keep Docker images between jobs" }).click();
+    await expect(stores).toBeEnabled();
+    await stores.fill("3");
+    await page.getByRole("spinbutton", { name: "Docker store size limit (GB)" }).fill("50");
+    await expect(saveBar(page)).toContainText("Unsaved changes: 1");
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(saveBar(page)).toContainText('Not saved: worker pool "build": docker_store needs Docker, but host "local" uses podman');
+    expect((bodies[0].worker_pools as Record<string, unknown>).build).toMatchObject({
+      docker_store: true, docker_store_volumes: 3, docker_store_max_gb: 50, cache: true, cache_writes: "default_branch",
+    });
+  });
+
   test("a native check stops the save before any request", async ({ page }) => {
     const live = await startLive(page, "admin");
     await page.route("**/api/settings", (route) => route.fulfill({ json: settings() }));
