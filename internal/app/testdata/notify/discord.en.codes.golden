@@ -119,3 +119,39 @@ User-Agent: runquill
   ]
 }
 
+POST https://discord.com/api/webhooks/123/discord-secret?thread_id=998877665544332211&wait=true
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "allowed_mentions": {
+    "parse": []
+  },
+  "embeds": [
+    {
+      "color": 16224265,
+      "description": "95% of runner slots have been in use for 20m while 12 jobs wait \\(threshold 90%\\).\n\n[Open in panel](https://runquill.example.com/#/incidents/9)",
+      "fields": [
+        {
+          "inline": true,
+          "name": "Severity",
+          "value": "warning"
+        },
+        {
+          "inline": true,
+          "name": "Scope",
+          "value": "whole manager"
+        },
+        {
+          "inline": true,
+          "name": "Incident",
+          "value": "\\#9"
+        }
+      ],
+      "timestamp": "2026-12-01T11:30:00Z",
+      "title": "🟠 Runner capacity saturated",
+      "url": "https://runquill.example.com/#/incidents/9"
+    }
+  ]
+}
+

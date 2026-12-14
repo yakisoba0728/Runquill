@@ -79,7 +79,7 @@ var (
 	errNotifyLocale        = errors.New("Choose ko or en as the channel language.")
 	errNotifyDetail        = errors.New("Choose full or codes as the channel detail level.")
 	errNotifySeverity      = errors.New("Choose info, warning or critical as the minimum severity.")
-	errNotifyEventKind     = errors.New("Choose event kinds from queue_stalled, host_offline, job_failed, backup_failed and github_unreachable.")
+	errNotifyEventKind     = errors.New("Choose event kinds from the incident kinds Runquill reports, such as queue_stalled or host_offline.")
 	errNotifySlackFormat   = errors.New("Choose blocks or text as the Slack format.")
 	errNotifyDiscordID     = errors.New("Enter Discord thread and role IDs as numbers.")
 	errNotifyTelegramChat  = errors.New("Enter a Telegram chat ID such as -1001234567890 or @channelname, and a positive topic ID.")
@@ -659,6 +659,16 @@ type notifyWebhookData struct {
 	Reason           string `json:"reason,omitempty"`
 	WaitingSeconds   int64  `json:"waiting_seconds,omitempty"`
 	ThresholdSeconds int64  `json:"threshold_seconds,omitempty"`
+	Pool             string `json:"pool,omitempty"`
+	Subject          string `json:"subject,omitempty"`
+	Detail           string `json:"detail,omitempty"`
+	Actor            string `json:"actor,omitempty"`
+	Unit             string `json:"unit,omitempty"`
+	// Value and Limit are set together, for the kinds that measure a value against a threshold.
+	Value *float64 `json:"value,omitempty"`
+	Limit *float64 `json:"limit,omitempty"`
+	Count int      `json:"count,omitempty"`
+	Rule  int64    `json:"rule,omitempty"`
 }
 
 // notifyWebhookSignature is the X-Runquill-Signature value for a body sent at timestamp.
@@ -680,7 +690,12 @@ func (c *webhookChannel) Render(msg notifyMessage, locale string) (*http.Request
 		Severity: msg.Severity, Resolved: msg.Resolved, Scope: msg.Scope, Title: text.Title, Summary: text.Summary,
 		OccurredAt: msg.Time.UTC().Format(time.RFC3339), URL: msg.PanelURL,
 		Data: notifyWebhookData{Host: msg.Host, Repository: msg.Repository, Job: msg.Job, JobID: msg.JobID, Reason: reason,
-			WaitingSeconds: int64(msg.Waiting / time.Second), ThresholdSeconds: int64(msg.Threshold / time.Second)}}
+			WaitingSeconds: int64(msg.Waiting / time.Second), ThresholdSeconds: int64(msg.Threshold / time.Second),
+			Pool: msg.Pool, Subject: msg.Subject, Detail: msg.Detail, Actor: msg.Actor, Unit: msg.Unit, Count: msg.Count,
+			Rule: msg.Rule}}
+	if msg.event().measured() {
+		event.Data.Value, event.Data.Limit = &msg.Value, &msg.Limit
+	}
 	if msg.Incident != 0 {
 		event.Incident = &notifyWebhookIncident{ID: msg.Incident, Occurrences: msg.Occurrences, Flapping: msg.flapping()}
 		if !msg.OpenedAt.IsZero() {

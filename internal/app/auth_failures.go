@@ -113,17 +113,28 @@ func (l *authFailures) fail(r *http.Request, digest [32]byte) (time.Duration, bo
 	}
 	now := l.now()
 	key := authClient(r)
+	wait, over, first := l.record(key, digest, now)
+	if first {
+		// Outside the lock: the notifier writes to the database.
+		notifyAuthRefused(l.surface, key.String(), now)
+	}
+	return wait, over
+}
+
+// record is fail with l.mu held; first reports the first attempt over the limit in this window.
+func (l *authFailures) record(key netip.Prefix, digest [32]byte, now time.Time) (time.Duration, bool, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	delete(l.trusted, digest)
 	if wait, over := l.wait(key, now); over {
 		entry := l.clients[key]
-		if !entry.logged {
+		first := !entry.logged
+		if first {
 			entry.logged = true
 			slog.Warn("refusing a client that keeps failing authentication", "surface", l.surface,
 				"client", key.String(), "failures", entry.count, "retry_after", wait.Round(time.Second))
 		}
-		return wait, true
+		return wait, true, first
 	}
 	entry := l.clients[key]
 	if entry == nil {
@@ -134,7 +145,7 @@ func (l *authFailures) fail(r *http.Request, digest [32]byte) (time.Duration, bo
 		l.clients[key] = entry
 	}
 	entry.count++
-	return 0, false
+	return 0, false, false
 }
 
 // evict drops counts whose window passed and, when the table is still full,

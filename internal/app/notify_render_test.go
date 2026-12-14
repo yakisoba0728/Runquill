@@ -17,8 +17,9 @@ import (
 
 var updateGolden = flag.Bool("update", false, "rewrite the golden files under testdata")
 
-// notifyGoldenMessages are a flapping critical incident, its recovery, and a
-// one-shot failure whose reason holds raw error text and markup.
+// notifyGoldenMessages are a flapping critical incident, its recovery, a
+// one-shot failure whose reason holds raw error text and markup, and a
+// measured problem.
 func notifyGoldenMessages() []notifyMessage {
 	at := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
 	offline := newNotifyMessage(notifyEvent{Kind: notifyHostOffline, Host: "builder-1", Time: at})
@@ -32,7 +33,11 @@ func notifyGoldenMessages() []notifyMessage {
 		Time:   at.Add(time.Hour)})
 	failed.attach(incidentRef{ID: 8, Occurrences: 1, OpenedAt: at.Add(time.Hour), Opened: true}, "")
 	failed.Delivery = "a9b8c7d6-e5f4-4a3b-9c2d-1e0f9a8b7c6d"
-	return []notifyMessage{offline, recovered, failed}
+	saturated := newNotifyMessage(notifyEvent{Kind: notifyCapacitySaturated, Value: 0.95, Limit: 0.9, Count: 12,
+		Waiting: 20 * time.Minute, Time: at.Add(2 * time.Hour)})
+	saturated.attach(incidentRef{ID: 9, Occurrences: 1, OpenedAt: at.Add(2 * time.Hour), Opened: true}, "https://runquill.example.com")
+	saturated.Delivery = "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f"
+	return []notifyMessage{offline, recovered, failed, saturated}
 }
 
 // renderNotifyGolden writes each request a channel renders: method, URL,

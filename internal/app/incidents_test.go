@@ -241,7 +241,7 @@ func TestFleetAlertsResumeOpenIncidentsAfterRestart(t *testing.T) {
 	alerts := &fleetAlerts{notifier: restarted}
 	q := &queue{DB: db}
 	online := hostCapacity{dockerHostSnapshot: dockerHostSnapshot{Name: "w1", Containers: map[string]string{}}}
-	if err := alerts.observe(t.Context(), q, []hostCapacity{online}, time.Now(), false); err != nil {
+	if err := alerts.observe(t.Context(), q, fleetObservation{hosts: []hostCapacity{online}, limit: 1, now: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	notifyTestClose(t, restarted)

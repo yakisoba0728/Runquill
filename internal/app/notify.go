@@ -1,12 +1,14 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -52,19 +54,55 @@ const (
 	notifyBackupRecovered   notifyKind = "backup_recovered"
 	notifyGitHubUnreachable notifyKind = "github_unreachable"
 	notifyGitHubRecovered   notifyKind = "github_recovered"
+
+	notifyLaunchFailing       notifyKind = "launch_failing"
+	notifyLaunchRecovered     notifyKind = "launch_recovered"
+	notifyJobOOM              notifyKind = "job_oom"
+	notifyImagePullFailed     notifyKind = "image_pull_failed"
+	notifyImagePullRecovered  notifyKind = "image_pull_recovered"
+	notifyCapacitySaturated   notifyKind = "capacity_saturated"
+	notifyCapacityRecovered   notifyKind = "capacity_recovered"
+	notifyWarmTargetUnmet     notifyKind = "warm_target_unmet"
+	notifyWarmTargetMet       notifyKind = "warm_target_met"
+	notifyGitHubRateLow       notifyKind = "github_rate_low"
+	notifyGitHubRateRecovered notifyKind = "github_rate_recovered"
+	notifyAuthFailures        notifyKind = "auth_failures"
+	notifyBackupStale         notifyKind = "backup_stale"
+	notifyBackupFresh         notifyKind = "backup_fresh"
+	notifyCostBudget          notifyKind = "cost_budget"
+	notifyJobConclusion       notifyKind = "job_conclusion"
+	notifyAudit               notifyKind = "audit"
+	notifyManagerStarted      notifyKind = "manager_started"
 )
 
 // notifyEvent is one notification. Only the fields relevant to Kind need to be set.
 type notifyEvent struct {
 	Kind       notifyKind
-	Host       string        // host_offline, host_recovered
-	Repository string        // job_failed
-	Job        string        // job_failed: job name
-	JobID      int64         // job_failed: GitHub job id
-	Reason     string        // job_failed, backup_failed, github_unreachable: short reason
-	Waiting    time.Duration // queue_stalled: age of the oldest queued job; github_unreachable: failing for
-	Threshold  time.Duration // queue_stalled: configured stall threshold
-	Time       time.Time     // defaults to now when zero
+	Host       string        // host_offline, host_recovered, launch_failing, image_pull_failed, warm_target_unmet
+	Pool       string        // launch_failing, job_oom, warm_target_unmet
+	Repository string        // job_failed, job_oom, job_conclusion
+	Job        string        // job_failed, job_oom, job_conclusion: job name
+	JobID      int64         // job_failed, job_oom, job_conclusion: GitHub job id
+	Reason     string        // job_failed, backup_failed, github_unreachable, launch_failing, image_pull_failed: short reason
+	Waiting    time.Duration // queue_stalled: age of the oldest queued job; github_unreachable: failing for; backup_stale: since the last success
+	Threshold  time.Duration // queue_stalled: configured stall threshold; backup_stale: the age that alerts
+	// Subject names what the event is about: the image, the authentication surface, the audit action,
+	// the manager version or the budget period (daily or monthly).
+	Subject string
+	// Detail adds to Subject: the client address, the audit target, the budget's day or month, or a job's conclusion.
+	Detail string
+	Actor  string  // audit: the member's login
+	Unit   string  // cost_budget: the currency
+	Value  float64 // capacity_saturated, github_rate_low: share; warm_target_unmet: idle warm runners; cost_budget: cost
+	Limit  float64 // the threshold Value crossed: a share, the warm target or the budget
+	Count  int     // launch_failing: consecutive failures; capacity_saturated: queued jobs
+	// Rule and Title name the user rule of a rule event; Severity replaces the kind's default severity.
+	Rule     int64
+	Title    string
+	Severity string
+	Time     time.Time
+	// forget resolves the incident a recovery names without a message, for a subject that is gone.
+	forget bool
 }
 
 // key identifies the condition an event reports, for dedupe and cooldown.
@@ -81,16 +119,54 @@ func (e notifyEvent) key() string {
 		return "backup"
 	case notifyGitHubUnreachable, notifyGitHubRecovered:
 		return "github"
+	case notifyLaunchFailing, notifyLaunchRecovered:
+		return "launch/" + launchScope(e.Host, e.Pool)
+	case notifyJobOOM:
+		return "oom/" + strconv.FormatInt(e.JobID, 10)
+	case notifyImagePullFailed, notifyImagePullRecovered:
+		return "image/" + e.Host + " " + e.Subject
+	case notifyCapacitySaturated, notifyCapacityRecovered:
+		return "capacity"
+	case notifyWarmTargetUnmet, notifyWarmTargetMet:
+		return "warm/" + e.Host
+	case notifyGitHubRateLow, notifyGitHubRateRecovered:
+		return "github_rate"
+	case notifyAuthFailures:
+		return "auth/" + e.Subject + " " + e.Detail
+	case notifyBackupStale, notifyBackupFresh:
+		return "backup_stale"
+	case notifyCostBudget:
+		return "cost/" + e.Subject + "/" + e.Detail
+	case notifyJobConclusion:
+		return "conclusion/" + strconv.FormatInt(e.JobID, 10)
+	case notifyAudit, notifyManagerStarted:
+		// Every one is its own notification.
+		return string(e.Kind) + "/" + e.Subject + " " + e.Detail + "/" + strconv.FormatInt(e.Time.UnixNano(), 10)
 	}
 	return string(e.Kind)
 }
 
 func (e notifyEvent) recovery() bool {
 	switch e.Kind {
-	case notifyQueueRecovered, notifyHostRecovered, notifyBackupRecovered, notifyGitHubRecovered:
+	case notifyQueueRecovered, notifyHostRecovered, notifyBackupRecovered, notifyGitHubRecovered,
+		notifyLaunchRecovered, notifyImagePullRecovered, notifyCapacityRecovered, notifyWarmTargetMet,
+		notifyGitHubRateRecovered, notifyBackupFresh:
 		return true
 	}
 	return false
+}
+
+// launchScope is the scope of launch_failing: the host, or the pool when no single host is to blame.
+func launchScope(host, pool string) string {
+	if host != "" {
+		return "host:" + host
+	}
+	return "pool:" + cmp.Or(pool, defaultWorkerPool)
+}
+
+// percent writes a share such as 0.0731 as "7.3%".
+func percent(share float64) string {
+	return strconv.FormatFloat(math.Round(share*1000)/10, 'f', -1, 64) + "%"
 }
 
 func (e notifyEvent) text() string {
@@ -118,6 +194,46 @@ func (e notifyEvent) text() string {
 		s = fmt.Sprintf("Runquill: GitHub API unavailable for %s: %s", e.Waiting.Round(time.Second), e.Reason)
 	case notifyGitHubRecovered:
 		s = "Runquill: GitHub API access recovered"
+	case notifyLaunchFailing:
+		s = fmt.Sprintf("Runquill: %d runner launches in a row failed on %s", e.Count, notifyScopeLabel(launchScope(e.Host, e.Pool), false))
+		if e.Reason != "" {
+			s += ": " + e.Reason
+		}
+	case notifyLaunchRecovered:
+		s = "Runquill: runners launch again on " + notifyScopeLabel(launchScope(e.Host, e.Pool), false)
+	case notifyJobOOM:
+		s = fmt.Sprintf("Runquill: job %q (%d) in %s ran out of memory in pool %s", e.Job, e.JobID, e.Repository, cmp.Or(e.Pool, defaultWorkerPool))
+	case notifyImagePullFailed:
+		s = fmt.Sprintf("Runquill: could not pull runner image %s on %q: %s", e.Subject, e.Host, e.Reason)
+	case notifyImagePullRecovered:
+		s = fmt.Sprintf("Runquill: runner image %s is ready on %q", e.Subject, e.Host)
+	case notifyCapacitySaturated:
+		s = fmt.Sprintf("Runquill: %s of runner slots in use with %d jobs waiting, for %s", percent(e.Value), e.Count, e.Waiting.Round(time.Second))
+	case notifyCapacityRecovered:
+		s = "Runquill: runner slots are free again"
+	case notifyWarmTargetUnmet:
+		s = fmt.Sprintf("Runquill: Docker host %q keeps %d of %d warm runners", e.Host, int(e.Value), int(e.Limit))
+	case notifyWarmTargetMet:
+		s = fmt.Sprintf("Runquill: Docker host %q keeps its warm runners again", e.Host)
+	case notifyGitHubRateLow:
+		s = fmt.Sprintf("Runquill: %s of the GitHub API rate limit left", percent(e.Value))
+	case notifyGitHubRateRecovered:
+		s = "Runquill: the GitHub API rate limit has room again"
+	case notifyAuthFailures:
+		s = fmt.Sprintf("Runquill: refusing %s for repeated %s authentication failures", e.Detail, e.Subject)
+	case notifyBackupStale:
+		s = fmt.Sprintf("Runquill: the last scheduled backup succeeded %s ago", e.Waiting.Round(time.Second))
+	case notifyBackupFresh:
+		s = "Runquill: scheduled backups are current again"
+	case notifyCostBudget:
+		s = fmt.Sprintf("Runquill: %s cost %s %s is over the budget of %s %s", e.Subject,
+			formatMoney(e.Value, e.Unit), e.Unit, formatMoney(e.Limit, e.Unit), e.Unit)
+	case notifyJobConclusion:
+		s = fmt.Sprintf("Runquill: job %q (%d) in %s concluded %s", e.Job, e.JobID, e.Repository, e.Detail)
+	case notifyAudit:
+		s = fmt.Sprintf("Runquill: %s by %s: %s", e.Subject, cmp.Or(e.Actor, "runquill"), e.Detail)
+	case notifyManagerStarted:
+		s = "Runquill: manager started, version " + e.Subject
 	default:
 		s = "Runquill: " + string(e.Kind)
 	}
@@ -125,28 +241,52 @@ func (e notifyEvent) text() string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
 }
 
+// notifyPayload is the RUNQUILL_NOTIFY_URL body. The fields after Timestamp
+// came with the events added after it; the earlier events never set them.
 type notifyPayload struct {
-	Text       string `json:"text"`
-	Source     string `json:"source,omitempty"`
-	Kind       string `json:"kind,omitempty"`
-	Host       string `json:"host,omitempty"`
-	Repository string `json:"repository,omitempty"`
-	Job        string `json:"job,omitempty"`
-	JobID      int64  `json:"job_id,omitempty"`
-	Reason     string `json:"reason,omitempty"`
-	WaitingSec int64  `json:"waiting_seconds,omitempty"`
-	Timestamp  string `json:"timestamp,omitempty"`
+	Text       string   `json:"text"`
+	Source     string   `json:"source,omitempty"`
+	Kind       string   `json:"kind,omitempty"`
+	Host       string   `json:"host,omitempty"`
+	Repository string   `json:"repository,omitempty"`
+	Job        string   `json:"job,omitempty"`
+	JobID      int64    `json:"job_id,omitempty"`
+	Reason     string   `json:"reason,omitempty"`
+	WaitingSec int64    `json:"waiting_seconds,omitempty"`
+	Timestamp  string   `json:"timestamp,omitempty"`
+	Pool       string   `json:"pool,omitempty"`
+	Subject    string   `json:"subject,omitempty"`
+	Detail     string   `json:"detail,omitempty"`
+	Actor      string   `json:"actor,omitempty"`
+	Unit       string   `json:"unit,omitempty"`
+	Value      *float64 `json:"value,omitempty"`
+	Limit      *float64 `json:"limit,omitempty"`
+	Count      int      `json:"count,omitempty"`
 }
 
 func (e notifyEvent) payload(format string) notifyPayload {
 	if format == notifyFormatText {
 		return notifyPayload{Text: e.text()}
 	}
-	return notifyPayload{
+	p := notifyPayload{
 		Text: e.text(), Source: "runquill", Kind: string(e.Kind), Host: e.Host,
 		Repository: e.Repository, Job: e.Job, JobID: e.JobID, Reason: e.Reason,
 		WaitingSec: int64(e.Waiting / time.Second), Timestamp: e.Time.UTC().Format(time.RFC3339),
+		Pool: e.Pool, Subject: e.Subject, Detail: e.Detail, Actor: e.Actor, Unit: e.Unit, Count: e.Count,
 	}
+	if e.measured() {
+		p.Value, p.Limit = &e.Value, &e.Limit
+	}
+	return p
+}
+
+// measured reports whether the event carries Value and Limit, which may be 0.
+func (e notifyEvent) measured() bool {
+	switch e.Kind {
+	case notifyCapacitySaturated, notifyWarmTargetUnmet, notifyGitHubRateLow, notifyCostBudget:
+		return true
+	}
+	return false
 }
 
 // notifyConfig configures a notifier. Zero values select defaults.
@@ -267,6 +407,8 @@ type notifier struct {
 	db        *sql.DB
 	ownDB     bool
 	incidents *incidentTracker
+	// rules are the alert rules in force.
+	rules atomic.Pointer[alertRuleSet]
 
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -359,6 +501,7 @@ func newNotifier(cfg notifyConfig) (*notifier, error) {
 		n.env = envNotifyTarget(cfg)
 	}
 	n.cfg.URL, n.cfg.Client = "", nil
+	n.rules.Store(builtinAlertRules(n.cfg))
 	targets, err := loadNotifyTargets(start, n.db, n.cfg, n.log)
 	if err != nil {
 		return fail(fmt.Errorf("load notification channels: %w", err))
@@ -428,12 +571,17 @@ func notifyCheckRedirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-// StallAfter reports the configured queue stall threshold (0 for a nil notifier).
+// StallAfter reports the queue stall threshold in force, 0 for a nil
+// notifier or while queue_stalled is turned off.
 func (n *notifier) StallAfter() time.Duration {
 	if n == nil {
 		return 0
 	}
-	return n.cfg.StallAfter
+	rule := n.rule(incidentQueueStalled)
+	if !rule.Enabled {
+		return 0
+	}
+	return rule.After
 }
 
 // Notify records ev and queues it for every channel that admits it. Repeats of
@@ -443,6 +591,10 @@ func (n *notifier) StallAfter() time.Duration {
 // deliveries drops the oldest of the lowest severity.
 func (n *notifier) Notify(ev notifyEvent) {
 	if n == nil {
+		return
+	}
+	if ev.forget {
+		n.forget(ev)
 		return
 	}
 	now := n.cfg.now()
@@ -462,15 +614,29 @@ func (n *notifier) Notify(ev notifyEvent) {
 	ctx, cancel := context.WithTimeout(context.Background(), notifyStoreTimeout)
 	defer cancel()
 	msg := newNotifyMessage(ev)
+	rule := n.rule(msg.Kind)
+	if ev.Severity == "" {
+		msg.Severity = rule.Severity
+	}
+	// A kind turned off opens no incident; its recovery still closes one left open, without a message.
+	if !rule.Enabled && !msg.Resolved {
+		return
+	}
 	ref, err := n.incidents.observe(ctx, msg, now)
 	if err != nil {
 		n.log.Warn("record incident", "kind", msg.Kind, "error", err)
+	}
+	if !rule.Enabled {
+		for _, sent := range n.lastSent {
+			delete(sent, ev.key())
+		}
+		return
 	}
 	msg.attach(ref, n.cfg.PanelURL)
 	key := ev.key()
 	var queued []notifyQueued
 	for _, t := range n.targetsLocked() {
-		if stamp, ok := n.admitLocked(t, msg, ref, key, now); ok {
+		if stamp, ok := n.admitLocked(t, msg, rule, ref, key, now); ok {
 			queued = append(queued, notifyQueued{channel: t.id, key: key, stamp: stamp})
 		}
 	}
@@ -496,8 +662,8 @@ func (n *notifier) Notify(ev notifyEvent) {
 // admitLocked decides whether channel t receives msg, and returns the cooldown
 // stamp it recorded. It is the one place where deliveries are filtered:
 // silences, quiet hours, maintenance windows and batching belong here.
-func (n *notifier) admitLocked(t *notifyTarget, msg notifyMessage, ref incidentRef, key string, now time.Time) (time.Time, bool) {
-	if !t.enabled || t.channel == nil || !t.settings.accepts(msg) {
+func (n *notifier) admitLocked(t *notifyTarget, msg notifyMessage, rule alertKindRule, ref incidentRef, key string, now time.Time) (time.Time, bool) {
+	if !t.enabled || t.channel == nil || !t.settings.accepts(msg) || !rule.sendsTo(t.id) {
 		return time.Time{}, false
 	}
 	sent := n.lastSent[t.id]
@@ -516,12 +682,13 @@ func (n *notifier) admitLocked(t *notifyTarget, msg notifyMessage, ref incidentR
 	if ref.Acked {
 		return time.Time{}, false
 	}
-	if last, ok := sent[key]; ok && now.Sub(last) < n.cfg.Cooldown {
+	if last, ok := sent[key]; ok && now.Sub(last) < rule.Cooldown {
 		return time.Time{}, false
 	}
 	if len(sent) >= notifyMaxTracked {
+		longest := n.rules.Load().longest
 		for k, t := range sent {
-			if now.Sub(t) >= n.cfg.Cooldown {
+			if now.Sub(t) >= longest {
 				delete(sent, k)
 			}
 		}
@@ -779,9 +946,17 @@ type fleetAlerts struct {
 	// seeded is set once the state starts from the incidents still open, so a
 	// restarted manager closes them when their condition has cleared.
 	seeded bool
+
+	// The detectors in alerts.go; launches also change while launches settle.
+	mu             sync.Mutex
+	launches       map[string]*launchStreak // by scope
+	saturatedSince time.Time                // zero while the fleet is not saturated
+	saturatedOpen  bool
+	warmShort      map[string]time.Time // hosts below their warm target, since when
+	warmOpen       map[string]bool
 }
 
-func (a *fleetAlerts) observe(ctx context.Context, q *queue, hosts []hostCapacity, now time.Time, capped bool) error {
+func (a *fleetAlerts) observe(ctx context.Context, q *queue, obs fleetObservation) error {
 	if a == nil || a.notifier == nil {
 		return nil
 	}
@@ -790,9 +965,13 @@ func (a *fleetAlerts) observe(ctx context.Context, q *queue, hosts []hostCapacit
 		if err != nil {
 			return err
 		}
+		if err := a.seedFleet(ctx); err != nil {
+			return err
+		}
 		a.state, a.seeded = state, true
 	}
-	age, err := q.oldestQueuedAge(ctx, now, capped)
+	now, hosts := obs.now, obs.hosts
+	age, waiting, err := q.waitingJobs(ctx, now, obs.capped)
 	if err != nil {
 		return err
 	}
@@ -802,6 +981,7 @@ func (a *fleetAlerts) observe(ctx context.Context, q *queue, hosts []hostCapacit
 	}
 	events, next := deriveNotifyEvents(a.state, notifyFleetInput{Now: now, OldestQueuedAge: age,
 		StallAfter: a.notifier.StallAfter(), HostsOnline: online})
+	events = append(events, a.observeFleet(obs, waiting)...)
 	// A host removed while offline is forgotten without a recovery.
 	for host := range a.state.Offline {
 		if _, observed := online[host]; !observed {
@@ -820,6 +1000,9 @@ func (a *fleetAlerts) observe(ctx context.Context, q *queue, hosts []hostCapacit
 func (n *notifier) forget(ev notifyEvent) {
 	if n == nil {
 		return
+	}
+	if ev.Time.IsZero() {
+		ev.Time = n.cfg.now()
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -911,6 +1094,8 @@ func (r *readiness) recentAuthFailure(now time.Time, within time.Duration) bool 
 type githubAlerts struct {
 	since       time.Time // start of the current failure; zero while GitHub works
 	unreachable bool
+	// after is how long a failure lasts before it is reported; 0 is githubAlertAfter.
+	after time.Duration
 }
 
 func (a *githubAlerts) observe(now time.Time, problem string) []notifyEvent {
@@ -925,32 +1110,9 @@ func (a *githubAlerts) observe(now time.Time, problem string) []notifyEvent {
 	if a.since.IsZero() {
 		a.since = now
 	}
-	if now.Sub(a.since) < githubAlertAfter {
+	if now.Sub(a.since) < cmp.Or(a.after, githubAlertAfter) {
 		return nil
 	}
 	a.unreachable = true
 	return []notifyEvent{{Kind: notifyGitHubUnreachable, Reason: problem, Waiting: now.Sub(a.since), Time: now}}
-}
-
-// watchGitHub sends github_unreachable and github_recovered until ctx ends.
-// An incident left open by an earlier run makes the first healthy observation
-// resolve it.
-func watchGitHub(ctx context.Context, api *github, n *notifier) {
-	if n == nil {
-		return
-	}
-	ticker := time.NewTicker(githubAlertEvery)
-	defer ticker.Stop()
-	var alerts githubAlerts
-	alerts.unreachable, _ = n.incidents.isOpen(ctx, incidentGitHubUnreachable, "")
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case now := <-ticker.C:
-			for _, ev := range alerts.observe(now, githubProblem(api, now)) {
-				n.Notify(ev)
-			}
-		}
-	}
 }

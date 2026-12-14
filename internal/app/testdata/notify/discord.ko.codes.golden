@@ -119,3 +119,39 @@ User-Agent: runquill
   ]
 }
 
+POST https://discord.com/api/webhooks/123/discord-secret?thread_id=998877665544332211&wait=true
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "allowed_mentions": {
+    "parse": []
+  },
+  "embeds": [
+    {
+      "color": 16224265,
+      "description": "러너 슬롯의 95%를 20분째 쓰고 있고 작업 12개가 기다립니다\\(기준 90%\\).\n\n[패널에서 보기](https://runquill.example.com/#/incidents/9)",
+      "fields": [
+        {
+          "inline": true,
+          "name": "심각도",
+          "value": "warning"
+        },
+        {
+          "inline": true,
+          "name": "범위",
+          "value": "매니저 전체"
+        },
+        {
+          "inline": true,
+          "name": "인시던트",
+          "value": "\\#9"
+        }
+      ],
+      "timestamp": "2026-12-01T11:30:00Z",
+      "title": "🟠 러너 용량 포화",
+      "url": "https://runquill.example.com/#/incidents/9"
+    }
+  ]
+}
+

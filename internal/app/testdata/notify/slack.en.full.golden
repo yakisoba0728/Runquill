@@ -163,6 +163,61 @@ Content-Type: application/json
 User-Agent: runquill
 
 {
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "🟠 Runner capacity saturated",
+        "type": "plain_text"
+      },
+      "type": "header"
+    },
+    {
+      "text": {
+        "text": "95% of runner slots have been in use for 20m while 12 jobs wait (threshold 90%).",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    },
+    {
+      "fields": [
+        {
+          "text": "*Severity*\nwarning",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*Scope*\nwhole manager",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*Incident*\n#9",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "section"
+    },
+    {
+      "elements": [
+        {
+          "text": {
+            "text": "Open in panel",
+            "type": "plain_text"
+          },
+          "type": "button",
+          "url": "https://runquill.example.com/#/incidents/9"
+        }
+      ],
+      "type": "actions"
+    }
+  ],
+  "text": "🟠 [warning] Runner capacity saturated\n95% of runner slots have been in use for 20m while 12 jobs wait (threshold 90%).\n\u003chttps://runquill.example.com/#/incidents/9|Open in panel\u003e"
+}
+
+POST https://hooks.slack.com/services/T000/B000/slack-secret
+Content-Type: application/json
+User-Agent: runquill
+
+{
   "text": "🔴 [critical] Host offline: builder-1\nRunquill cannot read this host's runner inventory. Its runner slots stay reserved until it answers again.\n\u003chttps://runquill.example.com/#/incidents/7|Open in panel\u003e"
 }
 
@@ -180,5 +235,13 @@ User-Agent: runquill
 
 {
   "text": "🟠 [warning] Job failed: acme/app\nRunquill marked job \"build \u0026amp; test \u0026lt;linux\u0026gt;\" (42) failed: not started within 24 hours; last error: docker: Error response from daemon: pull access denied for \"ghcr.io/acme/runner\" \u0026lt;img\u0026gt;"
+}
+
+POST https://hooks.slack.com/services/T000/B000/slack-secret
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "text": "🟠 [warning] Runner capacity saturated\n95% of runner slots have been in use for 20m while 12 jobs wait (threshold 90%).\n\u003chttps://runquill.example.com/#/incidents/9|Open in panel\u003e"
 }
 

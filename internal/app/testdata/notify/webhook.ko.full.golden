@@ -96,3 +96,38 @@ X-Team: ci
   }
 }
 
+POST https://hooks.example.com/runquill
+Content-Type: application/json
+User-Agent: runquill
+X-Runquill-Delivery: 3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f
+X-Runquill-Event: capacity_saturated
+X-Runquill-Signature: sha256=00391d9dabbabde2bb8f33f9e55b5727691c4a64b1575c1515967db214a254db
+X-Runquill-Timestamp: 1796119200
+X-Team: ci
+
+{
+  "schema": "runquill.event.v1",
+  "delivery": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+  "event": "capacity_saturated",
+  "kind": "capacity_saturated",
+  "severity": "warning",
+  "resolved": false,
+  "scope": "",
+  "title": "러너 용량 포화",
+  "summary": "러너 슬롯의 95%를 20분째 쓰고 있고 작업 12개가 기다립니다(기준 90%).",
+  "occurred_at": "2026-12-01T11:30:00Z",
+  "url": "https://runquill.example.com/#/incidents/9",
+  "incident": {
+    "id": 9,
+    "occurrences": 1,
+    "flapping": false,
+    "opened_at": "2026-12-01T11:30:00Z"
+  },
+  "data": {
+    "waiting_seconds": 1200,
+    "value": 0.95,
+    "limit": 0.9,
+    "count": 12
+  }
+}
+

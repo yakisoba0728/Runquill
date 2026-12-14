@@ -51,6 +51,8 @@ type queue struct {
 	outcomes *jobOutcomes
 	// finished receives the same jobs for the jobs.finished series; nil without the panel.
 	finished *metricJobCounter
+	// notify receives the jobs GitHub concluded as failed, for job_conclusion; nil without notifications.
+	notify *notifier
 }
 
 const jobLaunchTimingColumns = "coalesce(jit_requested_ms, 0), coalesce(jit_registered_ms, 0), coalesce(runner_launch_ms, 0)"
@@ -329,11 +331,19 @@ func (q *queue) advanceGitHubJob(ctx context.Context, id int64, p phase, now tim
 // With capped, jobs of a repository that already has a runner are waiting on
 // their concurrency cap rather than stalled, so they are left out.
 func (q *queue) oldestQueuedAge(ctx context.Context, now time.Time, capped bool) (time.Duration, error) {
+	age, _, err := q.waitingJobs(ctx, now, capped)
+	return age, err
+}
+
+// waitingJobs returns how long the oldest waiting job has waited and how many
+// wait, leaving out the repositories a per-repository cap holds back when capped.
+func (q *queue) waitingJobs(ctx context.Context, now time.Time, capped bool) (time.Duration, int, error) {
 	var oldest int64
+	var count int
 	// The repositories holding a runner are read once, not again for every waiting job.
-	err := q.QueryRowContext(ctx, `SELECT coalesce(min(coalesce(discovered_at, changed_at)), ?)
+	err := q.QueryRowContext(ctx, `SELECT coalesce(min(coalesce(discovered_at, changed_at)), ?), count(*)
         FROM jobs `+waitingJobs+` AND (NOT ? OR repository NOT IN (
             SELECT repository FROM jobs WHERE runner_name IS NOT NULL AND phase < ?))`,
-		now.Unix(), capped, completed).Scan(&oldest)
-	return time.Duration(max(0, now.Unix()-oldest)) * time.Second, err
+		now.Unix(), capped, completed).Scan(&oldest, &count)
+	return time.Duration(max(0, now.Unix()-oldest)) * time.Second, count, err
 }

@@ -1118,6 +1118,16 @@ components:
           minimum: 0
           maximum: 1000000
           description: Per-minute price of a comparable GitHub-hosted runner.
+        daily_budget:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 1000000000000
+          description: Runner cost per UTC day that the cost_budget alert reports once passed. Needs a runner-hour rate.
+        monthly_budget:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 1000000000000
+          description: Runner cost per UTC month that the cost_budget alert reports once passed. Needs a runner-hour rate.
         pools:
           type: object
           maxProperties: 64
@@ -1624,7 +1634,24 @@ components:
           type: boolean
     IncidentKind:
       type: string
-      enum: [queue_stalled, host_offline, job_failed, backup_failed, github_unreachable]
+      enum:
+        - queue_stalled
+        - host_offline
+        - job_failed
+        - backup_failed
+        - github_unreachable
+        - launch_failing
+        - job_oom
+        - image_pull_failed
+        - capacity_saturated
+        - warm_target_unmet
+        - github_rate_low
+        - auth_failures
+        - backup_stale
+        - cost_budget
+        - job_conclusion
+        - audit
+        - manager_started
     IncidentFields:
       type: object
       description: The latest values the problem reported. API tokens get reason as a code.
@@ -1649,6 +1676,33 @@ components:
         threshold_seconds:
           type: integer
           format: int64
+        pool:
+          type: string
+        subject:
+          type: string
+          description: What the event is about, such as the runner image, the authentication surface, the audited action, the manager version or the budget period (daily or monthly).
+        detail:
+          type: string
+          description: Adds to subject, such as the client address, the audit target, the budget's UTC day or month, or a job's GitHub conclusion.
+        actor:
+          type: string
+          description: The member's login, for audit.
+        unit:
+          type: string
+          description: The currency, for cost_budget.
+        value:
+          type: number
+          description: The measured value, such as the share of slots in use, idle warm runners, the share of the rate limit left or the cost. Present together with limit.
+        limit:
+          type: number
+          description: The threshold value crossed.
+        count:
+          type: integer
+          description: Consecutive launch failures, or the jobs waiting while capacity is saturated.
+        rule:
+          type: integer
+          format: int64
+          description: The user rule a rule incident comes from.
     Incident:
       type: object
       required: [id, kind, scope, severity, title, status, detail, opened_at, last_seen_at, occurrences, flapping]

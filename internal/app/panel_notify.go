@@ -376,6 +376,7 @@ func (a *panelAccess) createNotifyChannel(w http.ResponseWriter, r *http.Request
 		notifyChannelFailed(w, err)
 		return
 	}
+	a.notify.audited(user.Login, "notify.channel.create", notifyAuditTarget(id, name))
 	a.respondNotifyChannel(w, ctx, n, id, http.StatusCreated, generated)
 }
 

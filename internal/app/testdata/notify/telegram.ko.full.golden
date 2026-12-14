@@ -40,3 +40,17 @@ User-Agent: runquill
   "text": "\u003cb\u003e🟠 [warning] 작업 실패: acme/app\u003c/b\u003e\nRunquill이 작업 \u0026#34;build \u0026amp; test \u0026lt;linux\u0026gt;\u0026#34;(42)을(를) 실패로 기록했습니다: not started within 24 hours; last error: docker: Error response from daemon: pull access denied for \u0026#34;ghcr.io/acme/runner\u0026#34; \u0026lt;img\u0026gt;\n\n\u003cb\u003e심각도:\u003c/b\u003e warning\n\u003cb\u003e범위:\u003c/b\u003e 저장소 acme/app\n\u003cb\u003e인시던트:\u003c/b\u003e #8"
 }
 
+POST https://api.telegram.org/bot123456:ABCDEFGHIJKLMNOPQRSTUVWXYZ/sendMessage
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "chat_id": "-1001234567890",
+  "link_preview_options": {
+    "is_disabled": true
+  },
+  "message_thread_id": 15,
+  "parse_mode": "HTML",
+  "text": "\u003cb\u003e🟠 [warning] 러너 용량 포화\u003c/b\u003e\n러너 슬롯의 95%를 20분째 쓰고 있고 작업 12개가 기다립니다(기준 90%).\n\n\u003cb\u003e심각도:\u003c/b\u003e warning\n\u003cb\u003e범위:\u003c/b\u003e 매니저 전체\n\u003cb\u003e인시던트:\u003c/b\u003e #9\n\n\u003ca href=\"https://runquill.example.com/#/incidents/9\"\u003e패널에서 보기\u003c/a\u003e"
+}
+

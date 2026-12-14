@@ -96,3 +96,38 @@ X-Team: ci
   }
 }
 
+POST https://hooks.example.com/runquill
+Content-Type: application/json
+User-Agent: runquill
+X-Runquill-Delivery: 3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f
+X-Runquill-Event: capacity_saturated
+X-Runquill-Signature: sha256=f7699ac809591f71aff6eea63e7e5d1176e52490205141bc4fb075c090cce63e
+X-Runquill-Timestamp: 1796119200
+X-Team: ci
+
+{
+  "schema": "runquill.event.v1",
+  "delivery": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+  "event": "capacity_saturated",
+  "kind": "capacity_saturated",
+  "severity": "warning",
+  "resolved": false,
+  "scope": "",
+  "title": "Runner capacity saturated",
+  "summary": "95% of runner slots have been in use for 20m while 12 jobs wait (threshold 90%).",
+  "occurred_at": "2026-12-01T11:30:00Z",
+  "url": "https://runquill.example.com/#/incidents/9",
+  "incident": {
+    "id": 9,
+    "occurrences": 1,
+    "flapping": false,
+    "opened_at": "2026-12-01T11:30:00Z"
+  },
+  "data": {
+    "waiting_seconds": 1200,
+    "value": 0.95,
+    "limit": 0.9,
+    "count": 12
+  }
+}
+

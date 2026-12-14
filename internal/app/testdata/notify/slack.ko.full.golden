@@ -163,6 +163,61 @@ Content-Type: application/json
 User-Agent: runquill
 
 {
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "🟠 러너 용량 포화",
+        "type": "plain_text"
+      },
+      "type": "header"
+    },
+    {
+      "text": {
+        "text": "러너 슬롯의 95%를 20분째 쓰고 있고 작업 12개가 기다립니다(기준 90%).",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    },
+    {
+      "fields": [
+        {
+          "text": "*심각도*\nwarning",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*범위*\n매니저 전체",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*인시던트*\n#9",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "section"
+    },
+    {
+      "elements": [
+        {
+          "text": {
+            "text": "패널에서 보기",
+            "type": "plain_text"
+          },
+          "type": "button",
+          "url": "https://runquill.example.com/#/incidents/9"
+        }
+      ],
+      "type": "actions"
+    }
+  ],
+  "text": "🟠 [warning] 러너 용량 포화\n러너 슬롯의 95%를 20분째 쓰고 있고 작업 12개가 기다립니다(기준 90%).\n\u003chttps://runquill.example.com/#/incidents/9|패널에서 보기\u003e"
+}
+
+POST https://hooks.slack.com/services/T000/B000/slack-secret
+Content-Type: application/json
+User-Agent: runquill
+
+{
   "text": "🔴 [critical] 호스트 오프라인: builder-1\n이 호스트의 러너 목록을 읽지 못했습니다. 다시 응답할 때까지 러너 슬롯을 그대로 잡아 둡니다.\n\u003chttps://runquill.example.com/#/incidents/7|패널에서 보기\u003e"
 }
 
@@ -180,5 +235,13 @@ User-Agent: runquill
 
 {
   "text": "🟠 [warning] 작업 실패: acme/app\nRunquill이 작업 \"build \u0026amp; test \u0026lt;linux\u0026gt;\"(42)을(를) 실패로 기록했습니다: not started within 24 hours; last error: docker: Error response from daemon: pull access denied for \"ghcr.io/acme/runner\" \u0026lt;img\u0026gt;"
+}
+
+POST https://hooks.slack.com/services/T000/B000/slack-secret
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "text": "🟠 [warning] 러너 용량 포화\n러너 슬롯의 95%를 20분째 쓰고 있고 작업 12개가 기다립니다(기준 90%).\n\u003chttps://runquill.example.com/#/incidents/9|패널에서 보기\u003e"
 }
 
