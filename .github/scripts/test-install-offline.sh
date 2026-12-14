@@ -128,6 +128,8 @@ stub tailscale-install '
     [ -z "${STUB_TAILSCALE_INSTALL_FAIL:-}" ] || exit 1
     cp "$STUB_TEMPLATES/tailscale" "$STUB_BIN/"
     touch "$STUB_STATE/ts-up"'
+# The pinned hash belongs to the real script, so cases that run the stub pass the stub's hash.
+tailscale_script="RUNQUILL_TAILSCALE_SCRIPT_SHA256=$(sha256sum "$work/templates/tailscale-install" | cut -d' ' -f1)"
 # Package managers: installing a package puts the matching stubs on PATH.
 pm_body='for p in "$@"; do
     case $p in
@@ -303,13 +305,22 @@ run STUB_TAILSCALE_PREFS_FAIL=1 -- --wizard --version v0.3.2 --yes
 check 'wizard preserves the operator when preferences cannot be read' lacks_log 'tailscale set'
 
 host $healthy
-run STUB_TAILSCALE_STATE=NeedsLogin -- --wizard --version v0.3.2 --yes
+run STUB_TAILSCALE_STATE=NeedsLogin "$tailscale_script" -- --wizard --version v0.3.2 --yes
 check 'wizard installs Tailscale after consent' has_log 'https://tailscale.com/install.sh'
 check 'wizard configures the operator of the newly installed node' has_log 'tailscale set --operator=alice'
 check 'headless wizard leaves Tailscale account sign-in to the user' lacks_log 'tailscale up'
 
 host $healthy
-run STUB_TAILSCALE_INSTALL_FAIL=1 -- --wizard --version v0.3.2 --yes
+run STUB_TAILSCALE_STATE=NeedsLogin -- --wizard --version v0.3.2 --yes
+check 'Tailscale script with another hash is downloaded' has_log 'https://tailscale.com/install.sh'
+check 'Tailscale script with another hash is not run' test ! -e "$case_dir/bin/tailscale"
+check 'Tailscale script with another hash is reported' has_out 'did not match the pinned SHA256 and was not run'
+check 'Tailscale hash mismatch links the manual install' has_out 'https://tailscale.com/download/linux'
+check 'Tailscale hash mismatch falls back to polling' has_out 'Runquill can find jobs by polling'
+check 'Tailscale hash mismatch continues to release' has_log 'v0.3.2/SHA256SUMS'
+
+host $healthy
+run STUB_TAILSCALE_INSTALL_FAIL=1 "$tailscale_script" -- --wizard --version v0.3.2 --yes
 check 'optional Tailscale install failure falls back to polling' has_out 'Runquill can find jobs by polling'
 check 'optional Tailscale install failure continues to release' has_log 'v0.3.2/SHA256SUMS'
 

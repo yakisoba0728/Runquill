@@ -24,6 +24,9 @@ no_tailscale=false
 docker_apt_fingerprint=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
 docker_rpm_fingerprint=060A61C51B558A7F742B77AAC52FEB6B621E9F35
 docker_packages='docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin'
+# SHA256 of https://tailscale.com/install.sh, computed on 2026-12-14. The script runs only when
+# it matches. After checking a newer script yourself, pass its hash in RUNQUILL_TAILSCALE_SCRIPT_SHA256.
+tailscale_script_sha256=${RUNQUILL_TAILSCALE_SCRIPT_SHA256:-361bef21cb4bd5d6a5d09d00863231dec9da07a0d17a8cd9f39bc55e62628558}
 # Only the offline installer tests set this; it prefixes /etc, /proc, /run and /sys reads.
 sysroot=${RUNQUILL_INSTALL_SYSROOT:-}
 
@@ -65,7 +68,9 @@ host. The browser setup can also install and connect Tailscale for webhooks.
   -h, --help                 Show this help.
 
 The installer asks once before changing the host. Tailscale sign-in requires
-a terminal and account approval. Polling works without Tailscale.
+a terminal and account approval. Polling works without Tailscale. Tailscale's
+install script runs only when its SHA256 matches the pinned value, or the value
+in RUNQUILL_TAILSCALE_SCRIPT_SHA256.
 EOF_USAGE
 }
 
@@ -862,7 +867,7 @@ plan_tailscale() {
         esac
     elif [ "$systemd" = true ] || [ "$openrc" = true ]; then
         case $pkg_manager in apt-get|dnf|yum|apk|zypper)
-            tailscale_plan='Install Tailscale from tailscale.com, enable its service at boot, and offer browser sign-in.'
+            tailscale_plan='Install Tailscale with the tailscale.com install script if it matches the pinned SHA256, enable its service at boot, and offer browser sign-in.'
             ;;
         esac
     fi
@@ -873,6 +878,16 @@ prepare_tailscale() {
         ts_tmp=$(mktemp -d "$temp_root/runquill-tailscale.XXXXXX") || return 1
         curl --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 30 \
             -fsSL https://tailscale.com/install.sh -o "$ts_tmp/install.sh" || return 1
+        ts_sum=$(sha256sum "$ts_tmp/install.sh") || return 1
+        ts_sum=${ts_sum%% *}
+        if [ "$ts_sum" != "$tailscale_script_sha256" ]; then
+            item warn Tailscale 'the tailscale.com install script did not match the pinned SHA256 and was not run'
+            printf '        Received %s, expected %s.\n' "$ts_sum" "$tailscale_script_sha256"
+            printf '%s\n' '        Install Tailscale yourself (https://tailscale.com/download/linux) and rerun the installer,' \
+                '        or rerun with --no-tailscale. To run a newer script you have checked, set' \
+                '        RUNQUILL_TAILSCALE_SCRIPT_SHA256 to its SHA256.'
+            return 1
+        fi
         run_root sh "$ts_tmp/install.sh" || return 1
     fi
     state=$(tailscale_state)

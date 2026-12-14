@@ -21,7 +21,7 @@ When deployment is complete and the live panel responds, close the wizard with C
 
 ## Tailscale
 
-For the Compose wizard, host preparation can install Tailscale on supported Linux distributions, start the daemon, and configure the local operator. If prompted, open Tailscale's sign-in link to join your tailnet. MagicDNS and HTTPS must be enabled in the tailnet. Funnel also needs the node's `funnel` permission.
+For the Compose wizard, host preparation can install Tailscale on supported Linux distributions, start the daemon, and configure the local operator. It runs Tailscale's install script only when the script matches a pinned SHA256 ([details](install.md#set-up-in-a-browser)). If prompted, open Tailscale's sign-in link to join your tailnet. MagicDNS and HTTPS must be enabled in the tailnet. Funnel also needs the node's `funnel` permission.
 
 The wizard uses these routes when available. Polling stays enabled every 30 seconds and also works without Tailscale.
 

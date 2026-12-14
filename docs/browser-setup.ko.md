@@ -21,7 +21,7 @@ K3s 마법사는 `kube-system` 네임스페이스의 UID를 읽어 클러스터�
 
 ## Tailscale
 
-Compose 마법사에서 호스트를 준비할 때, 지원하는 Linux 배포판이라면 Tailscale을 설치하고 데몬을 시작하고 로컬 operator를 설정할 수 있습니다. 안내가 나오면 Tailscale 로그인 링크를 열어 tailnet에 참여합니다. tailnet에서 MagicDNS와 HTTPS를 켜야 합니다. Funnel에는 노드의 `funnel` 권한도 필요합니다.
+Compose 마법사에서 호스트를 준비할 때, 지원하는 Linux 배포판이라면 Tailscale을 설치하고 데몬을 시작하고 로컬 operator를 설정할 수 있습니다. Tailscale 설치 스크립트는 고정한 SHA256과 같을 때만 실행합니다([자세히](install.ko.md#브라우저로-설치)). 안내가 나오면 Tailscale 로그인 링크를 열어 tailnet에 참여합니다. tailnet에서 MagicDNS와 HTTPS를 켜야 합니다. Funnel에는 노드의 `funnel` 권한도 필요합니다.
 
 마법사는 사용할 수 있으면 다음 경로를 구성합니다. 폴링은 30초 간격으로 계속 켜져 있으며 Tailscale 없이도 동작합니다.
 
