@@ -55,13 +55,14 @@ The panel rewrites old bookmarks when it opens them.
 | Pause or resume a host, cancel or retry a waiting job, create `hosts:write` and `jobs:write` tokens | | Yes | Yes |
 | Read runner logs (signed-in session only) | | Yes | Yes |
 | Acknowledge [incidents](notifications.md#events-and-incidents) and add notes (signed-in session only) | | Yes | Yes |
-| Team, Audit, Settings, usage cost rates, Migrate, Backups, queue backup download, repository check, [notification channels](notifications.md#channels), create an `audit:read` token | | | Yes |
+| Add and end [silences](notifications.md#silences-and-maintenance-windows) (signed-in session only) | | Yes | Yes |
+| Team, Audit, Settings, usage cost rates, Migrate, Backups, queue backup download, repository check, [notification channels](notifications.md#channels), [alert rules](notifications.md#alert-rules) and maintenance windows, create an `audit:read` token | | | Yes |
 
-A token has exactly one scope and reaches only the routes of that scope. A `hosts:write`, `jobs:write` or `audit:read` token cannot read the fleet. Tokens never reach browser-only routes, incident acknowledgement and notes, or other administrator routes, including runner logs, team, settings, notification channels, migration and backups.
+A token has exactly one scope and reaches only the routes of that scope. A `hosts:write`, `jobs:write` or `audit:read` token cannot read the fleet. Tokens never reach browser-only routes, incident acknowledgement and notes, silence changes, or other administrator routes, including runner logs, team, settings, notification channels, alert rule changes, migration and backups.
 
 | Scope | Routes |
 | --- | --- |
-| `fleet:read` | `GET /snapshot`, `GET /api/events`, `GET /api/jobs`, `GET /api/jobs/{id}`, `GET /api/elastic`, `GET /api/hosts/resources`, `GET /api/usage`, `GET /api/usage/rightsizing`, `GET /api/metrics/catalog`, `GET /api/metrics/query`, `GET /api/incidents`, `GET /api/incidents/{id}`, `POST /mcp` |
+| `fleet:read` | `GET /snapshot`, `GET /api/events`, `GET /api/jobs`, `GET /api/jobs/{id}`, `GET /api/elastic`, `GET /api/hosts/resources`, `GET /api/usage`, `GET /api/usage/rightsizing`, `GET /api/metrics/catalog`, `GET /api/metrics/query`, `GET /api/incidents`, `GET /api/incidents/{id}`, `GET /api/alerts/rules`, `GET /api/silences`, `POST /mcp` |
 | `hosts:write` | `POST /api/hosts/cordon` |
 | `jobs:write` | `POST /api/jobs/{id}/cancel`, `POST /api/jobs/{id}/retry` |
 | `audit:read` | `GET /api/audit`, for [`runquill audit tail`](remote-cli.md) or a log collector |
