@@ -248,7 +248,7 @@ When a per-repository cap is configured, jobs of a repository that already has a
 
 `RUNQUILL_NOTIFY_FORMAT=slack` (the default) posts `text` plus `source`, `kind`, `host`, `repository`, `job` (the runner label), `job_id`, `reason`, `waiting_seconds` (how long the queue has waited or GitHub has been unreachable) and `timestamp`. Use `text` for receivers that accept only `{"text": ...}`. Each event gets up to three attempts with a 10-second timeout, retrying on network errors, HTTP 429 and 5xx. Deliveries wait in the queue database, so they survive a restart; up to 500 wait per channel, and the oldest of the lowest severity is dropped beyond that. On shutdown, the manager waits up to 10 seconds for deliveries due within 5 seconds. With [metrics](metrics.md) enabled, the `runquill_notifications_*` counters track the results.
 
-Runquill also records each problem as an incident that operators can acknowledge, and sends it to Slack, Discord, Telegram and signed webhook channels added through the panel API. See [Notifications and incidents](notifications.md).
+Runquill also records each problem as an incident that operators can acknowledge, and sends it to Slack, Discord, Telegram and signed webhook channels added on the panel's **Alerts** screen. See [Notifications and incidents](notifications.md).
 
 ## Back up and recover the queue
 
