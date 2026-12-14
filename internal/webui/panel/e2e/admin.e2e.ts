@@ -207,6 +207,41 @@ test.describe("warm schedule", () => {
   });
 });
 
+test.describe("runner sizes", () => {
+  test("a size is added, saved with the pool's other fields and refused with the server's reason", async ({ page }) => {
+    await startLive(page, "admin");
+    const bodies: Record<string, unknown>[] = [];
+    await page.route("**/api/settings", (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ json: settings() });
+      bodies.push(route.request().postDataJSON());
+      return text(route, 400, "worker pool build may define at most 16 runner sizes");
+    });
+    await page.goto("./#/admin/settings");
+    const sizes = page.getByRole("group", { name: "Runner sizes" });
+    await sizes.getByRole("button", { name: "Add size" }).click();
+    const name = sizes.getByRole("textbox", { name: "Size name" });
+    await expect(name).toBeFocused();
+    await name.fill("large");
+    await expect(sizes.getByRole("spinbutton", { name: "CPU limit" })).toHaveAttribute("placeholder", "2");
+    await sizes.getByRole("spinbutton", { name: "CPU limit" }).fill("8");
+    await expect(saveBar(page)).toContainText("Unsaved changes: 1");
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(saveBar(page)).toContainText("Not saved: worker pool build may define at most 16 runner sizes");
+    expect((bodies[0].worker_pools as Record<string, unknown>).build).toMatchObject({
+      cpus: 2, memory_mib: 4096, cache_writes: "default_branch", sizes: { large: { cpus: 8 } },
+    });
+
+    // A size with neither limit is refused before any request.
+    await sizes.getByRole("spinbutton", { name: "CPU limit" }).fill("");
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(saveBar(page)).toContainText("Pool build: runner size large needs a CPU or memory limit.");
+    expect(bodies).toHaveLength(1);
+    await sizes.getByRole("button", { name: "Remove runner size large of build" }).click();
+    await expect(name).toHaveCount(0);
+    await expect(saveBar(page)).toBeHidden();
+  });
+});
+
 test.describe("settings keyboard", () => {
   test("an invalid field in a closed pool opens it and takes focus", async ({ page }) => {
     const live = await startLive(page, "admin");
@@ -503,4 +538,97 @@ test.describe("usage cost", () => {
     await expect(page.getByText("One pool has its own rates.")).toBeVisible();
     await expect(page.getByRole("button", { name: /cost rates/ })).toHaveCount(0);
   });
+});
+
+test.describe("right-sizing", () => {
+  const report = {
+    group: "pool", days: 7, groups: [
+      { key: "build", pool: "build", jobs: 20, sampled_jobs: 20, oom_kills: 1,
+        cpu: { limit: 2, peak_max: 1.9, peak_ratio: 0.95, verdict: "tight", suggested: 3.25 },
+        memory: { limit: 4096, peak_max: 500, peak_ratio: 0.12, verdict: "oversized", suggested: 1024 } },
+      { key: "build large", pool: "build", size: "large", jobs: 6, sampled_jobs: 6, oom_kills: 0,
+        cpu: { limit: 8, peak_max: 1, peak_ratio: 0.13, verdict: "oversized", suggested: 1.75 },
+        memory: { limit: 4096, peak_max: 2000, peak_ratio: 0.49, verdict: "ok" } },
+      // Not in the saved settings: nothing to apply it to.
+      { key: "gpu", pool: "gpu", jobs: 4, sampled_jobs: 4, oom_kills: 0,
+        cpu: { limit: 4, peak_max: 3.9, peak_ratio: 0.98, verdict: "tight", suggested: 6.5 } },
+    ],
+  };
+  const sized = (revision: number, build: Record<string, unknown> = {}) => {
+    const value = settings(revision);
+    return { ...value, policy: { ...value.policy, worker_pools: { build: { ...value.policy.worker_pools.build, sizes: { large: { cpus: 8 } }, ...build } } } };
+  };
+
+  test("an admin applies a pool's and a runner size's suggestion through the settings save", async ({ page }) => {
+    await startLive(page, "admin");
+    await page.route("**/api/usage/rightsizing?*", (route) => route.fulfill({ json: report }));
+    let current = sized(3);
+    const bodies: Record<string, unknown>[] = [];
+    await page.route("**/api/settings", (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ json: current });
+      const body = route.request().postDataJSON();
+      bodies.push(body);
+      current = { ...current, policy: { ...body, revision: body.revision + 1 } };
+      return route.fulfill({ json: current });
+    });
+    await page.goto("./#/usage?tab=rightsizing");
+    const table = page.getByRole("table", { name: "CPU and memory right-sizing" });
+    await expect(table).toContainText("Suggested limit 3.25 CPUs");
+    await expect(table).toContainText("Runner size large");
+    await expect(page.getByRole("button", { name: "Apply the suggestion to gpu" })).toHaveCount(0);
+
+    const pool = page.getByRole("button", { name: "Apply the suggestion to build", exact: true });
+    await pool.click();
+    await expect(confirmDialog(page)).toContainText("Apply the suggestion to build?");
+    await expect(confirmDialog(page)).toContainText("CPU limit: 2 CPUs to 3.25 CPUs");
+    await expect(confirmDialog(page)).toContainText("Memory limit: 4 GiB to 1 GiB");
+    // Cancelling saves nothing.
+    await confirmDialog(page).getByRole("button", { name: "Cancel" }).click();
+    await expect(pool).toBeFocused();
+    expect(bodies).toHaveLength(0);
+
+    await pool.click();
+    await confirmDialog(page).getByRole("button", { name: "Apply" }).click();
+    await expect(toast(page, "Saved the new limits for Default pool")).toHaveCount(0);
+    await expect(toast(page, "Saved the new limits for build.")).toBeVisible();
+    expect(bodies[0]).toMatchObject({ revision: 3, slot_limit: 4, host_limits: { local: 2 },
+      worker_pools: { build: { cpus: 3.25, memory_mib: 4096 / 4, cache: true, cache_writes: "default_branch", max_per_repository: 3, sizes: { large: { cpus: 8 } } } } });
+    // The saved limits now match: the button goes.
+    await expect(pool).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Apply the suggestion to build, runner size large" }).click();
+    await expect(confirmDialog(page)).toContainText("Apply the suggestion to runner size large of build?");
+    await expect(confirmDialog(page)).toContainText("CPU limit: 8 CPUs to 1.75 CPUs");
+    await expect(confirmDialog(page)).not.toContainText("Memory limit");
+    await confirmDialog(page).getByRole("button", { name: "Apply" }).click();
+    await expect(toast(page, "Saved the new limits for build, runner size large.")).toBeVisible();
+    expect(bodies[1]).toMatchObject({ revision: 4, worker_pools: { build: { cpus: 3.25, memory_mib: 1024, sizes: { large: { cpus: 1.75 } } } } });
+    await expect(page.getByRole("button", { name: /^Apply the suggestion/ })).toHaveCount(0);
+  });
+
+  test("a suggestion someone already changed is not applied", async ({ page }) => {
+    await startLive(page, "admin");
+    await page.route("**/api/usage/rightsizing?*", (route) => route.fulfill({ json: report }));
+    let current = sized(3);
+    await page.route("**/api/settings", (route) => route.fulfill({ json: current }));
+    await page.goto("./#/usage?tab=rightsizing");
+    const pool = page.getByRole("button", { name: "Apply the suggestion to build", exact: true });
+    await expect(pool).toBeVisible();
+    current = sized(4, { cpus: 3.25, memory_mib: 1024 });
+    await pool.click();
+    await expect(toast(page, "The saved limits changed since this report. Nothing to apply.")).toBeVisible();
+    await expect(confirmDialog(page)).toHaveCount(0);
+    await expect(pool).toHaveCount(0);
+  });
+
+  for (const role of ["operator", "viewer"] as const) {
+    test(`${role === "operator" ? "an" : "a"} ${role} sees the suggestions without an apply button`, async ({ page }) => {
+      const live = await startLive(page, role);
+      await page.route("**/api/usage/rightsizing?*", (route) => route.fulfill({ json: report }));
+      await page.goto("./#/usage?tab=rightsizing");
+      await expect(page.getByRole("table", { name: "CPU and memory right-sizing" })).toContainText("Suggested limit 1 GiB");
+      await expect(page.getByRole("button", { name: /^Apply/ })).toHaveCount(0);
+      expect(live.requests.filter((request) => new URL(request.url()).pathname === "/api/settings")).toHaveLength(0);
+    });
+  }
 });

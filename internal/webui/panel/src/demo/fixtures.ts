@@ -24,7 +24,8 @@ function rows(): HistoryJob[] {
       finished_at: at(1720), cleaned_at: at(1716), wait_seconds: 4, github_conclusion: "success" }),
     row(4821, "forecast", "failed", { pool: "default", queued_at: at(90000), finished_at: at(3600), wait_seconds: 86400,
       failure: "not started within 24 hours" }),
-    row(4819, "pattern-kit", "failed", { pool: "build", queued_at: at(5400), finished_at: at(5100), wait_seconds: 300,
+    row(4819, "pattern-kit", "failed", { pool: "build", runner_size: "large", runner_label: "runquill-18059-1-pool__build__size__large__package",
+      queued_at: at(5400), finished_at: at(5100), wait_seconds: 300,
       failure: "cancelled by @garden-admin", github_conclusion: "cancelled" }),
     row(4817, "first-workflow", "finished", { pool: "default", host: "local", queued_at: at(506), started_at: at(494),
       finished_at: at(479), cleaned_at: at(475), wait_seconds: 6, github_conclusion: "failure" }),
@@ -179,16 +180,20 @@ function rightsizing(query: URLSearchParams): RightsizingReport {
   const group = query.get("group") === "job" ? "job" : "pool";
   const days = Math.min(7, Math.max(1, Number(query.get("days")) || 7));
   const scale = (n: number) => Math.max(1, Math.round((n * days) / 7));
-  const resource = (limit: number, peak: number, ratio: number | null, verdict: string) =>
-    ({ limit, peak_max: peak, ...(ratio === null ? {} : { peak_ratio: ratio }), verdict });
+  // suggested: what rightsizingResource.suggest gives these peaks and limits.
+  const resource = (limit: number, peak: number, ratio: number | null, verdict: string, suggested?: number) =>
+    ({ limit, peak_max: peak, ...(ratio === null ? {} : { peak_ratio: ratio }), verdict, ...(suggested ? { suggested } : {}) });
   const groups = group === "pool" ? [
-    { key: "default", jobs: scale(148), sampled_jobs: scale(131), oom_kills: 2, cpu: resource(2, 1.97, 0.99, "tight"), memory: resource(4096, 4096, 1, "tight") },
-    { key: "build", jobs: scale(61), sampled_jobs: 0, oom_kills: 0 },
+    { key: "default", pool: "default", jobs: scale(148), sampled_jobs: scale(131), oom_kills: 2,
+      cpu: resource(2, 1.97, 0.99, "tight", 3.5), memory: resource(4096, 4096, 1, "tight", 6912) },
+    { key: "build", pool: "build", jobs: scale(61), sampled_jobs: 0, oom_kills: 0 },
+    { key: "build large", pool: "build", size: "large", jobs: scale(12), sampled_jobs: scale(12), oom_kills: 0,
+      cpu: resource(8, 1.1, 0.14, "oversized", 2), memory: resource(16384, 3100, 0.19, "oversized", 5376) },
   ] : [
     { key: "garden-lab/papertrail runquill-18062-1-test", jobs: scale(90), sampled_jobs: scale(84), oom_kills: 0,
-      cpu: resource(2, 0.38, 0.19, "oversized"), memory: resource(4096, 702, 0.17, "oversized") },
+      cpu: resource(2, 0.38, 0.19, "oversized", 0.75), memory: resource(4096, 702, 0.17, "oversized", 1280) },
     { key: "garden-lab/forecast runquill-18060-1-forecast", jobs: scale(40), sampled_jobs: scale(35), oom_kills: 2,
-      cpu: resource(2, 1.97, 0.99, "tight"), memory: resource(4096, 4096, 1, "tight") },
+      cpu: resource(2, 1.97, 0.99, "tight", 3.5), memory: resource(4096, 4096, 1, "tight", 6912) },
     { key: "garden-lab/pattern-kit runquill-18061-1-os__ubuntu2204__lint", jobs: scale(61), sampled_jobs: 0, oom_kills: 0 },
     { key: "garden-lab/first-workflow runquill-17990-1-first-job", jobs: 2, sampled_jobs: 2, oom_kills: 0,
       cpu: resource(2, 0.41, 0.21, "too_few_jobs"), memory: resource(0, 612, null, "unlimited") },

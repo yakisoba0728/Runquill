@@ -67,6 +67,14 @@ const groupingNames: Record<Grouping, string> = { repository: "Group by reposito
 /** A group's heading: the repository, the workflow (or none), the pool. */
 const groupName = (by: Grouping, key: string) => (by === "pool" ? poolName(key) : by === "workflow" && !key ? t("No workflow name") : key);
 
+/** The runner OS and size a job's label selects, under its pool. */
+const PoolNotes = ({ job }: { job: { runner_os?: string; runner_size?: string } }) => (
+  <>
+    {job.runner_os && <Clip className="block-sub" text={t("Runner OS {name}", { name: job.runner_os })} />}
+    {job.runner_size && <Clip className="block-sub" text={t("Runner size {name}", { name: job.runner_size })} />}
+  </>
+);
+
 /** The job number under the repository at phone width, where the Job column is left out. */
 const PhoneId = ({ id }: { id: number }) => <span className="block-sub phone-only">{"#" + id}</span>;
 
@@ -76,7 +84,7 @@ function liveColumns(tab: Tab, menu?: (job: Job) => ReactNode): Column<Job>[] {
     { key: "id", header: t("Job"), width: 90, cell: (job) => "#" + job.id },
     ...(tab === "waiting" ? [{ key: "position", header: t("Position"), align: "end" as const, width: 90, cell: (job: Job) => job.queue_position ?? "—" }] : []),
     { key: "pool", header: t("Pool"), cell: (job) => (
-      <>{poolName(job.pool)}{job.runner_os && <Clip className="block-sub" text={t("Runner OS {name}", { name: job.runner_os })} />}</>
+      <>{poolName(job.pool)}<PoolNotes job={job} /></>
     ) },
     { key: "status", header: t("State"), width: 160, cell: (job) => (
       <><StatusBadge status={jobStatus(job)} />{job.retry_at && <Clip className="block-sub" text={t("Retry time {time}", { time: timeOfDay(job.retry_at) })} />}</>
@@ -110,7 +118,7 @@ const historyColumns: Column<HistoryJob>[] = [
   } },
   { key: "conclusion", header: t("GitHub conclusion"), cell: (job) => <Conclusion value={job.github_conclusion} /> },
   { key: "pool", header: t("Pool"), cell: (job) => (
-    <>{job.pool ? poolName(job.pool) : "—"}{job.runner_os && <Clip className="block-sub" text={t("Runner OS {name}", { name: job.runner_os })} />}</>
+    <>{job.pool ? poolName(job.pool) : "—"}<PoolNotes job={job} /></>
   ) },
   { key: "host", header: t("Host"), cell: (job) => job.host || "—" },
   { key: "queued", header: t("Queued"), align: "end", cell: (job) => date(job.queued_at), sort: (a, b) => (a.queued_at ?? "").localeCompare(b.queued_at ?? "") },

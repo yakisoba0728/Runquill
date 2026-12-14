@@ -258,6 +258,7 @@ function Overview({ live, history }: { live?: Job; history?: HistoryJob }) {
   const host = live?.runner_host ?? history?.host;
   const label = live?.runner_label ?? history?.runner_label;
   const os = live?.runner_os ?? history?.runner_os;
+  const size = live?.runner_size ?? history?.runner_size;
   const workflow = live?.workflow_name ?? history?.workflow_name;
   const source = timing?.discovery_source;
   const rows: [ReactNode, ReactNode][] = [];
@@ -269,6 +270,7 @@ function Overview({ live, history }: { live?: Job; history?: HistoryJob }) {
   );
   if (live) rows.push([t("Runner"), live.runner ? <a className="font-mono" href={"#/infra/runners/" + enc(live.runner)}>{live.runner}</a> : "—"]);
   rows.push([t("Runner label"), label ? <code>{label}</code> : "—"], [t("Runner OS"), os || "—"]);
+  if (size) rows.push([t("Runner size"), size]);
   if (live) rows.push([t("Runner image"), live.runner_image ? <span className="font-mono">{live.runner_image}</span> : "—"]);
   const retryAt = live?.retry_at ?? (history?.outcome === "waiting" ? history.retry_at : undefined);
   if (retryAt) rows.push([t("Retry time"), timeOfDay(retryAt)]);
