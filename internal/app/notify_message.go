@@ -193,6 +193,9 @@ type notifyMessage struct {
 	// PanelURL links to the incident when RUNQUILL_PANEL_URL is set.
 	PanelURL string `json:"panel_url,omitempty"`
 
+	// Batch lists the events a "batch" message joins.
+	Batch []notifyMessage `json:"batch,omitempty"`
+
 	// Delivery is the outbox delivery ID, set just before rendering.
 	Delivery string `json:"-"`
 }
@@ -322,6 +325,9 @@ var notifyConclusions = map[string][2]string{ // English, Korean
 
 // text renders m in locale (notifyLocaleKorean or English) at detail.
 func (m notifyMessage) text(locale, detail string) notifyText {
+	if len(m.Batch) > 0 {
+		return m.batchText(locale, detail)
+	}
 	ko := locale == notifyLocaleKorean
 	pick := func(en, kr string) string {
 		if ko {

@@ -131,3 +131,92 @@ X-Team: ci
   }
 }
 
+POST https://hooks.example.com/runquill
+Content-Type: application/json
+User-Agent: runquill
+X-Runquill-Delivery: 6f1c2a52-0b9e-4c55-9d1e-8a3f5f0c7b11
+X-Runquill-Event: batch
+X-Runquill-Signature: sha256=9395d1973119fea352de6ea14fd1c44922ae9bf25ce1cddefc205a4e7b8b416e
+X-Runquill-Timestamp: 1796119200
+X-Team: ci
+
+{
+  "schema": "runquill.batch.v1",
+  "delivery": "6f1c2a52-0b9e-4c55-9d1e-8a3f5f0c7b11",
+  "event": "batch",
+  "severity": "critical",
+  "resolved": false,
+  "title": "3 notifications",
+  "occurred_at": "2026-12-01T10:30:00Z",
+  "events": [
+    {
+      "schema": "runquill.event.v1",
+      "delivery": "6f1c2a52-0b9e-4c55-9d1e-8a3f5f0c7b11",
+      "event": "host_offline",
+      "kind": "host_offline",
+      "severity": "critical",
+      "resolved": false,
+      "scope": "host:builder-1",
+      "title": "Host offline: builder-1",
+      "summary": "Runquill cannot read this host's runner inventory. Its runner slots stay reserved until it answers again.",
+      "occurred_at": "2026-12-01T09:30:00Z",
+      "url": "https://runquill.example.com/#/incidents/7",
+      "incident": {
+        "id": 7,
+        "occurrences": 2,
+        "flapping": true,
+        "opened_at": "2026-12-01T09:27:00Z"
+      },
+      "data": {
+        "host": "builder-1"
+      }
+    },
+    {
+      "schema": "runquill.event.v1",
+      "delivery": "a9b8c7d6-e5f4-4a3b-9c2d-1e0f9a8b7c6d",
+      "event": "job_failed",
+      "kind": "job_failed",
+      "severity": "warning",
+      "resolved": false,
+      "scope": "repo:acme/app",
+      "title": "Job failed: acme/app",
+      "summary": "Runquill marked job \"build \u0026 test \u003clinux\u003e\" (42) failed: not started within 24 hours; last error: auth_failed",
+      "occurred_at": "2026-12-01T10:30:00Z",
+      "incident": {
+        "id": 8,
+        "occurrences": 1,
+        "flapping": false,
+        "opened_at": "2026-12-01T10:30:00Z"
+      },
+      "data": {
+        "repository": "acme/app",
+        "job": "build \u0026 test \u003clinux\u003e",
+        "job_id": 42,
+        "reason": "not started within 24 hours; last error: auth_failed"
+      }
+    },
+    {
+      "schema": "runquill.event.v1",
+      "delivery": "0d5e7f8a-1b2c-4d3e-8f4a-5b6c7d8e9f00",
+      "event": "host_recovered",
+      "kind": "host_offline",
+      "severity": "critical",
+      "resolved": true,
+      "scope": "host:builder-1",
+      "title": "Host back online: builder-1",
+      "summary": "The host answers again. It was open for 28m.",
+      "occurred_at": "2026-12-01T09:55:00Z",
+      "url": "https://runquill.example.com/#/incidents/7",
+      "incident": {
+        "id": 7,
+        "occurrences": 2,
+        "flapping": true,
+        "opened_at": "2026-12-01T09:27:00Z"
+      },
+      "data": {
+        "host": "builder-1"
+      }
+    }
+  ]
+}
+

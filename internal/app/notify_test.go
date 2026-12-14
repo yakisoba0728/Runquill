@@ -66,6 +66,9 @@ func notifyTestNew(t *testing.T, cfg notifyConfig) *notifier {
 	if cfg.Timeout == 0 {
 		cfg.Timeout = 2 * time.Second
 	}
+	if cfg.BatchWindow == 0 {
+		cfg.BatchWindow = -1 // tests that batch set a window
+	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}

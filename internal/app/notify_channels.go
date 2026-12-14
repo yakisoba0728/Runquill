@@ -47,6 +47,8 @@ const (
 	notifySlackBlocks = "blocks"
 
 	notifyWebhookSchema = "runquill.event.v1"
+	// notifyWebhookBatchSchema carries the events of one batch.
+	notifyWebhookBatchSchema = "runquill.batch.v1"
 
 	notifyTelegramAPI = "https://api.telegram.org"
 
@@ -80,6 +82,7 @@ var (
 	errNotifyDetail        = errors.New("Choose full or codes as the channel detail level.")
 	errNotifySeverity      = errors.New("Choose info, warning or critical as the minimum severity.")
 	errNotifyEventKind     = errors.New("Choose event kinds from the incident kinds Runquill reports, such as queue_stalled or host_offline.")
+	errNotifyQuietHours    = errors.New("Set quiet hours with days such as mon-fri, from and to as HH:MM, and an IANA time zone such as Asia/Seoul.")
 	errNotifySlackFormat   = errors.New("Choose blocks or text as the Slack format.")
 	errNotifyDiscordID     = errors.New("Enter Discord thread and role IDs as numbers.")
 	errNotifyTelegramChat  = errors.New("Enter a Telegram chat ID such as -1001234567890 or @channelname, and a positive topic ID.")
@@ -126,6 +129,8 @@ type notifyChannelSettings struct {
 	ChatID          string   `json:"chat_id,omitempty"`
 	MessageThreadID int64    `json:"message_thread_id,omitempty"`
 	URL             string   `json:"url,omitempty"`
+	// QuietHours hold back all but critical messages for the next digest.
+	QuietHours *notifyQuietHours `json:"quiet_hours,omitempty"`
 }
 
 // validate checks the settings shared by every kind and fills in defaults.
@@ -156,8 +161,14 @@ func (s *notifyChannelSettings) validate(kind string) error {
 	if s.Kinds == nil {
 		s.Kinds = []string{}
 	}
+	if s.QuietHours != nil {
+		if schedule, err := s.QuietHours.compile(); err != nil || schedule == nil {
+			return errNotifyQuietHours
+		}
+	}
 	// Each kind keeps only its own settings.
-	keep := notifyChannelSettings{Locale: s.Locale, Detail: s.Detail, MinSeverity: s.MinSeverity, Kinds: s.Kinds}
+	keep := notifyChannelSettings{Locale: s.Locale, Detail: s.Detail, MinSeverity: s.MinSeverity, Kinds: s.Kinds,
+		QuietHours: s.QuietHours}
 	switch kind {
 	case notifyKindSlack:
 		keep.Format = s.Format
@@ -424,7 +435,9 @@ func (c *slackChannel) Render(msg notifyMessage, locale string) (*http.Request, 
 		{"type": "header", "text": object{"type": "plain_text", "emoji": true,
 			"text": notifyTruncate(msg.Emoji()+" "+text.Title, 150)}},
 		{"type": "section", "text": object{"type": "mrkdwn", "text": notifyTruncate(slackEscape(text.Summary), 3000)}},
-		{"type": "section", "fields": fields},
+	}
+	if len(fields) > 0 {
+		blocks = append(blocks, object{"type": "section", "fields": fields})
 	}
 	if text.Link != "" {
 		blocks = append(blocks, object{"type": "actions", "elements": []object{{"type": "button",
@@ -680,7 +693,48 @@ func notifyWebhookSignature(secret, timestamp string, body []byte) string {
 	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
 }
 
+// notifyWebhookBatch is the runquill.batch.v1 document: the events of one batch, each a runquill.event.v1 document.
+type notifyWebhookBatch struct {
+	Schema     string               `json:"schema"`
+	Delivery   string               `json:"delivery"`
+	Event      string               `json:"event"`
+	Severity   string               `json:"severity"`
+	Resolved   bool                 `json:"resolved"`
+	Title      string               `json:"title"`
+	OccurredAt string               `json:"occurred_at"`
+	Events     []notifyWebhookEvent `json:"events"`
+}
+
 func (c *webhookChannel) Render(msg notifyMessage, locale string) (*http.Request, error) {
+	var document any = c.event(msg, locale)
+	if len(msg.Batch) > 0 {
+		batch := notifyWebhookBatch{Schema: notifyWebhookBatchSchema, Delivery: msg.Delivery, Event: string(notifyBatchKind),
+			Severity: msg.Severity, Resolved: msg.Resolved, Title: msg.text(locale, c.detail).Title,
+			OccurredAt: msg.Time.UTC().Format(time.RFC3339), Events: make([]notifyWebhookEvent, 0, len(msg.Batch))}
+		for _, item := range msg.Batch {
+			batch.Events = append(batch.Events, c.event(item, locale))
+		}
+		document = batch
+	}
+	req, body, err := notifyJSONRequest(c.url, document)
+	if err != nil {
+		return nil, err
+	}
+	for name, value := range c.headers {
+		req.Header.Set(name, value)
+	}
+	timestamp := strconv.FormatInt(c.now().Unix(), 10)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", notifyUserAgent)
+	req.Header.Set("X-Runquill-Event", string(msg.Event))
+	req.Header.Set("X-Runquill-Delivery", msg.Delivery)
+	req.Header.Set("X-Runquill-Timestamp", timestamp)
+	req.Header.Set("X-Runquill-Signature", notifyWebhookSignature(c.secret, timestamp, body))
+	return req, nil
+}
+
+// event is msg as a runquill.event.v1 document.
+func (c *webhookChannel) event(msg notifyMessage, locale string) notifyWebhookEvent {
 	text := msg.text(locale, c.detail)
 	reason := msg.Reason
 	if c.detail == notifyDetailCodes {
@@ -702,21 +756,7 @@ func (c *webhookChannel) Render(msg notifyMessage, locale string) (*http.Request
 			event.Incident.OpenedAt = msg.OpenedAt.UTC().Format(time.RFC3339)
 		}
 	}
-	req, body, err := notifyJSONRequest(c.url, event)
-	if err != nil {
-		return nil, err
-	}
-	for name, value := range c.headers {
-		req.Header.Set(name, value)
-	}
-	timestamp := strconv.FormatInt(c.now().Unix(), 10)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", notifyUserAgent)
-	req.Header.Set("X-Runquill-Event", string(msg.Event))
-	req.Header.Set("X-Runquill-Delivery", msg.Delivery)
-	req.Header.Set("X-Runquill-Timestamp", timestamp)
-	req.Header.Set("X-Runquill-Signature", notifyWebhookSignature(c.secret, timestamp, body))
-	return req, nil
+	return event
 }
 
 func (c *webhookChannel) Classify(resp *http.Response) (bool, time.Duration, error) {
@@ -791,6 +831,9 @@ func loadNotifyTargets(ctx context.Context, db *sql.DB, cfg notifyConfig, log *s
 				log.Warn("notification channel has invalid settings", "channel", id)
 			}
 			continue
+		}
+		if t.settings.QuietHours != nil {
+			t.quiet, _ = t.settings.QuietHours.compile()
 		}
 		channel, missing, err := buildNotifyChannel(t.kind, t.settings, stored, cfg)
 		if err != nil {

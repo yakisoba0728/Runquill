@@ -18,8 +18,8 @@ import (
 var updateGolden = flag.Bool("update", false, "rewrite the golden files under testdata")
 
 // notifyGoldenMessages are a flapping critical incident, its recovery, a
-// one-shot failure whose reason holds raw error text and markup, and a
-// measured problem.
+// one-shot failure whose reason holds raw error text and markup, a measured
+// problem, and a batch of the first three.
 func notifyGoldenMessages() []notifyMessage {
 	at := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
 	offline := newNotifyMessage(notifyEvent{Kind: notifyHostOffline, Host: "builder-1", Time: at})
@@ -37,7 +37,7 @@ func notifyGoldenMessages() []notifyMessage {
 		Waiting: 20 * time.Minute, Time: at.Add(2 * time.Hour)})
 	saturated.attach(incidentRef{ID: 9, Occurrences: 1, OpenedAt: at.Add(2 * time.Hour), Opened: true}, "https://runquill.example.com")
 	saturated.Delivery = "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f"
-	return []notifyMessage{offline, recovered, failed, saturated}
+	return []notifyMessage{offline, recovered, failed, saturated, newBatchMessage([]notifyMessage{offline, failed, recovered})}
 }
 
 // renderNotifyGolden writes each request a channel renders: method, URL,

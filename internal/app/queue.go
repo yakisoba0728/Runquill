@@ -139,7 +139,7 @@ func (q *queue) migrate() error {
 	if _, err := q.Exec(workerAuthoritySchema); err != nil {
 		return err
 	}
-	if _, err := q.Exec(notifySchema + incidentSchema + alertSchema + alertSilenceSchema); err != nil {
+	if _, err := q.Exec(notifySchema + incidentSchema + alertSchema + alertSilenceSchema + notifyHeldSchema); err != nil {
 		return err
 	}
 	for _, column := range []struct{ name, definition string }{

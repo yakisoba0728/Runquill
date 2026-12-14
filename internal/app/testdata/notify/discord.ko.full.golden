@@ -155,3 +155,26 @@ User-Agent: runquill
   ]
 }
 
+POST https://discord.com/api/webhooks/123/discord-secret?thread_id=998877665544332211&wait=true
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "allowed_mentions": {
+    "parse": [],
+    "roles": [
+      "112233445566778899"
+    ]
+  },
+  "content": "\u003c@\u0026112233445566778899\u003e",
+  "embeds": [
+    {
+      "color": 14232864,
+      "description": "🔴 \\[critical\\] 호스트 오프라인: builder-1 — 이 호스트의 러너 목록을 읽지 못했습니다. 다시 응답할 때까지 러너 슬롯을 그대로 잡아 둡니다.\n🟠 \\[warning\\] 작업 실패: acme/app — Runquill이 작업 \"build \u0026 test \u003clinux\\\u003e\"\\(42\\)을\\(를\\) 실패로 기록했습니다: not started within 24 hours; last error: docker: Error response from daemon: pull access denied for \"ghcr.io/acme/runner\" \u003cimg\\\u003e\n✅ \\[resolved\\] 호스트 복구: builder-1 — 호스트가 다시 응답합니다. 28분 동안 열려 있었습니다.",
+      "fields": [],
+      "timestamp": "2026-12-01T10:30:00Z",
+      "title": "🔴 알림 3건"
+    }
+  ]
+}
+

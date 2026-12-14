@@ -155,3 +155,26 @@ User-Agent: runquill
   ]
 }
 
+POST https://discord.com/api/webhooks/123/discord-secret?thread_id=998877665544332211&wait=true
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "allowed_mentions": {
+    "parse": [],
+    "roles": [
+      "112233445566778899"
+    ]
+  },
+  "content": "\u003c@\u0026112233445566778899\u003e",
+  "embeds": [
+    {
+      "color": 14232864,
+      "description": "🔴 \\[critical\\] Host offline: builder-1 — Runquill cannot read this host's runner inventory. Its runner slots stay reserved until it answers again.\n🟠 \\[warning\\] Job failed: acme/app — Runquill marked job \"build \u0026 test \u003clinux\\\u003e\" \\(42\\) failed: not started within 24 hours; last error: docker: Error response from daemon: pull access denied for \"ghcr.io/acme/runner\" \u003cimg\\\u003e\n✅ \\[resolved\\] Host back online: builder-1 — The host answers again. It was open for 28m.",
+      "fields": [],
+      "timestamp": "2026-12-01T10:30:00Z",
+      "title": "🔴 3 notifications"
+    }
+  ]
+}
+

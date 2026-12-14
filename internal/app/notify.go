@@ -320,6 +320,8 @@ type notifyConfig struct {
 	TelegramAPI string
 	// MaintainEvery spaces incident and delivery housekeeping.
 	MaintainEvery time.Duration
+	// BatchWindow is the gap between two messages on one panel channel; negative sends every event at once.
+	BatchWindow time.Duration
 
 	now func() time.Time // test clock for incidents and cooldowns
 }
@@ -396,6 +398,9 @@ func (cfg *notifyConfig) normalize() error {
 	if cfg.MaintainEvery <= 0 {
 		cfg.MaintainEvery = time.Minute
 	}
+	if cfg.BatchWindow == 0 {
+		cfg.BatchWindow = notifyBatchWindow
+	}
 	if cfg.now == nil {
 		cfg.now = time.Now
 	}
@@ -436,6 +441,8 @@ type notifier struct {
 	targets  map[int64]*notifyTarget // panel channels by ID
 	lastSent map[int64]map[string]time.Time
 	counts   map[int64]*notifyCounts
+	// batches is when each panel channel's latest batch goes out.
+	batches map[int64]time.Time
 }
 
 type notifyCounts struct {
@@ -450,6 +457,8 @@ type notifyTarget struct {
 	kind     string
 	enabled  bool
 	settings notifyChannelSettings
+	// quiet is the schedule of the channel's quiet hours, nil without them.
+	quiet *warmSchedule
 	// channel is nil while a required secret is missing.
 	channel notifyChannel
 	missing []string
@@ -506,7 +515,7 @@ func newNotifier(cfg notifyConfig) (*notifier, error) {
 		}
 		return nil, err
 	}
-	if _, err := n.db.ExecContext(start, notifySchema+incidentSchema+alertSchema+alertSilenceSchema); err != nil {
+	if _, err := n.db.ExecContext(start, notifySchema+incidentSchema+alertSchema+alertSilenceSchema+notifyHeldSchema); err != nil {
 		return fail(fmt.Errorf("create notification tables: %w", err))
 	}
 	if cfg.URL != "" {
@@ -663,9 +672,21 @@ func (n *notifier) Notify(ev notifyEvent) {
 	msg.attach(ref, n.cfg.PanelURL)
 	key := ev.key()
 	var queued []notifyQueued
+	var quiet []int64
+	wall := time.Now()
 	for _, t := range n.targetsLocked() {
-		if stamp, ok := n.admitLocked(t, msg, rule, ref, key, now); ok {
-			queued = append(queued, notifyQueued{channel: t.id, key: key, stamp: stamp})
+		stamp, ok := n.admitLocked(t, msg, rule, ref, key, now)
+		switch {
+		case !ok:
+		case msg.Severity != severityCritical && t.quietAt(now):
+			quiet = append(quiet, t.id)
+		default:
+			queued = append(queued, notifyQueued{channel: t.id, key: key, stamp: stamp, at: n.batchAtLocked(t.id, wall)})
+		}
+	}
+	if len(quiet) > 0 {
+		if err := n.hold(ctx, msg, quiet, now); err != nil {
+			n.log.Warn("hold notification for quiet hours", "kind", string(ev.Kind), "error", err)
 		}
 	}
 	if len(queued) == 0 {
@@ -883,6 +904,9 @@ func (n *notifier) housekeep(ctx context.Context, now time.Time) {
 	}
 	if err := n.markSilenced(ctx, now); err != nil && ctx.Err() == nil {
 		n.log.Warn("mark silenced incidents", "error", err)
+	}
+	if err := n.flushHeld(ctx, now); err != nil && ctx.Err() == nil {
+		n.log.Warn("send notifications held for quiet hours", "error", err)
 	}
 }
 

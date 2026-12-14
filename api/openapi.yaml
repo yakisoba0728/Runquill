@@ -1821,6 +1821,23 @@ components:
         last4:
           type: string
           description: The last four characters, shown only for secrets of 12 characters or more.
+    NotifyQuietHours:
+      type: object
+      required: [from, to]
+      description: Daily quiet time in the warm_schedule format. Only critical messages are sent during it; the others go into the channel's next daily digest, or out as one batch when the quiet time ends if the channel has no digest. Leave it out for none.
+      properties:
+        days:
+          type: string
+          description: Day names such as mon-fri or sat,sun; every day when empty.
+        from:
+          type: string
+          description: Start, HH:MM.
+        to:
+          type: string
+          description: End, HH:MM; an end before the start is on the next day.
+        timezone:
+          type: string
+          description: IANA time zone name such as Asia/Seoul; UTC when empty.
     NotifyChannel:
       type: object
       required: [id, name, kind, enabled, read_only, locale, detail, min_severity, kinds, secrets, needs_secret]
@@ -1879,6 +1896,8 @@ components:
           description: Names of the extra signed webhook headers; their values are secret.
           items:
             type: string
+        quiet_hours:
+          $ref: '#/components/schemas/NotifyQuietHours'
         secrets:
           type: object
           description: Each secret of the channel, keyed webhook_url, bot_token, signing_secret or url. Values are never returned.
@@ -2249,6 +2268,8 @@ components:
         url:
           type: string
           description: Signed webhook URL, https or http to a loopback host.
+        quiet_hours:
+          $ref: '#/components/schemas/NotifyQuietHours'
         webhook_url:
           type: string
           writeOnly: true
