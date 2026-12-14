@@ -61,6 +61,7 @@ export interface Job {
   runner_label?: string;
   runner_os?: string;
   runner_image?: string;
+  workflow_name?: string;
   url?: string;
   queue_position?: number;
   retry_at?: string;
@@ -98,6 +99,8 @@ export interface HistoryJob {
   wait_seconds?: number;
   failure?: string;
   github_conclusion?: string;
+  workflow_name?: string;
+  head_branch?: string;
   diagnostic?: { code?: string; message?: string };
   retry_at?: string;
   retry_reason?: string;
