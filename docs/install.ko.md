@@ -143,6 +143,22 @@ Compose용 공개 설치 스크립트에도 같은 옵션을 전달할 수 있�
 
 `runquill doctor --repo YOUR_ORG/REPO`로 App과 그룹 범위를, `runquill diagnose YOUR_ORG/REPO`로 대기 작업을 확인할 수 있습니다.
 
+### GitHub Enterprise Server 사용
+
+`RUNQUILL_GITHUB_URL`을 설정하지 않으면 Runquill은 github.com을 사용합니다. GitHub Enterprise Server에서는 이 값을 `https://github.example.com` 같은 인스턴스 웹 주소로 설정합니다. 그러면 Runquill은 `https://github.example.com/api/v3`에서 REST API를 호출합니다. API 주소가 다르다면 `RUNQUILL_GITHUB_API_URL`도 설정합니다. 두 설정에는 HTTPS 주소를 씁니다. HTTP 주소는 테스트용 루프백 호스트에만 쓸 수 있습니다. 값이 잘못되면 매니저, `setup`, `wizard`는 시작할 때 거부하고, `runquill doctor`는 실패한 검사로 표시합니다. 두 값이 모두 비어 있으면 지금처럼 `https://github.com`과 `https://api.github.com`을 사용합니다.
+
+App 생성, 설치 링크, 패널 로그인이 이 인스턴스를 쓰도록 설치 전에 변수를 설정합니다.
+
+```sh
+RUNQUILL_GITHUB_URL=https://github.example.com sh install.sh --dir "$HOME/runquill"
+# 설치 디렉터리에 실행 파일이 있는 경우
+RUNQUILL_GITHUB_URL=https://github.example.com ./runquill setup
+```
+
+`setup`은 `RUNQUILL_GITHUB_URL`을 `.env`에 저장하고, `RUNQUILL_GITHUB_API_URL`을 설정했다면 그 값도 함께 저장합니다. `compose.yaml`이 두 값을 매니저에 전달하고, K3s에서는 `.env`의 다른 값과 함께 `runquill-config` Secret에 들어갑니다. `setup`을 다시 실행할 때는 같은 값을 사용합니다. 다른 GitHub 인스턴스로 설정된 디렉터리에서는 `setup`이 진행하지 않습니다. 기존 App이나 직접 작성한 `.env`에는 두 줄을 직접 추가하고 매니저를 다시 만듭니다. GitHub App 호출, 폴링, JIT 러너 등록, 패널 로그인, 팀원 조회가 설정한 인스턴스를 사용합니다. 패널과 `runquill status`의 작업 링크도 같고, `runquill doctor`는 설정한 주소를 표시합니다. GitHub Enterprise Server 인스턴스마다 App을 따로 만들어야 합니다. [GitHub Enterprise Server의 GitHub App](https://docs.github.com/en/apps/sharing-github-apps/making-your-github-app-available-for-github-enterprise-server)
+
+Runquill은 REST API 호출에 `X-GitHub-Api-Version: 2026-03-10`을 보냅니다. 러너는 러너 이미지에 든 `actions/runner` 릴리스로 실행됩니다. 두 가지를 모두 지원하는 GitHub Enterprise Server 릴리스를 사용하세요. 이 기능은 로컬에서 흉내 낸 GitHub Enterprise Server로만 확인했고, 실제 인스턴스에서는 검증하지 않았습니다.
+
 ### 매니저 시작
 
 소스에서 설치할 때는 러너 이미지를 빌드한 뒤 매니저를 시작합니다.

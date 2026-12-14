@@ -29,14 +29,18 @@ func TestRegisterManifestApp(t *testing.T) {
 	for _, test := range []struct {
 		name, owner, accountType, action, permission string
 		opts                                         setupOptions
+		// ghes serves GitHub Enterprise Server from the test server: the web root and the API under /api/v3.
+		ghes bool
 	}{
-		{"personal", "alice", "User", "/settings/apps/new", "administration", setupOptions{}},
-		{"organization", "team", "Organization", "/organizations/team/settings/apps/new", "administration", setupOptions{organization: "team"}},
-		{"organization group", "team", "Organization", "/organizations/team/settings/apps/new", organizationRunnerPermission, setupOptions{organization: "team", runnerGroupID: 12}},
+		{"personal", "alice", "User", "/settings/apps/new", "administration", setupOptions{}, false},
+		{"organization", "team", "Organization", "/organizations/team/settings/apps/new", "administration", setupOptions{organization: "team"}, false},
+		{"organization group", "team", "Organization", "/organizations/team/settings/apps/new", organizationRunnerPermission, setupOptions{organization: "team", runnerGroupID: 12}, false},
+		{"enterprise server", "alice", "User", "/settings/apps/new", "administration", setupOptions{}, true},
+		{"enterprise server organization", "team", "Organization", "/organizations/team/settings/apps/new", "administration", setupOptions{organization: "team"}, true},
 	} {
 		for _, migrate := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s migrate=%t", test.name, migrate), func(t *testing.T) {
-				testRegisterManifestApp(t, test.opts, migrate, test.owner, test.accountType, test.action, test.permission)
+				testRegisterManifestApp(t, test.opts, migrate, test.ghes, test.owner, test.accountType, test.action, test.permission)
 			})
 		}
 	}
@@ -60,11 +64,15 @@ func TestMigrationPermissions(t *testing.T) {
 	}
 }
 
-func testRegisterManifestApp(t *testing.T, opts setupOptions, migrate bool, owner, accountType, action, permission string) {
+func testRegisterManifestApp(t *testing.T, opts setupOptions, migrate, ghes bool, owner, accountType, action, permission string) {
 	converting := make(chan struct{}, 1)
 	finish := make(chan struct{})
+	prefix := ""
+	if ghes {
+		prefix = "/api/v3"
+	}
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/app-manifests/test-code/conversions" {
+		if r.Method != http.MethodPost || r.URL.Path != prefix+"/app-manifests/test-code/conversions" {
 			t.Errorf("unexpected conversion request: %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)
 			return
@@ -81,13 +89,24 @@ func testRegisterManifestApp(t *testing.T, opts setupOptions, migrate bool, owne
 		fmt.Fprintf(w, `{"id":123,"slug":"runquill-test","pem":"fixture-key","owner":{"login":%q,"type":%q}}`, owner, accountType)
 	}))
 	defer api.Close()
+	apiBase, web := api.URL, "https://github.com"
+	if ghes {
+		var err error
+		if opts.github, err = parseGitHubEndpoints(api.URL, ""); err != nil {
+			t.Fatal(err)
+		}
+		apiBase, web = opts.github.apiURL(), api.URL
+		if apiBase != api.URL+"/api/v3" {
+			t.Fatalf("GitHub Enterprise Server API URL: %s", apiBase)
+		}
+	}
 	ctx, cancel := context.WithTimeout(withSetupMigrate(t.Context(), migrate), 5*time.Second)
 	defer cancel()
 	output := make(manifestTestOutput, 2)
 	apps := make(chan manifestApp, 1)
 	errs := make(chan error, 1)
 	go func() {
-		app, err := registerManifestApp(ctx, output, api.Client(), api.URL, opts)
+		app, err := registerManifestApp(ctx, output, api.Client(), apiBase, opts)
 		apps <- app
 		errs <- err
 	}()
@@ -116,10 +135,11 @@ func testRegisterManifestApp(t *testing.T, opts setupOptions, migrate bool, owne
 		t.Fatalf("wrong Host accepted with HTTP %d", status)
 	}
 	status, page, headers := request(http.MethodGet, browserURL, "")
-	if status != http.StatusOK || headers.Get("Cache-Control") != "no-store" || headers.Get("Referrer-Policy") != "no-referrer" {
+	if status != http.StatusOK || headers.Get("Cache-Control") != "no-store" || headers.Get("Referrer-Policy") != "no-referrer" ||
+		!strings.Contains(headers.Get("Content-Security-Policy"), "form-action 'self' "+web+";") {
 		t.Fatalf("setup page has HTTP %d and headers %v", status, headers)
 	}
-	form := regexp.MustCompile(`action="https://github.com` + regexp.QuoteMeta(action) + `\?state=([a-zA-Z0-9_-]+)"`).FindStringSubmatch(page)
+	form := regexp.MustCompile(`action="` + regexp.QuoteMeta(web+action) + `\?state=([a-zA-Z0-9_-]+)"`).FindStringSubmatch(page)
 	field := regexp.MustCompile(`name="manifest" value="([^"]+)"`).FindStringSubmatch(page)
 	if len(form) != 2 || len(form[1]) < 22 || len(field) != 2 {
 		t.Fatalf("could not find the registration form, token, and manifest: %s", page)

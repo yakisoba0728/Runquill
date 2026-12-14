@@ -518,5 +518,5 @@ func jobURL(j job) string {
 	if !ok || !hasSuffix || err != nil || id == 0 || j.id <= 0 || !repositoryName.MatchString(j.repository) {
 		return ""
 	}
-	return fmt.Sprintf("https://github.com/%s/actions/runs/%s/job/%d", j.repository, runID, j.id)
+	return fmt.Sprintf("%s/%s/actions/runs/%s/job/%d", configuredGitHubURL(), j.repository, runID, j.id)
 }

@@ -34,8 +34,9 @@ const (
 var errRepositoryOutsideInstallation = errors.New("repository is outside the configured GitHub App installation")
 
 type github struct {
-	client          *http.Client
-	base            string
+	client *http.Client
+	// base is the REST API root; web is the web root, empty for github.com.
+	base, web       string
 	appID           string
 	key             *rsa.PrivateKey
 	owner           string

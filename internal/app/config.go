@@ -19,6 +19,7 @@ type config struct {
 	limit, maxPerRepository, workers           int
 	pollInterval                               time.Duration
 	usageCost                                  *usageCost
+	endpoints                                  githubEndpoints
 }
 
 func loadConfig() (config, error) {
@@ -41,6 +42,11 @@ func loadConfig() (config, error) {
 	if len(missing) > 0 {
 		return cfg, fmt.Errorf("set %s", strings.Join(missing, ", "))
 	}
+	endpoints, err := githubEndpointsFromEnv()
+	if err != nil {
+		return cfg, err
+	}
+	cfg.endpoints = endpoints
 	limit, err := runnerLimit()
 	if err != nil {
 		return cfg, err
@@ -109,7 +115,7 @@ func (cfg config) github() (*github, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse GitHub App key: %w", err)
 	}
-	return &github{client: &http.Client{Timeout: 10 * time.Second}, base: githubAPIBase,
+	return &github{client: &http.Client{Timeout: 10 * time.Second}, base: cfg.endpoints.apiURL(), web: cfg.endpoints.web,
 		appID: cfg.appID, key: key, owner: cfg.owner, repositoryScope: cfg.repositoryScope,
 		organization: cfg.organization, runnerGroupID: cfg.runnerGroupID, allowPublic: cfg.allowPublic}, nil
 }

@@ -40,7 +40,7 @@ func (g *github) installationURL(id int64) string {
 	if g.organization {
 		path = "/organizations/" + url.PathEscape(g.owner) + path
 	}
-	return "https://github.com" + path + strconv.FormatInt(id, 10)
+	return g.webURL() + path + strconv.FormatInt(id, 10)
 }
 
 func (g *github) runnersPath(j job) string {

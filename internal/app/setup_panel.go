@@ -54,7 +54,7 @@ var panelSetupPage = template.Must(template.Must(template.New("panel-setup").Par
         <div><dt>{{if .Korean}}홈페이지 URL{{else}}Homepage URL{{end}}</dt><dd>{{template "value" .Origin}}</dd></div>
         <div><dt>{{if .Korean}}인증 콜백 URL{{else}}Authorization callback URL{{end}}</dt><dd>{{template "value" .Callback}}</dd></div>
       </dl>
-      <p><a href="https://github.com/settings/applications/new" target="_blank" rel="noopener noreferrer">{{if .Korean}}GitHub OAuth App 등록 열기{{else}}Open OAuth App registration{{end}}</a></p>
+      <p><a href="{{.GitHubURL}}/settings/applications/new" target="_blank" rel="noopener noreferrer">{{if .Korean}}GitHub OAuth App 등록 열기{{else}}Open OAuth App registration{{end}}</a></p>
       <p class="hint">{{if .Korean}}앱 설정에서 클라이언트 시크릿을 생성한 뒤 클라이언트 ID와 시크릿을 아래에 입력하세요.{{else}}In the OAuth App settings, generate a client secret, then enter its credentials below.{{end}}</p>
     </section>
     {{- end}}
@@ -73,7 +73,7 @@ var panelSetupPage = template.Must(template.Must(template.New("panel-setup").Par
       <div class="field">
         <label for="panel-bootstrap-id">{{if .Korean}}첫 관리자의 GitHub 숫자 ID{{else}}First administrator's numeric GitHub user ID{{end}}</label>
         <input id="panel-bootstrap-id" name="bootstrap_id" value="{{.Bootstrap}}" inputmode="numeric" pattern="[0-9]+" maxlength="19" required aria-describedby="panel-bootstrap-help">
-        <p class="hint" id="panel-bootstrap-help">{{if .Korean}}https://api.github.com/users/&lt;로그인&gt; 응답의 id 값입니다.{{else}}The id value in the response from https://api.github.com/users/&lt;login&gt;.{{end}}</p>
+        <p class="hint" id="panel-bootstrap-help">{{if .Korean}}{{.GitHubAPIURL}}/users/&lt;로그인&gt; 응답의 id 값입니다.{{else}}The id value in the response from {{.GitHubAPIURL}}/users/&lt;login&gt;.{{end}}</p>
       </div>
       <div class="actions"><button type="submit" class="button primary">{{if .Korean}}패널 설정 저장{{else}}Save panel configuration{{end}}</button>
         {{- if .InWizard}}<p class="next">{{if .Korean}}저장하면 배포 단계로 넘어갑니다.{{else}}Saving moves on to the deployment step.{{end}}</p>{{end}}</div>
@@ -97,6 +97,7 @@ func configurePanelSetup(ctx context.Context, out io.Writer, path string, origin
 			if err != nil {
 				return panelOAuthConfig{}, err
 			}
+			cfg.github = opts.github
 			if _, set := values["RUNQUILL_PANEL_BOOTSTRAP_ID"]; set {
 				return finishPanelSetup(path, original, values, opts, cfg, "")
 			}
@@ -114,7 +115,7 @@ func configurePanelSetup(ctx context.Context, out io.Writer, path string, origin
 	if err != nil {
 		return panelOAuthConfig{}, err
 	}
-	cfg, err := readPanelSetup(ctx, out, opts.port, panelOAuthConfig{origin: origin, bootstrapID: ownerID})
+	cfg, err := readPanelSetup(ctx, out, opts.port, panelOAuthConfig{origin: origin, bootstrapID: ownerID, github: opts.github})
 	if err != nil {
 		return panelOAuthConfig{}, err
 	}
@@ -195,10 +196,13 @@ func readPanelSetup(ctx context.Context, out io.Writer, port int, credentials pa
 	localURL := "http://" + listener.Addr().String()
 	type panelPage struct {
 		Origin, Callback, State, Bootstrap, Form string
+		GitHubURL, GitHubAPIURL                  string
 		Korean, InWizard, Manual                 bool
 		Chrome                                   *wizardChrome
 	}
-	page := panelPage{Origin: credentials.origin, Callback: credentials.callbackURL(), State: rand.Text(), Form: "/", Korean: wizardKorean(ctx), InWizard: currentWizard(ctx) != nil, Manual: credentials.clientID == ""}
+	page := panelPage{Origin: credentials.origin, Callback: credentials.callbackURL(), State: rand.Text(), Form: "/",
+		GitHubURL: credentials.github.webURL(), GitHubAPIURL: credentials.github.apiURL(),
+		Korean: wizardKorean(ctx), InWizard: currentWizard(ctx) != nil, Manual: credentials.clientID == ""}
 	if web := currentWizard(ctx); web != nil {
 		localURL, page.Form = web.origin, "/oauth/"
 	}

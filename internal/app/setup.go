@@ -41,6 +41,8 @@ type setupOptions struct {
 	repositoryScope string
 	organization    string
 	runnerGroupID   int64
+	// github is the instance the App is created on, from RUNQUILL_GITHUB_URL and RUNQUILL_GITHUB_API_URL.
+	github githubEndpoints
 }
 
 func (opts setupOptions) validate() error {
@@ -132,6 +134,14 @@ func setup(ctx context.Context, out io.Writer, dir string, client *http.Client, 
 	if err != nil {
 		return err
 	}
+	saved, err := parseGitHubEndpoints(values[githubURLEnv], values[githubAPIURLEnv])
+	if err != nil {
+		return fmt.Errorf("generated .env: %w", err)
+	}
+	if !saved.same(opts.github) {
+		return fmt.Errorf("this directory is configured for the GitHub instance at %s; set %s and %s to match .env or use a new directory",
+			saved.webURL(), githubURLEnv, githubAPIURLEnv)
+	}
 	keyPath := values["RUNQUILL_KEY_FILE"]
 	if !filepath.IsAbs(keyPath) {
 		keyPath = filepath.Join(dir, keyPath)
@@ -144,7 +154,7 @@ func setup(ctx context.Context, out io.Writer, dir string, client *http.Client, 
 	if err != nil {
 		return fmt.Errorf("parse setup key: %w", err)
 	}
-	api := &github{client: client, base: apiBase, appID: values["RUNQUILL_APP_ID"], owner: values["RUNQUILL_OWNER"], key: key, repositoryScope: scope, organization: organization, runnerGroupID: group, allowPublic: allowPublic}
+	api := &github{client: client, base: apiBase, web: opts.github.web, appID: values["RUNQUILL_APP_ID"], owner: values["RUNQUILL_OWNER"], key: key, repositoryScope: scope, organization: organization, runnerGroupID: group, allowPublic: allowPublic}
 	fmt.Fprintf(out, "Configuration ready for %s in %s.\n", api.owner, filepath.Join(dir, setupEnvFile))
 	installation, err := waitForSetupInstallation(ctx, out, api)
 	if err != nil {
@@ -256,6 +266,7 @@ func setupFiles(ctx context.Context, out io.Writer, dir string, client *http.Cli
 			Env: setupEnvironment(app.Owner.Login, app.ID, releaseImage, version),
 			PEM: app.PEM,
 		}
+		pending.Env += opts.github.env()
 		if opts.organization != "" {
 			pending.Env += fmt.Sprintf("%s=%s\n", ownerTypeEnv, organizationOwnerType)
 		}
@@ -498,7 +509,7 @@ func waitForSetupInstallation(ctx context.Context, out io.Writer, api *github) (
 			if app.Slug == "" {
 				return githubInstallation{}, errors.New("GitHub did not return an App slug")
 			}
-			installURL := "https://github.com/apps/" + url.PathEscape(app.Slug) + "/installations/new"
+			installURL := api.webURL() + "/apps/" + url.PathEscape(app.Slug) + "/installations/new"
 			if web := currentWizard(ctx); web != nil {
 				web.setInstallURL(installURL, api.repositoryScope)
 			}

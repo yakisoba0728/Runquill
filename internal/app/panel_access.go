@@ -40,6 +40,8 @@ type panelOAuthConfig struct {
 	bootstrapID                          int64
 	// auditRetention is how long audit events are kept; 0 keeps them forever.
 	auditRetention time.Duration
+	// github is the instance that signs people in; the zero value is github.com.
+	github githubEndpoints
 }
 
 type panelIdentity struct {
@@ -146,6 +148,9 @@ func loadPanelOAuthConfig() (panelOAuthConfig, error) {
 		os.Getenv("RUNQUILL_PANEL_GITHUB_CLIENT_SECRET"), os.Getenv("RUNQUILL_PANEL_BOOTSTRAP_ID"),
 	)
 	if err != nil {
+		return cfg, err
+	}
+	if cfg.github, err = githubEndpointsFromEnv(); err != nil {
 		return cfg, err
 	}
 	cfg.auditRetention, err = parseAuditRetention(os.Getenv("RUNQUILL_AUDIT_RETENTION"))
@@ -347,7 +352,7 @@ func (a *panelAccess) githubLogin(w http.ResponseWriter, r *http.Request) {
 	query := url.Values{"client_id": {a.cfg.clientID}, "redirect_uri": {a.cfg.callbackURL()},
 		"state": {state}, "code_challenge": {base64.RawURLEncoding.EncodeToString(challenge[:])},
 		"code_challenge_method": {"S256"}, "allow_signup": {"false"}}
-	http.Redirect(w, r, "https://github.com/login/oauth/authorize?"+query.Encode(), http.StatusFound)
+	http.Redirect(w, r, a.cfg.github.webURL()+"/login/oauth/authorize?"+query.Encode(), http.StatusFound)
 }
 
 func (a *panelAccess) githubCallback(w http.ResponseWriter, r *http.Request) {
@@ -403,7 +408,7 @@ func signInFailed(w http.ResponseWriter, r *http.Request, code string) {
 func (a *panelAccess) exchangeGitHubIdentity(ctx context.Context, code, verifier string, user *panelIdentity) error {
 	form := url.Values{"client_id": {a.cfg.clientID}, "client_secret": {a.cfg.clientSecret},
 		"code": {code}, "code_verifier": {verifier}, "redirect_uri": {a.cfg.callbackURL()}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://github.com/login/oauth/access_token", strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.cfg.github.webURL()+"/login/oauth/access_token", strings.NewReader(form.Encode()))
 	if err != nil {
 		return err
 	}
@@ -419,7 +424,7 @@ func (a *panelAccess) exchangeGitHubIdentity(ctx context.Context, code, verifier
 		return errors.New("GitHub returned no access token")
 	}
 
-	req, err = http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/user", nil)
+	req, err = http.NewRequestWithContext(ctx, http.MethodGet, a.cfg.github.apiURL()+"/user", nil)
 	if err != nil {
 		return err
 	}

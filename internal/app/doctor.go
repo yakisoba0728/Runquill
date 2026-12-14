@@ -53,6 +53,9 @@ func doctor(ctx context.Context, out io.Writer, repo string, asJSON bool) error 
 	}
 	cfg, err := loadConfig()
 	report("configuration", err)
+	if cfg.endpoints != (githubEndpoints{}) {
+		info("GitHub instance (" + githubURLEnv + "): " + cfg.endpoints.webURL() + ", API " + cfg.endpoints.apiURL())
+	}
 	if cfg.allowPublic {
 		report("public repositories allowed ("+allowPublicEnv+"); workflow runs from forks are refused", nil)
 	}
