@@ -12,7 +12,9 @@ import (
 	"unicode/utf8"
 )
 
-// GET /api/silences lists the silences in force; operators add and end them.
+// GET /api/silences lists the silences in force, and with ended=true also those
+// that ended in the last week; operators add and end them. Ending one sets its
+// end to now, so it stays listed until pruneSilences deletes it a week later.
 // Maintenance windows are saved with the alert rules (PUT /api/alerts/rules).
 
 // Literals, so the panel translates them (TestPanelServerMessagesHaveTranslations).
@@ -49,7 +51,11 @@ func registerSilenceRoutes(mux *http.ServeMux, a *panelAccess, panel *panelState
 func (a *panelAccess) silences(w http.ResponseWriter, r *http.Request, n *notifier) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
-	silences, err := loadSilences(ctx, a.db, n.config().now())
+	after := n.config().now()
+	if r.URL.Query().Get("ended") == "true" {
+		after = after.Add(-alertSilenceRetention)
+	}
+	silences, err := loadSilences(ctx, a.db, after)
 	if err != nil {
 		http.Error(w, "Could not read silences.", http.StatusServiceUnavailable)
 		return
@@ -107,10 +113,12 @@ func (a *panelAccess) deleteSilence(w http.ResponseWriter, r *http.Request, user
 	if !ok {
 		return
 	}
+	now := n.config().now().Unix()
 	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 	defer cancel()
 	err := a.change(ctx, user, "silence.delete", fmt.Sprintf("#%d", id), func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, "DELETE FROM alert_silences WHERE id = ?", id)
+		// An ended silence is kept, listed with ended=true, until it is pruned.
+		result, err := tx.ExecContext(ctx, "UPDATE alert_silences SET ends_at = ? WHERE id = ? AND ends_at > ?", now, id, now)
 		if err != nil {
 			return err
 		}

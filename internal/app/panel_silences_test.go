@@ -59,6 +59,18 @@ func TestPanelSilencesHoldBackNotificationsNotIncidents(t *testing.T) {
 	f.expect(f.call("DELETE", path, "", "viewer", true), http.StatusForbidden)
 	f.expect(f.call("DELETE", path, "", "operator", true), http.StatusNoContent)
 	f.expect(f.call("DELETE", path, "", "operator", true), http.StatusNotFound)
+	// An ended silence leaves the list in force and stays listed with ended=true.
+	rec = f.call("GET", "/api/silences", "", "viewer", false)
+	if f.expect(rec, http.StatusOK); strings.TrimSpace(rec.Body.String()) != "[]" {
+		t.Fatalf("silences in force after ending %s", rec.Body)
+	}
+	rec = f.call("GET", "/api/silences?ended=true", "", "viewer", false)
+	f.expect(rec, http.StatusOK)
+	var ended []alertSilence
+	json.Unmarshal(rec.Body.Bytes(), &ended)
+	if len(ended) != 1 || ended[0].ID != silence.ID || !ended[0].EndsAt.Equal(clock.Now()) {
+		t.Fatalf("ended silences %s", rec.Body)
+	}
 	for _, incident := range listIncidents(t, f.q.DB) {
 		if incident.SilencedUntil != nil {
 			t.Fatalf("still silenced: %+v", incident)

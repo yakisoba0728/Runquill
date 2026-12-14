@@ -62,7 +62,7 @@ A rule that holds opens an incident of kind `rule` with scope `rule:ID` and the 
 
 ## Silences and maintenance windows
 
-A silence holds back notifications for an incident `kind`, a `host`, a `pool` and a `repository` until it ends; empty fields match everything. Matching incidents still open, update and resolve, and show `silenced_until`. `GET /api/silences` lists the silences in force for viewers and `fleet:read` tokens. Operators and administrators add one with `POST /api/silences` and end it with `DELETE /api/silences/{id}`, from a signed-in session, audited as `silence.create` and `silence.delete`:
+A silence holds back notifications for an incident `kind`, a `host`, a `pool` and a `repository` until it ends; empty fields match everything. Matching incidents still open, update and resolve, and show `silenced_until`. `GET /api/silences` lists the silences in force for viewers and `fleet:read` tokens, and `GET /api/silences?ended=true` adds those that ended in the last week. Operators and administrators add one with `POST /api/silences` and end it at once with `DELETE /api/silences/{id}`, from a signed-in session, audited as `silence.create` and `silence.delete`:
 
 ```json
 {"kind": "host_offline", "host": "ssh://builder-2", "duration": "2h", "comment": "Disk replacement"}

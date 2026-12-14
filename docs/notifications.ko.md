@@ -62,7 +62,7 @@ Runquill은 운영 중 생긴 문제를 인시던트로 기록하고 알림 채�
 
 ## 무음과 점검 창
 
-무음(silence)은 끝날 때까지 인시던트 `kind`, `host`, `pool`, `repository`에 맞는 알림을 보내지 않습니다. 빈 필드는 모두와 맞습니다. 맞는 인시던트도 그대로 열리고 갱신되고 닫히며, `silenced_until`이 표시됩니다. `GET /api/silences`는 적용 중인 무음을 보여 주며 뷰어와 `fleet:read` 토큰이 읽을 수 있습니다. 운영자와 관리자는 로그인한 세션에서 `POST /api/silences`로 무음을 추가하고 `DELETE /api/silences/{id}`로 끝냅니다. 감사 기록은 `silence.create`, `silence.delete`입니다.
+무음(silence)은 끝날 때까지 인시던트 `kind`, `host`, `pool`, `repository`에 맞는 알림을 보내지 않습니다. 빈 필드는 모두와 맞습니다. 맞는 인시던트도 그대로 열리고 갱신되고 닫히며, `silenced_until`이 표시됩니다. `GET /api/silences`는 적용 중인 무음을 보여 주며 뷰어와 `fleet:read` 토큰이 읽을 수 있습니다. `GET /api/silences?ended=true`는 지난 일주일 안에 끝난 무음도 함께 보여 줍니다. 운영자와 관리자는 로그인한 세션에서 `POST /api/silences`로 무음을 추가하고 `DELETE /api/silences/{id}`로 바로 끝냅니다. 감사 기록은 `silence.create`, `silence.delete`입니다.
 
 ```json
 {"kind": "host_offline", "host": "ssh://builder-2", "duration": "2h", "comment": "디스크 교체"}
