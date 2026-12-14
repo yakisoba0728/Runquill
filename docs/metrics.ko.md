@@ -66,7 +66,7 @@ K3s에서는 매니저 설정에 `RUNQUILL_METRICS_ADDR=127.0.0.1:9090`을 추�
 
 [알림 채널](notifications.ko.md)을 설정하면 `runquill_notifications_sent_total`, `runquill_notifications_failed_total`, `runquill_notifications_dropped_total`이 각각 전달한 알림, 모든 시도 후에도 전달하지 못한 알림, 채널에 500개가 쌓여 있었거나 매니저가 종료 중이어서 버린 알림을 셉니다. 채널마다 시계열이 따로 있으며, `RUNQUILL_NOTIFY_URL`은 `channel="env"`, 패널에서 추가한 채널은 채널 ID를 라벨로 가집니다. 따라서 `sum()`이 이전 릴리스가 보고하던 합계입니다. 채널이 하나도 없으면 이 카운터는 나타나지 않으며, 역시 매니저를 재시작하면 초기화됩니다.
 
-`runquill_incidents_open{severity="critical"|"warning"|"info"}`는 열린 [인시던트](notifications.ko.md#인시던트) 수를 보고합니다. 알림 채널이 없어도 나타납니다.
+`runquill_incidents_open{severity="critical"|"warning"|"info"}`는 열린 [인시던트](notifications.ko.md#이벤트와-인시던트) 수를 보고합니다. 알림 채널이 없어도 나타납니다.
 
 [탄력적 한도](elastic-limits.ko.md) 루프는 적용한 결정과 관측만 한 결정을 세는 `runquill_elastic_changes_total{applied="true"|"false"}`, Docker가 거부한 변경을 세는 `runquill_elastic_update_errors_total`을 추가합니다. `RUNQUILL_ELASTIC`이 `observe` 또는 `apply`이면 `runquill_elastic_surplus_cpus`, `runquill_elastic_lent_cpus`, `runquill_elastic_surplus_memory_bytes`, `runquill_elastic_extra_memory_bytes`, `runquill_elastic_held_slots` 게이지가 관리 중인 로컬 호스트마다 `host` 라벨을 붙여 값을 보고합니다. 단, 그 호스트의 풀에 `cpus`나 `memory_mib`가 설정되어 있어야 합니다. 이 카운터들도 매니저를 재시작하면 초기화됩니다.
 

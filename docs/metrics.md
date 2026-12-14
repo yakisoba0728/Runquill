@@ -66,7 +66,7 @@ Counters `runquill_runner_starts_total`, `runquill_runner_launch_errors_total`, 
 
 With [notification channels](notifications.md) configured, `runquill_notifications_sent_total`, `runquill_notifications_failed_total` and `runquill_notifications_dropped_total` count notifications delivered, notifications not delivered after all attempts, and notifications discarded because a channel had 500 waiting or the manager was stopping. Each channel has its own series, labelled `channel="env"` for `RUNQUILL_NOTIFY_URL` and with the channel ID for a channel added in the panel, so `sum()` gives the totals earlier releases reported. The counters are absent while no channel is configured and also reset on manager restart.
 
-`runquill_incidents_open{severity="critical"|"warning"|"info"}` reports the [incidents](notifications.md#incidents) that are open, whether or not a channel is configured.
+`runquill_incidents_open{severity="critical"|"warning"|"info"}` reports the [incidents](notifications.md#events-and-incidents) that are open, whether or not a channel is configured.
 
 The [elastic limits](elastic-limits.md) loop adds `runquill_elastic_changes_total{applied="true"|"false"}` for applied and observed-only decisions and `runquill_elastic_update_errors_total` for changes Docker rejected. With `RUNQUILL_ELASTIC` set to `observe` or `apply`, the gauges `runquill_elastic_surplus_cpus`, `runquill_elastic_lent_cpus`, `runquill_elastic_surplus_memory_bytes`, `runquill_elastic_extra_memory_bytes` and `runquill_elastic_held_slots` report each managed local host, labelled `host`, when its pool sets `cpus` or `memory_mib`. The counters reset on manager restart.
 
