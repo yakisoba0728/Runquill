@@ -71,21 +71,22 @@ Waiting jobs use slots in their requested pool, and available pools can advance 
 
 A label that names an unconfigured pool, or a repository the pool does not allow, keeps the job waiting with a retry reason such as `worker pool "build" is not configured`. Fix the pool in the panel's **Settings** and the job starts on a later pass without a manager restart. Only the 24-hour expiry fails it.
 
-Pools accept five more optional keys.
+Pools accept six more optional keys.
 
 ```dotenv
 RUNQUILL_WORKER_POOLS='{"lint":{"hosts":["local"],"privileged":false,"cache":true,"cache_writes":"default_branch","max_per_repository":2,"images":["ubuntu22.04"]}}'
 ```
 
-- `privileged` defaults to `true`, which starts each runner with `--privileged` and its own Docker daemon. Set it to `false` to run the runner as UID 1001 with all capabilities dropped and `no-new-privileges`. Those jobs cannot use `docker`, service containers, job containers or `sudo`. A custom `image` for such a pool needs a runner user with UID 1001 that owns `/home/runner`.
+- `privileged` defaults to `true`, which gives each runner its own Docker daemon and adds `--privileged` unless the runtime is `sysbox-runc`. Set it to `false` to run the runner as UID 1001 with all capabilities dropped and `no-new-privileges`. Those jobs cannot use `docker`, service containers, job containers or `sudo`. A custom `image` for such a pool needs a runner user with UID 1001 that owns `/home/runner`.
 - `cache: true` mounts a named Docker volume `runquill-cache-<repository ID>` at `/home/runner/.cache`. Jobs from the same repository on the same host share these package and build-tool caches, including the npm, Go module, NuGet and Bun caches that the runner points there. The runner mounts `RUNNER_TOOL_CACHE` at `/home/runner/.cache/tools` in a separate volume for the repository, image ID and platform, so `actions/setup-*` reuses tools for the same image. Each host keeps its own volumes. On local and SSH hosts the manager removes a volume that no runner has used for 30 days. List volumes with `docker volume ls -f label=io.runquill.cache=1`. [Tool cache and cleanup](runner-images.md#tool-cache) · [Docker build layers](workflows.md#reuse-docker-build-layers-across-jobs)
 - `cache_writes` chooses which jobs of a `cache: true` pool use the shared cache volumes. `all` lets every job read and write them. `default_branch` gives them only to runs on the default branch, and other jobs start with an empty cache. Without the key, private repositories use `all` and public repositories use `default_branch`. [Protect the shared cache](#protect-the-shared-cache)
+- `runtime` is experimental. `sysbox-runc` starts the pool's runners under Sysbox, so Docker-in-Docker runs without `--privileged`. Omit it to use the engine's default runtime. [Run Docker-in-Docker without privileged](#run-docker-in-docker-without-privileged)
 - `max_per_repository` caps how many runners one repository can hold in that pool. It overrides `RUNQUILL_MAX_PER_REPOSITORY` for the pool. Without either value, a repository can use every free slot.
 - `images` lists the [runner OS](workflows.md#choose-the-runner-os) names that jobs in the pool may select with `os__NAME__`. Omit it to allow every name.
 
-[Outbound workers](outbound-workers.md) in a pool with `privileged: false`, `cache: true` or `cache_writes` must run the same Runquill release as the manager. Older agents reject runner tasks that carry these settings, so upgrade the workers along with the manager.
+[Outbound workers](outbound-workers.md) in a pool with `privileged: false`, `cache: true`, `cache_writes` or `runtime` must run the same Runquill release as the manager. Older agents reject runner tasks that carry these settings, so upgrade the workers along with the manager.
 
-The administrator panel's pool editor lets you set Docker-in-Docker, shared caching, allowed runner OS names, `warm`, `warm_max_idle_minutes`, `warm_schedule` and `warm_timezone`. It preserves `cache_writes` and `max_per_repository` when you save. Once settings have been saved in the panel, they take precedence over `RUNQUILL_WORKER_POOLS`.
+The administrator panel's pool editor lets you set Docker-in-Docker, shared caching, the experimental container runtime, allowed runner OS names, `warm`, `warm_max_idle_minutes`, `warm_schedule` and `warm_timezone`. It preserves `cache_writes` and `max_per_repository` when you save. Once settings have been saved in the panel, they take precedence over `RUNQUILL_WORKER_POOLS`.
 
 ### Protect the shared cache
 
@@ -101,8 +102,52 @@ Runquill decides just before it registers the runner. It reads the event, head b
 
 - A job that asks for the same label or only for those default labels in the seconds between the check and the runner taking its job can still get the shared cache.
 - GitHub does not say whether a run's head branch is a branch or a tag. A tag with the default branch's name, pushed by someone with write access, counts as the default branch. Block such tags with a tag ruleset.
-- With `privileged` left at `true`, a job is root on the host, so it can reach the shared volumes anyway. Use `privileged: false` where the protection must hold against a hostile job.
+- A job in a runner started with `--privileged` can reach shared volumes on the host. Use `privileged: false` where the protection must hold against a hostile job.
 - Outbound workers need this release. Older agents reject the task, and the job retries until the worker is upgraded.
+
+### Run Docker-in-Docker without privileged
+
+**Experimental.** Set `"runtime":"sysbox-runc"` on a pool to start its runners with `--runtime sysbox-runc`. Docker-in-Docker runners then start without `--privileged` and still run their own Docker daemon. Sysbox gives each container its own user namespace, so root in the runner is not root on the host. [Sysbox](https://github.com/nestybox/sysbox)
+
+```dotenv
+RUNQUILL_WORKER_POOLS='{"build":{"hosts":["ssh://builder@worker.example.com"],"runtime":"sysbox-runc"}}'
+```
+
+In the panel, choose `sysbox-runc` under **Container runtime** in the pool editor.
+
+Runquill's tests check the engine arguments, the settings checks and warm runners with test fixtures. Sysbox runners have not run on a real Sysbox host yet, so Docker builds, service containers and the shared cache under Sysbox are unverified. Check them on your hosts with the steps below before relying on the pool.
+
+Prepare each host in the pool:
+
+- Install Docker natively, not as a snap, and run it rootful. Sysbox cannot serve rootless Docker or Podman.
+- Install Sysbox and check that `systemctl status sysbox` shows it running. Sysbox publishes packages for Ubuntu and Debian, supports amd64 and arm64, and needs kernel 5.12 or newer, or `shiftfs` on older kernels. [Sysbox installation and host requirements](https://github.com/nestybox/sysbox/blob/master/docs/user-guide/install-package.md)
+- Check that `docker info --format '{{json .Runtimes}}'` lists `sysbox-runc`.
+
+Runquill checks these where it can:
+
+- Saving a pool with `sysbox-runc` in the panel checks each `local` and `ssh://` host that newly gets the runtime. It refuses a host that is rootless, uses Podman, does not list `sysbox-runc` or cannot be reached, and shows the reason.
+- The manager refuses `sysbox-runc` on its own hosts when `RUNQUILL_CONTAINER_ENGINE=podman`.
+- A rootless host shows the reason on the **Hosts** screen and gets no jobs from the pool.
+- `runquill doctor` reports `experimental runtime sysbox-runc` for each local and SSH host in such a pool.
+- An outbound `agent://` worker checks its own engine when it starts the runner and refuses Podman and rootless Docker. Agents older than this release reject the task. In both cases the job retries.
+- If Sysbox is removed from a host later, each start on it fails with the engine's error, and the job retries.
+
+To check a host yourself, start the runner image under Sysbox, start its Docker daemon the way Runquill does, and build and run an image inside it.
+
+```sh
+docker run --rm --runtime=sysbox-runc --entrypoint bash runquill-runner:local -c '
+  dockerd --storage-driver=vfs >/tmp/dockerd.log 2>&1 &
+  for i in $(seq 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
+  printf "FROM busybox\nRUN echo built\n" | docker build -t sysbox-check - &&
+  docker run --rm sysbox-check echo ok'
+```
+
+Replace `runquill-runner:local` with your runner image. The command prints `ok` when Docker-in-Docker works. Then run a workflow in the pool that uses `docker build` and a service container, and, with `cache: true`, check that a second run reuses the cache.
+
+- With `privileged: false`, the pool runs the plain runner under Sysbox.
+- The inner Docker daemon still receives `RUNQUILL_REGISTRY_MIRROR` and keeps the `vfs` storage driver.
+- Runquill accepts only `sysbox-runc`. Another runtime would still need `--privileged` for Docker-in-Docker.
+- Warm runners use the pool runtime, and changing it replaces them. K3s does not use worker pools.
 
 ## Keep runners warm
 

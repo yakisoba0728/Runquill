@@ -160,6 +160,13 @@ func checkChangedWorkers(ctx context.Context, old, next *operationState) error {
 		if err != nil || prior.image != host.image {
 			changes = append(changes, host.label())
 		}
+		// A host newly given the experimental Sysbox runtime must be able to start it. An outbound worker
+		// checks its own engine when it starts a runner.
+		if host.runtime != "" && (err != nil || prior.runtime != host.runtime) && host.agentName() == "" {
+			if err := host.runtimeReady(ctx); err != nil {
+				return fmt.Errorf("worker pool %q: %w", host.pool, err)
+			}
+		}
 	}
 	if len(changes) == 0 {
 		return nil

@@ -139,6 +139,26 @@ test.describe("settings", () => {
     expect(live.requests.filter((request) => request.method() === "PUT")).toHaveLength(2);
   });
 
+  test("the experimental runtime field picks Sysbox and saves it", async ({ page }) => {
+    await startLive(page, "admin");
+    const bodies: Record<string, unknown>[] = [];
+    await page.route("**/api/settings", (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ json: settings() });
+      bodies.push(route.request().postDataJSON());
+      return text(route, 400, 'worker pool "build": the sysbox-runc runtime needs a rootful Docker engine, but host "local" is rootless');
+    });
+    await page.goto("./#/admin/settings");
+    const runtime = page.getByRole("combobox", { name: /^Container runtime/ });
+    await expect(runtime).toContainText("Engine default");
+    await expect(page.locator("label", { has: page.getByText("Experimental", { exact: true }) })).toContainText("Container runtime");
+    await runtime.click();
+    await page.getByRole("option", { name: /^sysbox-runc/ }).click();
+    await expect(saveBar(page)).toContainText("Unsaved changes: 1");
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(saveBar(page)).toContainText('Not saved: worker pool "build": the sysbox-runc runtime needs a rootful Docker engine');
+    expect((bodies[0].worker_pools as Record<string, unknown>).build).toMatchObject({ runtime: "sysbox-runc" });
+  });
+
   test("a native check stops the save before any request", async ({ page }) => {
     const live = await startLive(page, "admin");
     await page.route("**/api/settings", (route) => route.fulfill({ json: settings() }));

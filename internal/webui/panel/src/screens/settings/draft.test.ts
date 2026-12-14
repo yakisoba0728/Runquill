@@ -77,6 +77,22 @@ describe("settings draft", () => {
     expect([pools.build.privileged, pools.lint.privileged]).toEqual([false, true]);
   });
 
+  it("round-trips the experimental runtime and leaves the default absent", () => {
+    const loaded = settings();
+    loaded.policy.worker_pools!.lint.runtime = "sysbox-runc";
+    const draft = draftOf(loaded);
+    expect(draft.pools.map((pool) => pool.runtime)).toEqual(["", "sysbox-runc"]);
+    let pools = JSON.parse(JSON.stringify(settingsBody(draft).worker_pools));
+    expect(pools.build).not.toHaveProperty("runtime");
+    expect(pools.lint.runtime).toBe("sysbox-runc");
+    draft.pools[0].runtime = "sysbox-runc";
+    draft.pools[1].runtime = "";
+    expect(listChanges(draftOf(loaded).pools, draft.pools)).toBe(2);
+    pools = JSON.parse(JSON.stringify(settingsBody(draft).worker_pools));
+    expect(pools.build.runtime).toBe("sysbox-runc");
+    expect(pools.lint).not.toHaveProperty("runtime");
+  });
+
   it("drops empty warm, OS list and unrestricted repositories, and trims", () => {
     const draft = draftOf(settings());
     Object.assign(draft.pools[0], { warm: "", warmIdle: "0", images: " ", restrict: false, repositories: "o/x", name: " build " });
