@@ -116,6 +116,10 @@ export function sample(name: Scenario) {
     })),
     fleet: {
       schema_version: 1, backend: "docker", slot_limit: 4, repository_scope: "selected", hosts, jobs,
+      // The build pool keeps two warm runners per host, none on weekday nights and one at weekend midday (Seoul time).
+      pools: [{ name: "build", warm: 2, warm_timezone: "Asia/Seoul", warm_schedule: [
+        { days: "mon-fri", from: "20:00", to: "08:00", warm: 0 }, { days: "sat,sun", from: "10:00", to: "16:00", warm: 1 }] },
+      { name: "default", warm: 1 }],
       runners: {
         known_running: hosts.reduce((n, h) => n + h.occupied_slots, 0),
         occupied_slots: hosts.reduce((n, h) => n + h.occupied_slots, 0),

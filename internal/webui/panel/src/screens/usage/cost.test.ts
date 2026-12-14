@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { costBody, costDraft, costText, money, priced } from "./cost";
+import { costBody, costDraft, costText, money, priced, rateText } from "./cost";
 
 describe("usage cost", () => {
   it("formats money in the currency's own minor unit", () => {
@@ -10,6 +10,8 @@ describe("usage cost", () => {
     expect(money(undefined, "USD")).toBe("—");
     expect(costText(3.5, true, "USD")).toBe("At least $3.50");
     expect(costText(undefined, true, "USD")).toBe("—");
+    expect(rateText(0.008, "USD")).toBe("$0.008");
+    expect(rateText(12, "KRW")).toBe("₩12");
   });
 
   it("knows which kinds of rate are set", () => {
@@ -41,5 +43,14 @@ describe("usage cost", () => {
     // A named pool without rates is dropped, like the server does.
     expect(costBody({ ...blank, currency: "USD", runnerHour: "1", pools: [{ key: "x", name: "gpu", runnerHour: "", githubMinute: "" }] }))
       .toEqual({ currency: "USD", runner_hour: 1 });
+  });
+
+  it("sends budgets only with a runner-hour rate to price them", () => {
+    const rates = { currency: "USD", runner_hour: 0.05, daily_budget: 20, monthly_budget: 400 };
+    expect(costBody(costDraft(rates))).toEqual(rates);
+    const blank = costDraft(undefined);
+    expect(() => costBody({ ...blank, currency: "USD", githubMinute: "0.008", dailyBudget: "20" })).toThrow("runner-hour rate");
+    expect(() => costBody({ ...blank, currency: "USD", runnerHour: "1", monthlyBudget: "0" })).toThrow("budgets above 0");
+    expect(() => costBody({ ...blank, dailyBudget: "5" })).toThrow("runner-hour rate");
   });
 });

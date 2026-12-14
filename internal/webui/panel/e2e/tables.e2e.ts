@@ -136,7 +136,7 @@ test.describe("sample panel at phone width", () => {
     for (const [hash, grid, state] of [
       ["./#/infra/runners", "Runner inventory", "Running"],
       ["./#/jobs", "Waiting", "Waiting"],
-      ["./#/infra/hosts", "Hosts", "Unavailable"],
+      ["./#/infra/hosts?view=table", "Hosts", "Unavailable"],
     ]) {
       await page.goto(hash);
       const table = page.locator(".data-table").filter({ has: page.getByRole("grid", { name: grid }) });

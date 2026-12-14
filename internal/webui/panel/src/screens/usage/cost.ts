@@ -26,6 +26,16 @@ export function money(value: number | undefined, currency: string) {
   return format.format(value === 0 ? 0 : value);
 }
 
+/** A rate, which can be smaller than the currency's minor unit ($0.008 a minute): up to four decimals. */
+export function rateText(value: number | undefined, currency: string) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  try {
+    return new Intl.NumberFormat(language, { ...moneyFormat(currency), maximumFractionDigits: 4 }).format(value);
+  } catch {
+    return money(value, currency);
+  }
+}
+
 /** A cost cell, read as at least the amount when part of the runner time had no rate (it is left out of the amount). */
 export function costText(value: number | undefined, partial: boolean | undefined, currency: string) {
   if (typeof value !== "number") return "—";
@@ -48,12 +58,15 @@ export interface PoolRateRow {
   githubMinute: string;
 }
 
-/** The form's text fields; an empty rate is unset. */
+/** The form's text fields; an empty rate or budget is unset. */
 export interface CostDraft {
   currency: string;
   runnerHour: string;
   githubMinute: string;
   pools: PoolRateRow[];
+  /** Runner cost per UTC day and month that opens a cost_budget incident once passed. */
+  dailyBudget: string;
+  monthlyBudget: string;
 }
 
 const text = (value: number | undefined) => (value === undefined ? "" : String(value));
@@ -66,10 +79,14 @@ export function costDraft(rates: UsageCost | undefined): CostDraft {
     pools: Object.entries(rates?.pools ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([name, pool], i) => ({
       key: "r" + i, name, runnerHour: text(pool.runner_hour), githubMinute: text(pool.github_minute),
     })),
+    dailyBudget: text(rates?.daily_budget),
+    monthlyBudget: text(rates?.monthly_budget),
   };
 }
 
 export const maxRate = 1000000;
+export const maxBudget = 1e12;
+const budgetProblem = "Enter budgets above 0, with a runner-hour rate to price runner time against them.";
 export const maxPoolRates = 64;
 const poolName = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
@@ -78,6 +95,14 @@ function rate(value: string) {
   if (!trimmed) return undefined;
   const number = Number(trimmed);
   if (!Number.isFinite(number) || number < 0 || number > maxRate) throw new Error(t("Enter cost rates from 0 to 1000000."));
+  return number;
+}
+
+function budget(value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  const number = Number(trimmed);
+  if (!Number.isFinite(number) || number <= 0 || number > maxBudget) throw new Error(t(budgetProblem));
   return number;
 }
 
@@ -103,7 +128,13 @@ export function costBody(draft: CostDraft): UsageCost | null {
     body.pools = { ...body.pools, [name]: JSON.parse(JSON.stringify(pool)) };
   }
   if (names.size > maxPoolRates) throw new Error(t("Enter cost rates for at most 64 worker pools, named with lowercase letters, digits and hyphens."));
+  const dailyBudget = budget(draft.dailyBudget);
+  const monthlyBudget = budget(draft.monthlyBudget);
+  if (dailyBudget !== undefined) body.daily_budget = dailyBudget;
+  if (monthlyBudget !== undefined) body.monthly_budget = monthlyBudget;
   const { own, github } = priced(body);
+  // Budgets price runner time, so they need a runner-hour rate (usage_cost.go normalize).
+  if (!own && (dailyBudget !== undefined || monthlyBudget !== undefined)) throw new Error(t(budgetProblem));
   if (!own && !github) return null;
   if (!/^[A-Z]{3}$/.test(body.currency)) throw new Error(t("Enter a three-letter currency code, such as USD or KRW."));
   return body;

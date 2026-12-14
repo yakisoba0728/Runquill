@@ -144,6 +144,9 @@ export interface UsageCost {
   runner_hour?: number;
   github_minute?: number;
   pools?: Record<string, { runner_hour?: number; github_minute?: number }>;
+  /** Runner cost per UTC day and month that the cost_budget alert reports once passed. */
+  daily_budget?: number;
+  monthly_budget?: number;
 }
 
 export interface UsageReport {
@@ -221,6 +224,24 @@ export interface Fleet {
     unassigned_reserved_slots?: number;
     offline_hosts?: number;
   };
+  /** Each configured worker pool's warm settings (status.go statusPool). */
+  pools?: StatusPool[];
+}
+
+/** One window of a pool's warm_schedule: days it starts on ("mon-fri", "sat,sun", empty for every day), HH:MM times. */
+export interface WarmWindow {
+  days?: string;
+  from: string;
+  to: string;
+  warm: number;
+}
+
+export interface StatusPool {
+  name: string;
+  warm?: number;
+  /** IANA zone of the schedule's days and times; absent means UTC. */
+  warm_timezone?: string;
+  warm_schedule?: WarmWindow[];
 }
 
 export interface Snapshot {

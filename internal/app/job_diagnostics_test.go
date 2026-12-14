@@ -3,6 +3,7 @@ package app
 import (
 	"crypto/rand"
 	"crypto/rsa"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -134,7 +135,13 @@ func TestStatusReportsWarmRunnersAndPoolTarget(t *testing.T) {
 		{dockerHostSnapshot: dockerHostSnapshot{Name: "ssh://runner@b", Containers: map[string]string{}}, Limit: 1},
 	}
 	report := summarizeStatus(nil, hosts, 0, 4, time.Now())
-	report.configure("docker", scopeSelected, workerPools{"build": {Warm: 3}, "default": {Warm: 1}}, nil, hosts, jobPlacementDiagnostics{})
+	schedule := []warmScheduleRule{{Days: "mon-fri", From: "09:00", To: "18:00", Warm: 5}}
+	report.configure("docker", scopeSelected, workerPools{"build": {Warm: 3, WarmTimezone: "Asia/Seoul", WarmSchedule: schedule}, "default": {Warm: 1}},
+		nil, hosts, jobPlacementDiagnostics{})
+	if pools, err := json.Marshal(report.Pools); err != nil || string(pools) != `[{"name":"build","warm":3,"warm_timezone":"Asia/Seoul",`+
+		`"warm_schedule":[{"days":"mon-fri","from":"09:00","to":"18:00","warm":5}]},{"name":"default","warm":1}]` {
+		t.Fatalf("pools = %s, %v", pools, err)
+	}
 	got := [][2]int{}
 	for _, host := range report.Hosts {
 		got = append(got, [2]int{host.Warm, host.WarmTarget})

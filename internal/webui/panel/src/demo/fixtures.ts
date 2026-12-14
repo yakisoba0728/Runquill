@@ -125,8 +125,10 @@ function jobsOn(day: string): UsageJob[] {
   });
 }
 
-// Sample cost rates: the build pool's larger machines cost more per hour. Not real prices.
-const costRates: UsageCost = { currency: "USD", runner_hour: 0.04, github_minute: 0.008, pools: { build: { runner_hour: 0.09 } } };
+// Sample cost rates: the build pool's larger machines cost more per hour. Not real prices. The budgets sit above a usual
+// day and month, so the cost tab shows them part used.
+const costRates: UsageCost = { currency: "USD", runner_hour: 0.04, github_minute: 0.008, pools: { build: { runner_hour: 0.09 } },
+  daily_budget: 0.5, monthly_budget: 10 };
 const round = (value: number) => Math.round(value * 1e4) / 1e4;
 
 function costs(jobs: UsageJob[]) {

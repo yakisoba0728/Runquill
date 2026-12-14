@@ -1,5 +1,6 @@
-// Usage (design §3.10, §4.13): finished-job totals over UTC days from GET /api/usage, grouped by day, repository, pool
-// or host, and CPU and memory right-sizing from GET /api/usage/rightsizing. Ported from panelweb/views/usage.js.
+// Usage (design §3.10, §4.13, panel-v3.md §5.7): finished-job totals over UTC days from GET /api/usage, grouped by day,
+// repository, pool or host; cost rates and budgets (CostTab.tsx); and CPU and memory right-sizing from
+// GET /api/usage/rightsizing, as three tabs of one screen. Ported from panelweb/views/usage.js.
 // Dates are native date inputs: Stratum 0.1.1's DateRangePicker has Korean calendar labels it does not let us replace.
 // Cost (usage_cost.go) shows only when an admin or RUNQUILL_USAGE_COST set rates; otherwise the screen is as before.
 import { AnimatedNumber, Button, DataTable, EmptyState, Field, Input, SegmentedControl, Select, Skeleton, Tabs, type Column } from "@yakihyuk0728/stratum-ui";
@@ -17,6 +18,7 @@ import { can } from "../../session";
 import type { RightsizingReport, RightsizingResource, UsageCost, UsageReport, UsageTotals } from "../../types";
 import { costText, money, moneyFormat, priced } from "./cost";
 import { CostRates } from "./CostRates";
+import { CostTab } from "./CostTab";
 import { groups, presets, rightsizingQuery, usageGroup, usageQuery, usageRange } from "./params";
 
 type Row = UsageTotals & { key: string };
@@ -255,8 +257,12 @@ function RightsizingTab({ params }: { params: URLSearchParams }) {
   );
 }
 
+const usageTabs = ["usage", "cost", "rightsizing"] as const;
+type UsageTabName = (typeof usageTabs)[number];
+
 export default function Usage({ route }: { route: Route }) {
-  const tab = route.params.get("tab") === "rightsizing" ? "rightsizing" : "usage";
+  const param = route.params.get("tab");
+  const tab: UsageTabName = usageTabs.includes(param as UsageTabName) ? (param as UsageTabName) : "usage";
   const group = usageGroup(route.params);
   const commands = useMemo<ScreenCommand[]>(() => [
     ...([["7", "Show usage for the last 7 days"], ["30", "Show usage for the last 30 days"], ["90", "Show usage for the last 90 days"]] as const)
@@ -267,16 +273,18 @@ export default function Usage({ route }: { route: Route }) {
   ], [tab, group]);
   useScreenCommands(commands);
   return (
-    // The two tabs read group differently, so switching drops it.
+    // The tabs read group differently, so switching drops it.
     <Tabs value={tab} onValueChange={(value) => setParams({ tab: value === "usage" ? null : value, group: null, days: null })}>
       <Page title={t("Usage")} tabs={(
         <Tabs.List aria-label={t("Usage")}>
           <Tabs.Tab value="usage">{t("Usage")}</Tabs.Tab>
+          <Tabs.Tab value="cost">{t("Cost")}</Tabs.Tab>
           <Tabs.Tab value="rightsizing">{t("Right-sizing")}</Tabs.Tab>
         </Tabs.List>
       )}>
         <Tabs.Panels>
           <Tabs.Panel value="usage" className="usage-panel">{tab === "usage" && <UsageTab params={route.params} />}</Tabs.Panel>
+          <Tabs.Panel value="cost" className="usage-panel">{tab === "cost" && <CostTab />}</Tabs.Panel>
           <Tabs.Panel value="rightsizing" className="usage-panel">{tab === "rightsizing" && <RightsizingTab params={route.params} />}</Tabs.Panel>
         </Tabs.Panels>
       </Page>

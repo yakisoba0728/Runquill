@@ -154,7 +154,17 @@ type statusReport struct {
 	Hosts              []statusHost   `json:"hosts"`
 	Jobs               []statusJob    `json:"jobs"`
 	DockerError        string         `json:"docker_error,omitempty"`
-	pools              workerPools
+	// Pools lists the warm settings of each configured worker pool, so the panel can draw its warm schedule.
+	Pools []statusPool `json:"pools,omitempty"`
+	pools workerPools
+}
+
+// statusPool is a worker pool's warm runner settings, as RUNQUILL_WORKER_POOLS or the panel set them.
+type statusPool struct {
+	Name         string             `json:"name"`
+	Warm         int                `json:"warm,omitempty"`
+	WarmTimezone string             `json:"warm_timezone,omitempty"`
+	WarmSchedule []warmScheduleRule `json:"warm_schedule,omitempty"`
 }
 
 type statusRunners struct {
