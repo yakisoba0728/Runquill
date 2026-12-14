@@ -68,7 +68,7 @@ test.describe("sample panel", () => {
       await expect(heading(page, title)).toBeVisible();
     }
     await navLink(page, "Monitoring").click();
-    await expect(page.getByRole("heading", { name: "Coming soon" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Fleet overview", selected: true })).toBeVisible();
     await page.getByRole("button", { name: "Collapse navigation" }).click();
     await expect(page.getByRole("button", { name: "Expand navigation" })).toBeVisible();
     await page.getByRole("button", { name: "Expand navigation" }).click();

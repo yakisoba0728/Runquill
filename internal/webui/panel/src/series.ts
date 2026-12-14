@@ -9,7 +9,7 @@
 // - Leaving the screen aborts what it still waits for, unless another screen waits for the same series.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { request, type ApiError } from "./api";
-import { bucketRange, isLive, useTimeRange } from "./timerange";
+import { bucketRange, isLive, useTimeRange, type TimeRange } from "./timerange";
 
 export interface SeriesQuery {
   series: string;
@@ -245,9 +245,13 @@ export interface SeriesState {
   error: ApiError | null;
 }
 
-/** Reads the queries over the global time range (or `range`, in ms). Pass a stable array (useMemo or a constant). */
-export function useSeries(queries: SeriesQuery[], store: SeriesStore = seriesStore): SeriesState {
-  const range = useTimeRange();
+/**
+ * Reads the queries over the global time range, or over `fixed` (an incident's window, a compared period). Pass a
+ * stable array (useMemo or a constant) and a stable `fixed`.
+ */
+export function useSeries(queries: SeriesQuery[], store: SeriesStore = seriesStore, fixed?: TimeRange): SeriesState {
+  const global = useTimeRange();
+  const range = fixed ?? global;
   const live = isLive(range);
   const now = useMinute(live);
   const { from, to } = useMemo(() => bucketRange(range, now), [range, now]);

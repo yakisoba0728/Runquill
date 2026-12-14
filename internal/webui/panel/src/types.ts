@@ -264,15 +264,99 @@ export interface IncidentSummary {
 export interface Incident extends Omit<IncidentBrief, "acked"> {
   status: "open" | "resolved";
   detail: { event?: string; host?: string; repository?: string; job?: string; job_id?: number; reason?: string;
-    waiting_seconds?: number; threshold_seconds?: number };
+    waiting_seconds?: number; threshold_seconds?: number; pool?: string; subject?: string; value?: number; limit?: number;
+    count?: number; rule?: number };
   resolved_at?: string;
   flapping: boolean;
   acked_by?: number;
   acked_login?: string;
   acked_at?: string;
+  /** Until when a silence or maintenance window holds its notifications back. */
+  silenced_until?: string;
 }
 
 export interface IncidentPage {
   incidents: Incident[];
   next?: number;
+}
+
+export interface IncidentNote {
+  id: number;
+  author: number;
+  author_login?: string;
+  at: string;
+  body: string;
+}
+
+/** GET /api/incidents/{id}: the incident, its notes (oldest first) and the series that show its kind. */
+export interface IncidentDetail extends Incident {
+  notes: IncidentNote[];
+  series: string[];
+}
+
+/** GET /api/notify/deliveries rows (admin). */
+export interface NotifyDelivery {
+  id: number;
+  delivery: string;
+  /** 0 is RUNQUILL_NOTIFY_URL. */
+  channel: number;
+  event: string;
+  kind: string;
+  severity: Severity;
+  incident?: number;
+  status: "pending" | "sending" | "sent" | "failed" | "dropped";
+  attempts: number;
+  response_code?: number;
+  duration_ms?: number;
+  error?: string;
+  created_at: string;
+  updated_at: string;
+  next_attempt_at?: string;
+}
+
+export interface NotifyDeliveryPage {
+  deliveries: NotifyDelivery[];
+  next?: number;
+}
+
+/** GET /api/notify/channels rows, the fields the panel reads. */
+export interface NotifyChannelBrief {
+  id: number;
+  name: string;
+  kind: string;
+  enabled: boolean;
+  needs_secret: boolean;
+}
+
+/** GET /api/silences rows; empty matchers match everything. */
+export interface AlertSilence {
+  id: number;
+  kind: string;
+  host: string;
+  pool: string;
+  repository: string;
+  comment: string;
+  ends_at: string;
+  created_by: number;
+  created_at: string;
+}
+
+/** GET /api/metrics/catalog. */
+export interface MetricCatalogSeries {
+  name: string;
+  /** jobs, seconds, runners, slots, hosts, notifications, incidents or ratio (0 to 1). */
+  unit: string;
+  kind: "gauge" | "counter" | "latency";
+  /** The first is the default. */
+  aggs: string[];
+  scope_kinds: ("fleet" | "pool" | "host" | "repo" | "channel")[];
+  resolutions: number[];
+  /** Recorded so far: "" for the fleet, then pool:NAME, host:NAME, repo:OWNER/NAME, channel:ID. */
+  scopes: string[];
+}
+
+export interface MetricCatalog {
+  max_points: number;
+  max_series: number;
+  series: MetricCatalogSeries[];
 }

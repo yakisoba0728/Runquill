@@ -29,7 +29,7 @@ export const screens: Screen[] = [
   { id: "infra/hosts", title: "Hosts", section: "Operations", icon: "hosts", role: "viewer", demo: true, component: lazy(() => import("./screens/hosts/Hosts")) },
   { id: "infra/runners", title: "Runners", section: "Operations", icon: "runners", role: "viewer", demo: true, component: lazy(() => import("./screens/runners/Runners")) },
   { id: "incidents", title: "Incidents", section: "Observability", icon: "incidents", role: "viewer", demo: true, timed: true, component: lazy(() => import("./screens/incidents/Incidents")) },
-  { id: "monitor", title: "Monitoring", section: "Observability", icon: "monitor", role: "viewer", demo: true, timed: true, component: Placeholder },
+  { id: "monitor", title: "Monitoring", section: "Observability", icon: "monitor", role: "viewer", demo: true, timed: true, component: lazy(() => import("./screens/monitor/Monitor")) },
   { id: "alerts/channels", title: "Alerts", section: "Observability", icon: "alerts", role: "viewer", demo: false, component: Placeholder },
   { id: "alerts/rules", title: "Alerts", icon: "alerts", role: "viewer", demo: false, component: Placeholder },
   { id: "alerts/silences", title: "Alerts", icon: "alerts", role: "viewer", demo: false, component: Placeholder },
