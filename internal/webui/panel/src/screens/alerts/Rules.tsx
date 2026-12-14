@@ -141,18 +141,18 @@ function DefaultRuleRow({ row, overridden, editable, onChange }: {
   const title = kindTitle(row.kind);
   const disabled = !editable || row.reset;
   return (
-    <li className="rule-row" data-kind={row.kind}>
+    <li className="rule-row" data-kind={row.kind} role="group" aria-label={title}>
       <div className="rule-name">
         <strong>{title}</strong>
         <span className="block-sub font-mono">{row.kind}</span>
         {overridden && !row.reset && <Badge tone="accent">{t("Changed")}</Badge>}
         {row.reset && <span className="block-sub">{t("Uses the built-in rule after saving.")}</span>}
       </div>
-      <Switch size="sm" label={t("Send alerts")} aria-label={t("Send alerts for {kind}", { kind: title })} checked={row.enabled} disabled={disabled}
+      <Switch size="sm" label={t("Send alerts")} checked={row.enabled} disabled={disabled}
         onCheckedChange={(enabled) => onChange({ enabled })} />
       <Field label={t("Severity")}>
         <Select size="sm" value={row.severity} options={severityOptions} disabled={disabled}
-          aria-label={t("Severity of {kind}", { kind: title })} onValueChange={(severity) => onChange({ severity: severity as DefaultRow["severity"] })} />
+          onValueChange={(severity) => onChange({ severity: severity as DefaultRow["severity"] })} />
       </Field>
       {(thresholdNames[row.kind] ?? []).map((name) => (
         <Field key={name} label={t(thresholdLabels[name])} className={name === "repositories" ? "filter-grow" : undefined}>
