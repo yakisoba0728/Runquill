@@ -202,7 +202,7 @@
   "Use dates as YYYY-MM-DD at most 400 days apart, group day, repository, pool or host, and a valid repository.": "날짜는 YYYY-MM-DD 형식으로 400일 이내 간격이어야 하고, 묶음 기준은 day, repository, pool, host 중 하나여야 하며, 저장소 이름이 올바라야 합니다.",
   "Could not read usage statistics.": "사용량 통계를 읽지 못했습니다.",
   "Name 1 to 20 different series from GET /api/metrics/catalog.": "GET /api/metrics/catalog에 있는 서로 다른 시리즈를 1개에서 20개까지 지정하세요.",
-  "Use a scope that every requested series records: none for the fleet, pool:NAME, host:NAME, repo:OWNER/NAME, or pool:*, host:* or repo:* for every recorded scope of that kind.": "요청한 모든 시리즈가 기록하는 범위를 지정하세요. 전체 플릿은 범위를 비우고, pool:NAME, host:NAME, repo:OWNER/NAME 중 하나를 쓰거나, 해당 종류의 기록된 범위 전체는 pool:*, host:*, repo:*로 지정하세요.",
+  "Use a scope that every requested series records: none for the fleet, pool:NAME, host:NAME, repo:OWNER/NAME, channel:env or channel:ID, or pool:*, host:*, repo:* or channel:* for every recorded scope of that kind.": "요청한 모든 시리즈가 기록하는 범위를 지정하세요. 전체 플릿은 범위를 비우고, pool:NAME, host:NAME, repo:OWNER/NAME, channel:env, channel:ID 중 하나를 쓰거나, 해당 종류의 기록된 범위 전체는 pool:*, host:*, repo:*, channel:*로 지정하세요.",
   "Use from and to as Unix seconds or RFC 3339 times, with from before to and at most 90 days apart.": "from과 to는 Unix 초 또는 RFC 3339 시각으로 지정하고, from이 to보다 앞서야 하며 간격은 90일 이내여야 합니다.",
   "Use a step in seconds that is a multiple of the resolution and gives at most 1500 points.": "step은 해상도의 배수인 초 단위 값이어야 하고, 결과가 1500개 점을 넘지 않아야 합니다.",
   "Use an agg that every requested series supports, as GET /api/metrics/catalog lists.": "GET /api/metrics/catalog에 나온 대로, 요청한 모든 시리즈가 지원하는 agg를 지정하세요.",

@@ -146,10 +146,12 @@ While the [panel](panel.md) is enabled, the manager also keeps its own time seri
 | `latency.scheduler_wait`, `latency.github_assign`, `latency.execution` | fleet, pool | p50 and p95 of the [job stages](#job-stage-histograms) of the same name, computed exactly from the jobs that finished in each 5-minute or hourly interval. These series have no 1-minute points. |
 | `github.rate_remaining` | fleet | The lowest share of the GitHub REST rate limit left in each minute, from the `X-RateLimit-Remaining` and `X-RateLimit-Limit` headers of GitHub's responses. |
 | `freshness.webhook`, `freshness.poll` | fleet | Seconds since the last webhook and the last successful poll. |
+| `notify.sent`, `notify.failed` | channel | Notifications each [channel](notifications.md#channels) delivered, and those it gave up on after every attempt. `channel:env` is `RUNQUILL_NOTIFY_URL` and `channel:ID` a panel channel. |
+| `incidents.open` | fleet | Open [incidents](notifications.md#events-and-incidents). |
 
 `GET /api/metrics/catalog` lists every series with its unit, aggregations, resolutions and the scopes recorded so far. `GET /api/metrics/query` returns points. Repeat `series` for up to 20 series, and add these parameters as needed:
 
-- `scope`: omit it for the whole fleet, or use `pool:NAME`, `host:NAME` or `repo:OWNER/NAME`. `pool:*`, `host:*` and `repo:*` return every recorded scope of that kind, up to 20 series.
+- `scope`: omit it for the whole fleet, or use `pool:NAME`, `host:NAME`, `repo:OWNER/NAME`, `channel:env` or `channel:ID`. `pool:*`, `host:*`, `repo:*` and `channel:*` return every recorded scope of that kind, up to 20 series.
 - `from` and `to`: Unix seconds or RFC 3339 times, at most 90 days apart. The default is the last 6 hours.
 - `step`: seconds per point, a multiple of the resolution.
 - `agg`: `avg`, `min`, `max`, `sum`, `p50` or `p95`. Each series uses its first aggregation by default.

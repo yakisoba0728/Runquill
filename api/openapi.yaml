@@ -1209,7 +1209,7 @@ components:
           type: string
         unit:
           type: string
-          description: jobs, seconds, runners, slots, hosts or ratio (a share from 0 to 1).
+          description: jobs, seconds, runners, slots, hosts, notifications, incidents or ratio (a share from 0 to 1).
         kind:
           type: string
           enum: [gauge, counter, latency]
@@ -1224,7 +1224,7 @@ components:
           type: array
           items:
             type: string
-            enum: [fleet, pool, host, repo]
+            enum: [fleet, pool, host, repo, channel]
         resolutions:
           type: array
           items:
@@ -1232,7 +1232,7 @@ components:
             enum: [60, 300, 3600]
         scopes:
           type: array
-          description: 'The scopes recorded so far: an empty string for the fleet, then pool:NAME, host:NAME or repo:OWNER/NAME. A scope without points is dropped within an hour.'
+          description: 'The scopes recorded so far: an empty string for the fleet, then pool:NAME, host:NAME, repo:OWNER/NAME or channel:env and channel:ID. A scope without points is dropped within an hour.'
           items:
             type: string
     MetricsQueryResult:
@@ -3361,7 +3361,7 @@ paths:
               type: string
         - name: scope
           in: query
-          description: 'Omit for the fleet. pool:NAME, host:NAME or repo:OWNER/NAME, or pool:*, host:* or repo:* for every recorded scope of that kind, at most 20 series in all. Every requested series must record the kind. jobs.finished records the 20 repositories with the most jobs over the last 7 days and repo:other for the rest.'
+          description: 'Omit for the fleet. pool:NAME, host:NAME, repo:OWNER/NAME, channel:env or channel:ID, or pool:*, host:*, repo:* or channel:* for every recorded scope of that kind, at most 20 series in all. Every requested series must record the kind. jobs.finished records the 20 repositories with the most jobs over the last 7 days and repo:other for the rest.'
           schema:
             type: string
             maxLength: 300
@@ -3395,7 +3395,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/MetricsQueryResult'
         '400':
-          description: 'Body "Name 1 to 20 different series from GET /api/metrics/catalog.", "Use a scope that every requested series records: none for the fleet, pool:NAME, host:NAME, repo:OWNER/NAME, or pool:*, host:* or repo:* for every recorded scope of that kind.", "Use from and to as Unix seconds or RFC 3339 times, with from before to and at most 90 days apart.", "Use a step in seconds that is a multiple of the resolution and gives at most 1500 points." or "Use an agg that every requested series supports, as GET /api/metrics/catalog lists."'
+          description: 'Body "Name 1 to 20 different series from GET /api/metrics/catalog.", "Use a scope that every requested series records: none for the fleet, pool:NAME, host:NAME, repo:OWNER/NAME, channel:env or channel:ID, or pool:*, host:*, repo:* or channel:* for every recorded scope of that kind.", "Use from and to as Unix seconds or RFC 3339 times, with from before to and at most 90 days apart.", "Use a step in seconds that is a multiple of the resolution and gives at most 1500 points." or "Use an agg that every requested series supports, as GET /api/metrics/catalog lists."'
           content:
             text/plain:
               schema:

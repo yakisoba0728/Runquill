@@ -146,10 +146,12 @@ and (runquill_runner_occupied_slots + runquill_runner_reserved_slots >= runquill
 | `latency.scheduler_wait`, `latency.github_assign`, `latency.execution` | 플릿, 풀 | 같은 이름의 [작업 단계](#작업-단계-히스토그램)의 p50과 p95입니다. 5분 또는 1시간 구간마다 그 구간에 끝난 작업으로 정확히 계산합니다. 이 시리즈에는 1분 단위 점이 없습니다. |
 | `github.rate_remaining` | 플릿 | GitHub 응답의 `X-RateLimit-Remaining`과 `X-RateLimit-Limit` 헤더로 계산한, 1분 동안 가장 낮았던 GitHub REST 요청 한도 잔여 비율입니다. |
 | `freshness.webhook`, `freshness.poll` | 플릿 | 마지막 웹훅과 마지막으로 성공한 조회 이후 지난 초입니다. |
+| `notify.sent`, `notify.failed` | 채널 | [채널](notifications.ko.md#채널)마다 전달한 알림과, 모든 시도가 실패해 포기한 알림입니다. `channel:env`는 `RUNQUILL_NOTIFY_URL`이고 `channel:ID`는 패널에서 만든 채널입니다. |
+| `incidents.open` | 플릿 | 열린 [인시던트](notifications.ko.md#이벤트와-인시던트) 수입니다. |
 
 `GET /api/metrics/catalog`는 모든 시리즈의 단위, 집계 방식, 해상도, 지금까지 기록된 범위를 보여 줍니다. `GET /api/metrics/query`는 점을 반환합니다. `series`를 반복해 시리즈를 최대 20개까지 지정하고, 필요하면 다음 매개변수를 더합니다.
 
-- `scope`: 플릿 전체는 생략하고, 그 밖에는 `pool:NAME`, `host:NAME`, `repo:OWNER/NAME`을 씁니다. `pool:*`, `host:*`, `repo:*`는 그 종류로 기록된 범위를 모두 반환하며, 시리즈는 최대 20개입니다.
+- `scope`: 플릿 전체는 생략하고, 그 밖에는 `pool:NAME`, `host:NAME`, `repo:OWNER/NAME`, `channel:env`, `channel:ID`를 씁니다. `pool:*`, `host:*`, `repo:*`, `channel:*`는 그 종류로 기록된 범위를 모두 반환하며, 시리즈는 최대 20개입니다.
 - `from`과 `to`: Unix 초 또는 RFC 3339 시각이며, 간격은 90일 이내입니다. 기본값은 최근 6시간입니다.
 - `step`: 점 하나가 차지하는 초이며, 해상도의 배수여야 합니다.
 - `agg`: `avg`, `min`, `max`, `sum`, `p50`, `p95` 중 하나입니다. 기본값은 시리즈마다 첫 번째 집계 방식입니다.

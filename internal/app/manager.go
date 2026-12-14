@@ -136,6 +136,9 @@ func run(ctx context.Context) error {
 	if panel != nil {
 		panel.notify = notify
 		notify.incidents.listen(panel.setIncidents)
+		if err := panel.series.register(notifySeriesSource(notify)); err != nil {
+			return err
+		}
 	}
 	s := &scheduler{queue: q, github: api, panel: panel, operations: ops,
 		alerts: &fleetAlerts{notifier: notify}, maxPerRepository: cfg.maxPerRepository, workers: cfg.workers}

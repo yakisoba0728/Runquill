@@ -27,13 +27,13 @@ const (
 
 var (
 	errMetricSeries = errors.New("Name 1 to 20 different series from GET /api/metrics/catalog.")
-	errMetricScope  = errors.New("Use a scope that every requested series records: none for the fleet, pool:NAME, host:NAME, repo:OWNER/NAME, or pool:*, host:* or repo:* for every recorded scope of that kind.")
+	errMetricScope  = errors.New("Use a scope that every requested series records: none for the fleet, pool:NAME, host:NAME, repo:OWNER/NAME, channel:env or channel:ID, or pool:*, host:*, repo:* or channel:* for every recorded scope of that kind.")
 	errMetricRange  = errors.New("Use from and to as Unix seconds or RFC 3339 times, with from before to and at most 90 days apart.")
 	errMetricStep   = errors.New("Use a step in seconds that is a multiple of the resolution and gives at most 1500 points.")
 	errMetricAgg    = errors.New("Use an agg that every requested series supports, as GET /api/metrics/catalog lists.")
 )
 
-var metricScopeKinds = []string{"pool", "host", "repo"}
+var metricScopeKinds = []string{"pool", "host", "repo", "channel"}
 
 // metricQuery is a validated GET /api/metrics/query. scope is "" for the fleet, KIND:VALUE, or KIND:*
 // for every recorded scope of a kind. step 0 picks the finest step that fits the point limit.
@@ -373,7 +373,7 @@ type metricCatalogSeries struct {
 	// Kind is gauge (sampled each minute), counter (events per interval) or latency (finished jobs' stage durations).
 	Kind string   `json:"kind"`
 	Aggs []string `json:"aggs"`
-	// ScopeKinds lists fleet, pool, host or repo; Scopes lists the recorded scopes, with "" for the fleet.
+	// ScopeKinds lists fleet, pool, host, repo or channel; Scopes lists the recorded scopes, with "" for the fleet.
 	ScopeKinds  []string `json:"scope_kinds"`
 	Resolutions []int64  `json:"resolutions"`
 	Scopes      []string `json:"scopes"`
