@@ -81,12 +81,22 @@ export function sample(name: Scenario) {
     timing: timing("webhook", 510, 506, 500, 494), finished_at: at(479), cleaned_at: at(475),
   };
   let firstClean: typeof cleaned | undefined = cleaned;
+  // The default pool keeps a failed job's stopped runner for an hour (keep_failed_minutes); it holds no slot.
+  const keptName = "runquill-demo-4819";
+  let kept = [{
+    name: keptName, host: "local", pool: "default", job_id: 4819, repository: "garden-lab/papertrail", workflow_name: "CI",
+    conclusion: "failure", url: "https://github.com/garden-lab/papertrail/actions/runs/18055/job/4819",
+    kept_at: at(1500), expires_at: at(-2100), runtime_state: "exited",
+    inspect_commands: ["docker logs " + keptName, "docker cp " + keptName + ":/home/runner/_work ./" + keptName + "-work",
+      "docker cp " + keptName + ":/home/runner/_diag ./" + keptName + "-diag"],
+  }];
   if (name === "missed") {
     hosts = [host("local", 2, 1), host("builder-west", 2, 0)];
     jobs = [job(4831, "papertrail", "RUNNING", "local", { timing: timing("poll", 61, 31, 25, 18) })];
     match = at(490);
     firstSeen = false;
     firstClean = undefined;
+    kept = [];
   }
   if (name === "offline") {
     hosts = [host("local", 2, 2), host("builder-west", 2, 0, 1)];
@@ -102,6 +112,7 @@ export function sample(name: Scenario) {
     ];
     firstSeen = true;
     firstClean = cleaned;
+    kept = [];
   }
   const snapshot: Snapshot = {
     webhook: true, polling: true, poll_failed: false, last_webhook: match, last_poll: at(3), sampled_at: at(0),
@@ -109,17 +120,21 @@ export function sample(name: Scenario) {
     first_job_seen: firstSeen, ...(firstClean ? { first_job_clean: firstClean } : {}),
     incidents: incidentSummary(),
     recent: firstClean ? [{ ...cleaned, pool: "default", url: "https://github.com/garden-lab/first-workflow/actions/runs/17990/job/4817" }] : [],
-    runner_inventory: jobs.filter((job) => job.runner).map((job) => ({
+    runner_inventory: [...jobs.filter((job) => job.runner).map((job) => ({
       name: job.runner!, job_id: job.id, host: job.runner_host, pool: job.pool,
       runtime_state: ({ RUNNING: "running", CLEANUP: "exited" } as Record<string, string>)[job.status!],
       runner_os: job.runner_os, runner_image: job.runner_image,
-    })),
+    })), ...kept.map((runner) => ({
+      name: runner.name, job_id: runner.job_id, host: runner.host, pool: runner.pool, runtime_state: runner.runtime_state,
+      runner_os: "ubuntu2404", runner_image: runnerImage + "-ubuntu24.04", kept_until: runner.expires_at,
+    }))],
     fleet: {
       schema_version: 1, backend: "docker", slot_limit: 4, repository_scope: "selected", hosts, jobs,
       // The build pool keeps two warm runners per host, none on weekday nights and one at weekend midday (Seoul time).
       pools: [{ name: "build", warm: 2, warm_timezone: "Asia/Seoul", warm_schedule: [
         { days: "mon-fri", from: "20:00", to: "08:00", warm: 0 }, { days: "sat,sun", from: "10:00", to: "16:00", warm: 1 }] },
       { name: "default", warm: 1 }],
+      ...(kept.length ? { kept_runners: kept } : {}),
       runners: {
         known_running: hosts.reduce((n, h) => n + h.occupied_slots, 0),
         occupied_slots: hosts.reduce((n, h) => n + h.occupied_slots, 0),

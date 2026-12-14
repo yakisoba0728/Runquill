@@ -21,6 +21,10 @@ export interface WorkerPool {
   /** Weekly windows with another warm count, in warm_timezone (UTC when absent); warm applies outside them. */
   warm_schedule?: WarmWindow[] | null;
   warm_timezone?: string;
+  /** Minutes to keep the stopped runner of a failed private-repository job for debugging; absent or 0 removes it. */
+  keep_failed_minutes?: number;
+  /** Kept failed runners per host; absent or 0 means 2. */
+  keep_failed_max?: number;
   [field: string]: unknown;
 }
 
@@ -87,6 +91,9 @@ export interface Pool {
   cache: boolean;
   /** "sysbox-runc", or empty for the engine's default runtime. */
   runtime: string;
+  /** keep_failed_minutes and keep_failed_max as typed: empty is off and the default of 2. */
+  keepFailed: string;
+  keepFailedMax: string;
   /** The pool as loaded, so fields the editor does not show are saved back unchanged. */
   original: WorkerPool;
 }
@@ -135,6 +142,8 @@ export function draftOf({ policy }: Settings): Draft {
       privileged: pool.privileged !== false,
       cache: pool.cache === true,
       runtime: pool.runtime ?? "",
+      keepFailed: text(pool.keep_failed_minutes),
+      keepFailedMax: text(pool.keep_failed_max),
       original: pool,
     })),
   };
@@ -169,6 +178,10 @@ function poolImages(value: string, pool: string) {
 
 // worker_pools.go: -1, 0 or 1 to maxRunnerPidsLimit.
 export const maxPidsLimit = 4194304;
+
+// kept_runners.go maxKeepFailedMinutes (seven days) and maxKeepFailedPerHost.
+export const maxKeepFailedMinutes = 7 * 24 * 60;
+export const maxKeepFailedPerHost = 20;
 
 /** The pool's pids_limit: empty keeps a saved 0 or stays absent, which both mean the default. */
 function pidsLimit(row: Pool) {
@@ -218,6 +231,8 @@ export function settingsBody({ revision, fleet, workers, pools }: Draft) {
       warm_max_idle_minutes: Number(row.warmIdle) || undefined,
       warm_schedule: warmSchedule(row),
       warm_timezone: row.timezone.trim() || undefined,
+      keep_failed_minutes: Number(row.keepFailed) || undefined,
+      keep_failed_max: Number(row.keepFailedMax) || undefined,
       images: poolImages(row.images, row.name),
     }])),
   };

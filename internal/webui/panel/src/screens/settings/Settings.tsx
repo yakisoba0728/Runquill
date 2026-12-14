@@ -14,13 +14,13 @@ import { AdminTabs } from "../admin/parts";
 import { confirm } from "../../dialogs";
 import { fill, t } from "../../i18n";
 import { useLeaveGuard } from "../../router";
-import { draftOf, listChanges, maxPidsLimit, settingsBody, type Draft, type Pool, type Settings, type WindowRow, type Worker } from "./draft";
+import { draftOf, listChanges, maxKeepFailedMinutes, maxKeepFailedPerHost, maxPidsLimit, settingsBody, type Draft, type Pool, type Settings, type WindowRow, type Worker } from "./draft";
 
 let added = 0;
 const newKey = () => "new" + ++added;
 const blankPool = (): Pool => ({
   key: newKey(), name: "", cpus: "", memory: "", pids: "", warm: "", warmIdle: "", timezone: "", schedule: [], image: "", images: "", hosts: "",
-  restrict: false, repositories: "", privileged: true, cache: false, runtime: "", original: {},
+  restrict: false, repositories: "", privileged: true, cache: false, runtime: "", keepFailed: "", keepFailedMax: "", original: {},
 });
 
 const focusLater = (selector: string) => requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
@@ -318,6 +318,17 @@ export default function SettingsScreen() {
                         </Field>
                         <p className="span-all text-sm text-text-hint">
                           {t("Warm runners start before a job arrives, on local and SSH hosts only, and cannot be combined with a shared build cache.")}
+                        </p>
+                        <Field label={t("Keep failed runners for (minutes)")} description={t("Private repositories only. Empty or 0 removes them at once.")}>
+                          <Input type="number" inputMode="numeric" min={0} max={maxKeepFailedMinutes} step={1} placeholder="0" value={pool.keepFailed}
+                            onChange={(event) => setPool(pool.key, { keepFailed: event.currentTarget.value })} />
+                        </Field>
+                        <Field label={t("Kept failed runners per host")} description={t("Empty or 0 uses 2. Kept runners hold no slot.")}>
+                          <Input type="number" inputMode="numeric" min={0} max={maxKeepFailedPerHost} step={1} placeholder="2" value={pool.keepFailedMax}
+                            onChange={(event) => setPool(pool.key, { keepFailedMax: event.currentTarget.value })} />
+                        </Field>
+                        <p className="span-all text-sm text-text-hint">
+                          {t("A kept runner still holds the job's workspace and build output, including files written from secrets, until the time runs out or an admin removes it on the Runners screen.")}
                         </p>
                         <div className="span-all pool-foot">
                           <Checkbox label={t("Run Docker-in-Docker (privileged)")} checked={pool.privileged}
