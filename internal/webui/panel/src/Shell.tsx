@@ -1,22 +1,28 @@
-// The signed-in frame (design §2.2, §4.2): nav with counts, live status, user menu, command palette, notices,
-// the sample-panel band and the current screen.
+// The v3 shell (panel-v3.md §3): the rail nav with counts, the top bar (screen title, global time range, live status,
+// incident bell, command palette, user menu), the status band, the phone tab bar, notices, the sample-panel band and the
+// current screen. v2 screens run inside it unchanged (§11).
 import {
-  AppShell, Badge, CommandPalette, IconButton, Kbd, Menu, Nav, Select, Toaster, toast, Tooltip, type CommandItem,
+  AppShell, Badge, BottomNav, CommandPalette, IconButton, Kbd, Menu, Nav, Popover, Select, StatusDot, TimeRangePicker, Toaster, toast,
+  Tooltip, type CommandItem,
 } from "@yakihyuk0728/stratum-ui";
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { request, type ApiError } from "./api";
 import { attention } from "./attention";
 import { useCurrentCommands } from "./commands";
-import { Notice, ScreenBoundary, ScreenSkeleton, UpdatedAgo } from "./components";
+import { Ago, Notice, ScreenBoundary, ScreenSkeleton, UpdatedAgo } from "./components";
 import type { Sample, Scenario } from "./demo";
 import { ConfirmHost } from "./dialogs";
 import { pendingJob, summary } from "./fleet";
 import { useNow } from "./format";
 import { fill, language, serverText, t } from "./i18n";
+import { icons } from "./icons";
+import { byUrgency, incidentHref, incidentTitle, severityLabel, severityTone } from "./incidents";
 import { live, useLive, type Connection } from "./live";
-import { navigate, parse, resolve, useHash, type Route } from "./router";
-import { hasRole, visibleScreens } from "./routes";
+import { navigate, parse, resolve, setParams, useHash, type Route } from "./router";
+import { hasRole, screenHref, visibleScreens, type Screen } from "./routes";
+import { StatusBand } from "./StatusBand";
 import { languageURL, setTheme, useTheme, type Theme } from "./theme";
+import { oldest, quickRanges, rangeParams, syncRange, timeRange, useTimeRange, type TimeRange } from "./timerange";
 import type { Snapshot, User } from "./types";
 
 // Polling is the fallback when the event stream cannot stay open: updates still arrive, every few seconds, so it is not
@@ -30,12 +36,6 @@ const status: Record<Connection, [string, "neutral" | "accent" | "success" | "wa
   hidden: ["Paused while hidden", "neutral"],
   sample: ["Sample data", "neutral"],
 };
-
-const SearchIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" />
-  </svg>
-);
 
 const mac = /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
 
@@ -52,16 +52,6 @@ function LiveStatus() {
       <Badge tone={tone} dot><span role="status">{t(label)}</span></Badge>
       <Updated />
     </div>
-  );
-}
-
-/** The phone bar's copy: a dot with a name, no live region (the footer's status already announces). */
-function LiveDot() {
-  const [label, tone] = status[useLive((s) => s.connection)];
-  return (
-    <Tooltip content={t(label)}>
-      <span className="live-dot" data-tone={tone} tabIndex={0} role="img" aria-label={t(label)} />
-    </Tooltip>
   );
 }
 
@@ -151,7 +141,7 @@ export function jumps(snapshot: Snapshot | null, search: string): CommandItem[] 
   const matches = (...texts: string[]) => texts.some((text) => text.toLowerCase().includes(query.replace(/^#/, "")));
   for (const r of snapshot?.runner_inventory ?? []) {
     if (r.runtime_state === "running" && matches(r.name)) {
-      list.push({ id: "runner:" + r.name, group: t("Runner"), label: r.name, onSelect: () => navigate("#/runners/" + encodeURIComponent(r.name)) });
+      list.push({ id: "runner:" + r.name, group: t("Runner"), label: r.name, onSelect: () => navigate("#/infra/runners/" + encodeURIComponent(r.name)) });
     }
   }
   for (const j of (snapshot?.fleet?.jobs ?? []).filter(pendingJob)) {
@@ -160,25 +150,143 @@ export function jumps(snapshot: Snapshot | null, search: string): CommandItem[] 
     }
   }
   for (const h of snapshot?.fleet?.hosts ?? []) {
-    if (matches(h.name)) list.push({ id: "host:" + h.name, group: t("Host"), label: h.name, onSelect: () => navigate("#/hosts/" + encodeURIComponent(h.name)) });
+    if (matches(h.name)) list.push({ id: "host:" + h.name, group: t("Host"), label: h.name, onSelect: () => navigate("#/infra/hosts/" + encodeURIComponent(h.name)) });
   }
   return list.slice(0, 50);
 }
 
+/** The top bar's range: the quick ranges of §3 and the picker's own fields; a change also goes into the address. */
+function RangePicker({ timed }: { timed: boolean }) {
+  const range = useTimeRange();
+  const change = (next: TimeRange) => {
+    timeRange.set(next);
+    if (timed) setParams(rangeParams(next));
+  };
+  return (
+    <TimeRangePicker className="topbar-range" size="sm" value={range} onValueChange={change} min={oldest} max="now"
+      presets={quickRanges.map((short) => ({ from: "now-" + short, to: "now" }))} aria-label={t("Time range")} />
+  );
+}
+
+/** The bell: how many incidents are open, and the five most recent in a popover. */
+function IncidentBell() {
+  const summary = useLive((s) => s.snapshot?.incidents);
+  const open = summary?.open ?? 0;
+  const recent = useMemo(() => byUrgency(summary?.recent ?? []), [summary]);
+  const tone = summary?.severity ? severityTone[summary.severity] : "neutral";
+  const label = open ? t("Incidents: {n} open", { n: open }) : t("Incidents: none open");
+  return (
+    <Popover
+      align="end"
+      aria-label={t("Recent incidents")}
+      trigger={(
+        <button type="button" className="topbar-button bell" aria-label={label} data-tone={open ? tone : undefined}>
+          {icons.bell}
+          {open > 0 && <span className="bell-count tabular-nums" aria-hidden>{open > 99 ? "99+" : open}</span>}
+        </button>
+      )}
+      content={(
+        <div className="bell-panel">
+          <p className="bell-head">{open ? t("{n} open incidents", { n: open }) : t("No open incidents")}</p>
+          {recent.length > 0 && (
+            <ul className="bell-list">
+              {recent.map((incident) => (
+                <li key={incident.id}>
+                  <Popover.Close>
+                    <a href={incidentHref(incident.id)}>
+                      <StatusDot tone={severityTone[incident.severity]} mark="shape" label={t(severityLabel[incident.severity])} />
+                      <span className="bell-title">{incidentTitle(incident)}</span>
+                      <span className="bell-meta"><Ago at={incident.opened_at} />{!incident.acked && <> · {t("Not acknowledged")}</>}</span>
+                    </a>
+                  </Popover.Close>
+                </li>
+              ))}
+            </ul>
+          )}
+          <Popover.Close><a className="text-sm" href="#/incidents">{t("All incidents")}</a></Popover.Close>
+        </div>
+      )}
+    />
+  );
+}
+
+function UserMenu({ user }: { user: User | null }) {
+  const theme = useTheme();
+  const other = language === "ko" ? "en" : "ko";
+  return (
+    <Menu
+      align="end"
+      trigger={(
+        <button type="button" className="topbar-button user-button" aria-label={user ? t("Account: @{login}, {role}", { login: user.login, role: t(roleNames[user.role]) }) : t("Preferences")}>
+          {icons.user}
+          <span className="user-name">{user ? "@" + user.login : t("Preferences")}</span>
+        </button>
+      )}
+    >
+      {user && <Menu.Label>{"@" + user.login + " · " + t(roleNames[user.role])}</Menu.Label>}
+      {user && <Menu.Item onSelect={() => navigate("#/tokens")}>{t("API tokens")}</Menu.Item>}
+      {user && <Menu.Separator />}
+      <Menu.Item lang={other} onSelect={() => location.assign(languageURL(other))}>{other === "en" ? "English" : "한국어"}</Menu.Item>
+      <Menu.Separator />
+      <Menu.Label>{t("Appearance")}</Menu.Label>
+      <Menu.RadioGroup value={theme} onValueChange={(value) => setTheme(value as Theme)}>
+        <Menu.RadioItem value="system">{t("System")}</Menu.RadioItem>
+        <Menu.RadioItem value="light">{t("Light")}</Menu.RadioItem>
+        <Menu.RadioItem value="dark">{t("Dark")}</Menu.RadioItem>
+      </Menu.RadioGroup>
+      <Menu.Separator />
+      <Menu.Item onSelect={() => window.open("https://github.com/yakisoba0728/Runquill", "_blank", "noopener,noreferrer")}>{t("Source on GitHub")}</Menu.Item>
+      {user && <Menu.Separator />}
+      {user && <Menu.Item onSelect={() => void signOutOthers()}>{t("Sign out other sessions")}</Menu.Item>}
+      {user && <Menu.Item onSelect={() => void signOut()}>{t("Sign out")}</Menu.Item>}
+    </Menu>
+  );
+}
+
+const sections = ["Operations", "Observability", "Administration"] as const;
+
+/** The rail's remembered width (a per-browser convenience). */
+const railKey = "runquill-rail";
+const savedRail = () => {
+  try {
+    return localStorage.getItem(railKey) === "1";
+  } catch {
+    return false;
+  }
+};
+
+/** The screen a nav entry marks as current: the alert tabs share one entry. */
+const navId = (screen: Screen) => (screen.id.startsWith("alerts/") ? "alerts/channels" : screen.id);
+
+const phoneQuery = "(max-width: 900px)";
+function subscribePhone(listener: () => void) {
+  const list = matchMedia(phoneQuery);
+  list.addEventListener("change", listener);
+  return () => list.removeEventListener("change", listener);
+}
+/** Stratum's drawer layout (AppShell's PHONE). */
+const usePhone = () => useSyncExternalStore(subscribePhone, () => matchMedia(phoneQuery).matches);
+
 export function Shell({ user, sample }: { user: User | null; sample?: Sample }) {
+  const phone = usePhone();
   const demo = !!sample;
   const visible = useMemo(() => visibleScreens(user, demo), [user, demo]);
   const ids = useMemo(() => visible.map((screen) => screen.id), [visible]);
   const hash = useHash();
   const resolved = useMemo(() => resolve(hash, ids, hasRole(user, "admin")), [hash, ids, user]);
   // An in-page anchor (resolved null) keeps the screen that was showing.
-  const last = useRef<Route>(parse("#/" + ids[0])!);
+  const last = useRef<Route>(parse(screenHref(ids[0]))!);
   if (resolved) last.current = resolved.route;
   const route = last.current;
   const screen = visible.find((candidate) => candidate.id === route.screen) ?? visible[0];
   useLayoutEffect(() => {
-    if (resolved?.redirect) navigate(resolved.redirect, { replace: true });
-  }, [resolved]);
+    if (resolved?.redirect) return navigate(resolved.redirect, { replace: true });
+    // A timed screen's address names the global range: a shared link sets it, otherwise the address takes it (§3).
+    if (resolved && screen.timed) {
+      const patch = syncRange(resolved.route.params);
+      if (patch) setParams(patch);
+    }
+  }, [resolved, screen]);
   // A role read again from /api/me (session.ts): say so; the screen remounts below, so its controls follow the role.
   const role = user?.role;
   const shownRole = useRef(role);
@@ -190,20 +298,29 @@ export function Shell({ user, sample }: { user: User | null; sample?: Sample }) 
   const snapshot = useLive((s) => s.snapshot);
   const counts = useMemo(() => summary(snapshot), [snapshot]);
   const alerts = useMemo(() => attention(snapshot).length, [snapshot]);
+  const incidents = snapshot?.incidents;
   const down = counts ? counts.hostsOffline + counts.hostsUnavailable : 0;
-  const count = (n: number | undefined, label: string, tone?: "warning" | "danger") => n ? (
-    <><Badge tone={tone} count>{n}</Badge><span className="sr-only"> {t(label)}</span></>
+  const count = (n: number | undefined, label: string, tone?: "warning" | "danger" | "info") => n ? (
+    <><Badge tone={tone === "info" ? "accent" : tone} count>{n}</Badge><span className="sr-only"> {t(label)}</span></>
   ) : null;
   const badges: Record<string, ReactNode> = {
-    overview: count(alerts, "need attention", "warning"),
+    "": count(alerts, "need attention", "warning"),
     jobs: count(counts?.queued, "queued"),
-    runners: count(counts?.running, "running"),
-    hosts: count(down, "offline", "danger"),
+    "infra/runners": count(counts?.running, "running"),
+    "infra/hosts": count(down, "offline", "danger"),
+    incidents: count(incidents?.open, "open", incidents?.severity ? severityTone[incidents.severity] : undefined),
   };
 
-  const theme = useTheme();
   const other = language === "ko" ? "en" : "ko";
   const [palette, setPalette] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+  const [rail, setRail] = useState(savedRail);
+  const changeRail = (next: boolean) => {
+    setRail(next);
+    try {
+      localStorage.setItem(railKey, next ? "1" : "0");
+    } catch {}
+  };
   useEffect(() => {
     // "/" outside text fields opens the palette too (⌘K / Ctrl+K is the palette's own).
     const onKey = (event: KeyboardEvent) => {
@@ -225,9 +342,9 @@ export function Shell({ user, sample }: { user: User | null; sample?: Sample }) 
     const list: CommandItem[] = screenCommands.map((c) => ({
       id: "screen-command:" + c.id, group: t(screen.title), label: t(c.label, c.values), keywords: [english(c.label, c.values)], onSelect: c.run,
     }));
-    list.push(...visible.map((s) => ({
+    list.push(...visible.filter((s) => s.section || s.id === "tokens").map((s) => ({
       id: "screen:" + s.id, group: t("Screen"), label: t("Go to {screen}", { screen: t(s.title) }),
-      keywords: [english("Go to {screen}", { screen: s.title })], onSelect: () => navigate("#/" + s.id),
+      keywords: [english("Go to {screen}", { screen: s.title })], onSelect: () => navigate(screenHref(s.id)),
     })));
     const command = (id: string, group: string, label: string, onSelect: () => void) =>
       list.push({ id, group: t(group), label: t(label), keywords: [label], onSelect });
@@ -245,59 +362,43 @@ export function Shell({ user, sample }: { user: User | null; sample?: Sample }) 
   const latest = useRef(snapshot);
   latest.current = snapshot;
 
-  const groups = (["Operations", "Administration"] as const).map((group) => [group, visible.filter((s) => s.group === group)] as const)
-    .filter(([, list]) => list.length);
-
+  const current = navId(screen);
+  const groups = sections.map((section) => [section, visible.filter((s) => s.section === section)] as const).filter(([, list]) => list.length);
   const sidebar = (
     <Nav>
-      <Nav.Brand href="#/overview">runquill</Nav.Brand>
+      <Nav.Brand href="#/" mark={<span className="brand-mark" aria-hidden>R</span>}>runquill</Nav.Brand>
       <Nav.List>
-        {groups.map(([group, list]) => (
-          <Nav.Section key={group} label={t(group)} defaultOpen>
+        {groups.map(([section, list]) => (
+          <Nav.Section key={section} label={t(section)} defaultOpen>
             {list.map((s) => (
-              <Nav.Item key={s.id} label={t(s.title)} href={"#/" + s.id} current={s.id === screen.id} badge={badges[s.id]} />
+              <Nav.Item key={s.id} label={t(s.title)} icon={icons[s.icon]} href={screenHref(s.id)} current={s.id === current} badge={badges[s.id]} />
             ))}
           </Nav.Section>
         ))}
       </Nav.List>
       <Nav.Footer>
-        <button type="button" className="nav-item" onClick={() => setPalette(true)} aria-haspopup="dialog" aria-keyshortcuts={mac ? "Meta+K /" : "Control+K /"}>
-          <SearchIcon />
-          <span className="nav-label">{t("Commands")}</span>
-          <Kbd keys="Mod+K" className="nav-kbd" />
-        </button>
-        <LiveStatus />
-        <Menu
-          align="start"
-          trigger={(
-            <button type="button" className="nav-item">
-              <span className="nav-label">{user ? <><strong>@{user.login}</strong> · {t(roleNames[user.role])}</> : t("Preferences")}</span>
-              <Menu.Chevron />
-            </button>
-          )}
-        >
-          {user && <Menu.Item onSelect={() => navigate("#/tokens")}>{t("API tokens")}</Menu.Item>}
-          {user && <Menu.Separator />}
-          <Menu.Item lang={other} onSelect={() => location.assign(languageURL(other))}>{other === "en" ? "English" : "한국어"}</Menu.Item>
-          <Menu.Separator />
-          <Menu.Label>{t("Appearance")}</Menu.Label>
-          <Menu.RadioGroup value={theme} onValueChange={(value) => setTheme(value as Theme)}>
-            <Menu.RadioItem value="system">{t("System")}</Menu.RadioItem>
-            <Menu.RadioItem value="light">{t("Light")}</Menu.RadioItem>
-            <Menu.RadioItem value="dark">{t("Dark")}</Menu.RadioItem>
-          </Menu.RadioGroup>
-          {user && <Menu.Separator />}
-          {user && <Menu.Item onSelect={() => void signOutOthers()}>{t("Sign out other sessions")}</Menu.Item>}
-          {user && <Menu.Item onSelect={() => void signOut()}>{t("Sign out")}</Menu.Item>}
-        </Menu>
-        <a className="nav-item" href="https://github.com/yakisoba0728/Runquill" target="_blank" rel="noopener noreferrer">
-          <span className="nav-label">{t("Source on GitHub")}</span>
-        </a>
+        <Nav.RailToggle collapseLabel={t("Collapse navigation")} expandLabel={t("Expand navigation")} />
       </Nav.Footer>
     </Nav>
   );
 
+  // The phone tab bar (≤520px, §3): home, jobs, incidents, infrastructure, and more (the drawer).
+  const tab = (id: string) => visible.find((s) => s.id === id);
+  const tabs = [tab(""), tab("jobs"), tab("incidents"), tab("infra/hosts")].filter((s): s is Screen => !!s);
+
   const Content = screen.component;
+  // The bell, commands and account menu: in the top bar, or in Stratum's phone bar beside the menu button at ≤900px.
+  const actions = (
+    <>
+      <IncidentBell />
+      <Tooltip content={<>{t("Commands")} <Kbd keys="Mod+K" /></>}>
+        <IconButton className="topbar-button" label={t("Commands")} icon={icons.search} onClick={() => setPalette(true)}
+          aria-keyshortcuts={mac ? "Meta+K /" : "Control+K /"} />
+      </Tooltip>
+      <UserMenu user={user} />
+    </>
+  );
+
   return (
     <>
       <a className="skip-link" href="#main" onClick={(event) => {
@@ -310,15 +411,36 @@ export function Shell({ user, sample }: { user: User | null; sample?: Sample }) 
       }}>{t("Skip to content")}</a>
       <AppShell
         sidebar={sidebar}
-        rail={false} // shortcut: no nav icons yet, so no icon rail; add icons and Nav.RailToggle together
-        barActions={<><IconButton label={t("Commands")} icon={<SearchIcon />} onClick={() => setPalette(true)} /><LiveDot /></>}
+        rail={rail}
+        onRailChange={changeRail}
+        drawerOpen={drawer}
+        onDrawerOpenChange={setDrawer}
+        menuLabel={t("Open navigation")}
+        drawerLabel={t("Navigation")}
+        barActions={phone ? actions : undefined}
       >
+        <header className="topbar">
+          <span className="topbar-title">{t(screen.title)}</span>
+          {screen.timed && <RangePicker timed />}
+          <div className="topbar-end">
+            <LiveStatus />
+            {!phone && actions}
+          </div>
+        </header>
+        <StatusBand admin={demo || hasRole(user, "admin")} alertsHref={ids.includes("alerts/channels") ? "#/alerts/channels" : undefined} />
         {sample && <DemoBand sample={sample} />}
         <Notices />
         <ScreenBoundary key={screen.id + ":" + (role ?? "")}>
           <Suspense fallback={<ScreenSkeleton />}><Content route={route} /></Suspense>
         </ScreenBoundary>
       </AppShell>
+      <BottomNav className="phone-tabs" hideAbove={520} aria-label={t("Main screens")}>
+        {tabs.map((s) => (
+          <BottomNav.Item key={s.id} label={t(s.title)} icon={icons[s.icon]} href={screenHref(s.id)} current={s.id === current}
+            badge={s.id === "incidents" ? incidents?.open : s.id === "jobs" ? counts?.queued : undefined} />
+        ))}
+        <BottomNav.Item label={t("More")} icon={icons.more} onSelect={() => setDrawer(true)} />
+      </BottomNav>
       <CommandPalette items={items} open={palette} onOpenChange={setPalette} onSearch={(search) => jumps(latest.current, search)} searchDelay={0} />
       <Toaster />
       <ConfirmHost />

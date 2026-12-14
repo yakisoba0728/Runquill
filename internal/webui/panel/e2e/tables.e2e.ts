@@ -1,4 +1,4 @@
-// Large queues and long table text: the overview groups job problems, the jobs table shows 200 rows at a time and
+// Large queues and long table text: home groups job problems, the jobs table shows 200 rows at a time and
 // searches without writing the address per key, and cells that cut their text show it whole on hover.
 import { expect, test, type Page } from "@playwright/test";
 import { sample } from "../src/demo";
@@ -28,7 +28,7 @@ const bodyRows = (page: Page) => page.getByRole("grid", { name: "Waiting" }).loc
 
 test("a large queue: one attention item per kind, linking to the filtered queue", async ({ page }) => {
   await startLive(page, "viewer", busy());
-  await page.goto("./#/overview");
+  await page.goto("./#/");
   const list = page.locator(".attention > li");
   const group = page.getByRole("link", { name: "500 jobs are waiting to retry" });
   await expect(group).toHaveAttribute("href", "#/jobs?state=RETRY");
@@ -36,7 +36,7 @@ test("a large queue: one attention item per kind, linking to the filtered queue"
   const n = await list.count();
   expect(n).toBeLessThanOrEqual(5);
   await expect(page.getByRole("heading", { name: `Needs attention (${n})` })).toBeVisible();
-  await expect(page.getByRole("link", { name: new RegExp(`^Overview ${n} need attention`) })).toBeVisible();
+  await expect(page.getByRole("link", { name: new RegExp(`^Home ${n} need attention`) })).toBeVisible();
 
   await group.click();
   await expect(page).toHaveURL(/#\/jobs\?state=RETRY$/);
@@ -96,13 +96,13 @@ test("job search filters as typed and writes the address once", async ({ page })
 
 test("grouped attention items are translated", async ({ page }) => {
   await startLive(page, "viewer", busy());
-  await page.goto("./?lang=ko#/overview");
+  await page.goto("./?lang=ko#/");
   await expect(page.getByRole("link", { name: "작업 500개가 재시도를 기다립니다" })).toBeVisible();
 });
 
 test("server messages are translated from their own catalogue", async ({ page }) => {
   // The template is in ko.server.json, a chunk apart from the panel's own text in ko.json.
-  await page.goto("./?lang=ko#/hosts");
+  await page.goto("./?lang=ko#/infra/hosts");
   await expect(page.getByText("러너 이미지 ghcr.io/garden-lab/runner-build:2026.11를 받는 중입니다.").first()).toBeVisible();
   await expect(page.getByRole("heading", { name: "호스트" })).toBeVisible();
 });
@@ -116,12 +116,12 @@ test.describe("sample panel at 1366px", () => {
       'select runner image: runner image "ubuntu2004" is not in the runner image catalogue; add it to RUNQUILL_RUNNER_IMAGES',
     )).toBeVisible();
     await expect(page.getByRole("grid", { name: "Waiting" }).getByTitle("Runner OS debian13")).toBeVisible();
-    await page.goto("./#/hosts");
+    await page.goto("./#/infra/hosts");
     await expect(page.getByTitle("pulling runner image ghcr.io/garden-lab/runner-build:2026.11")).toBeVisible();
   });
 
   test("the runners table fits, with the image under the runner name", async ({ page }) => {
-    await page.goto("./#/runners");
+    await page.goto("./#/infra/runners");
     const table = page.locator(".data-table").filter({ has: page.getByRole("grid", { name: "Runner inventory" }) });
     await expect(table.getByTitle("ghcr.io/yakisoba0728/runquill-runner:v0.3.3", { exact: true })).toBeVisible();
     await expect(table.getByRole("link", { name: "View logs for runquill-demo-4826" })).toBeVisible();
@@ -134,9 +134,9 @@ test.describe("sample panel at phone width", () => {
 
   test("tables keep the state in view without scrolling sideways (issue #53)", async ({ page }) => {
     for (const [hash, grid, state] of [
-      ["./#/runners", "Runner inventory", "Running"],
+      ["./#/infra/runners", "Runner inventory", "Running"],
       ["./#/jobs", "Waiting", "Waiting"],
-      ["./#/hosts", "Hosts", "Unavailable"],
+      ["./#/infra/hosts", "Hosts", "Unavailable"],
     ]) {
       await page.goto(hash);
       const table = page.locator(".data-table").filter({ has: page.getByRole("grid", { name: grid }) });

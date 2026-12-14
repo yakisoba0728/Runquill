@@ -343,7 +343,7 @@ export default function SettingsScreen() {
             }} />
         </form>
       )}
-      <p className="text-sm text-text-hint">{fill("Queue backups are on the {link} screen.", { link: <a href="#/backups">{t("Backups")}</a> })}</p>
+      <p className="text-sm text-text-hint">{fill("Queue backups are on the {link} screen.", { link: <a href="#/admin/backups">{t("Backups")}</a> })}</p>
     </Page>
   );
 }

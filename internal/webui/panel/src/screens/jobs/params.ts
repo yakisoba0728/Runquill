@@ -1,4 +1,5 @@
-// The jobs screen's address (design §2.4): #/jobs[/ID]?tab=waiting|running|cleaned|history&q&pool&state&repo&outcome&range.
+// The jobs screen's address (design §2.4): #/jobs[/ID]?tab=waiting|running|cleaned|history&q&pool&state&repo&outcome&range,
+// and from&to (Unix seconds) for the jobs queued in one interval, as a home chart's point opens them (panel-v3.md §5.1).
 import type { jobLists, LiveTab } from "../../fleet";
 
 export const tabs = ["waiting", "running", "cleaned", "history"] as const;
@@ -38,10 +39,21 @@ export function historyQuery(params: URLSearchParams, before = 0, now = Date.now
   if (repo) query.set("repository", repo);
   const outcome = params.get("outcome");
   if (outcomes.includes(outcome as (typeof outcomes)[number])) query.set("outcome", outcome!);
+  const window = historyWindow(params);
   const range = params.get("range");
-  if (ranges.includes(range as (typeof ranges)[number])) query.set("since", String(Math.floor(now / 1000) - Number(range)));
+  if (window) {
+    query.set("since", String(window.from));
+    query.set("until", String(window.to));
+  } else if (ranges.includes(range as (typeof ranges)[number])) query.set("since", String(Math.floor(now / 1000) - Number(range)));
   if (before) query.set("before", String(before));
   return query;
+}
+
+/** The interval of ?from=&to= (Unix seconds), or null. It replaces the relative range. */
+export function historyWindow(params: URLSearchParams) {
+  const from = Number(params.get("from"));
+  const to = Number(params.get("to"));
+  return /^\d{1,12}$/.test(params.get("from") ?? "") && /^\d{1,12}$/.test(params.get("to") ?? "") && from < to ? { from, to } : null;
 }
 
 /** The page before `before`, in the window of first (the first page's query, its since included). */

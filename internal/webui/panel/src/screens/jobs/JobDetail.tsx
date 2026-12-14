@@ -161,9 +161,9 @@ function Facts({ live, history, loading, error, reload }: {
   const rows: [ReactNode, ReactNode][] = [
     [t("Discovered by"), source ? t(source === "poll" ? "GitHub API polling" : "Webhook") : "—"],
     [t("Pool"), pool ? poolName(pool) : "—"],
-    [t("Host"), host ? <a href={"#/hosts/" + enc(host)}>{host}</a> : "—"],
+    [t("Host"), host ? <a href={"#/infra/hosts/" + enc(host)}>{host}</a> : "—"],
   ];
-  if (live) rows.push([t("Runner"), live.runner ? <a className="font-mono" href={"#/runners/" + enc(live.runner)}>{live.runner}</a> : "—"]);
+  if (live) rows.push([t("Runner"), live.runner ? <a className="font-mono" href={"#/infra/runners/" + enc(live.runner)}>{live.runner}</a> : "—"]);
   rows.push([t("Runner label"), label ? <code>{label}</code> : "—"], [t("Runner OS"), os || "—"]);
   if (live) rows.push([t("Runner image"), live.runner_image ? <span className="font-mono">{live.runner_image}</span> : "—"]);
   const retryAt = live?.retry_at ?? (history?.outcome === "waiting" ? history.retry_at : undefined);

@@ -1,6 +1,7 @@
 // Sample answers for the screens' GET requests, the same shapes as the server's (ported from panelweb/demo/*.js).
 // Built into demo-* only, like the rest of src/demo. answer() is registered with api.ts by main.tsx.
 import type { ElasticReport, HistoryJob, JobResources, ResourceReport, RightsizingReport, UsageCost, UsageReport } from "../types";
+import { metricsAnswer } from "./metrics";
 
 const at = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
 
@@ -336,5 +337,5 @@ export function answer(path: string, query: URLSearchParams): unknown {
   if (job) return detail(Number(job[1])) ?? null;
   const runner = /^\/api\/runners\/([^/]+)\/logs$/.exec(path);
   if (runner) return logs(decodeURIComponent(runner[1]), query);
-  return routes["GET " + path]?.(query);
+  return routes["GET " + path]?.(query) ?? metricsAnswer(path, query);
 }

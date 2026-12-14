@@ -95,7 +95,7 @@ test("the sample panel has no row menus", async ({ page }) => {
   await page.goto("./#/jobs");
   await expect(waiting(page).getByRole("row")).toHaveCount(3);
   await expect(page.getByRole("button", { name: /^Actions/ })).toHaveCount(0);
-  await page.goto("./#/hosts");
+  await page.goto("./#/infra/hosts");
   await expect(page.getByRole("grid", { name: "Hosts" }).getByRole("row").nth(1)).toBeVisible();
   await expect(page.getByRole("button", { name: /^Actions/ })).toHaveCount(0);
 });
@@ -105,7 +105,7 @@ test("viewers have no row menus", async ({ page }) => {
   await page.goto("./#/jobs");
   await expect(waiting(page).getByRole("row")).toHaveCount(3);
   await expect(page.getByRole("button", { name: /^Actions/ })).toHaveCount(0);
-  await page.goto("./#/hosts");
+  await page.goto("./#/infra/hosts");
   await expect(page.getByRole("grid", { name: "Hosts" }).getByRole("row").nth(1)).toBeVisible();
   await expect(page.getByRole("button", { name: /^Actions/ })).toHaveCount(0);
 });
@@ -123,7 +123,7 @@ test("host rows: pause from the menu keeps focus on its trigger; admins enroll a
   await page.route("**/api/hosts/edge-1/enrollment", (route) => route.fulfill({
     json: { command: "runquill worker enroll --code abc", start_command: "runquill worker start", expires_at: new Date(Date.now() + 600_000).toISOString() },
   }));
-  await page.goto("./#/hosts");
+  await page.goto("./#/infra/hosts");
   const local = page.getByRole("button", { name: "Actions on local" });
   await local.focus();
   await page.keyboard.press("Enter");
@@ -133,7 +133,7 @@ test("host rows: pause from the menu keeps focus on its trigger; admins enroll a
   await expect(toast(page, "New assignments paused. Existing jobs can finish.")).toBeVisible();
   expect(body).toEqual({ host: "local", cordoned: true });
   await expect(local).toBeFocused();
-  await expect(page).toHaveURL(/#\/hosts$/);
+  await expect(page).toHaveURL(/#\/infra\/hosts$/);
   await page.keyboard.press("Enter");
   await expect(page.getByRole("menuitem", { name: "Resume assignments" })).toBeFocused();
   await page.keyboard.press("Escape");
@@ -164,7 +164,7 @@ test("host rows: admins rotate an enrolled worker's token and revoke it after a 
     worker().enrollment_available = true;
     return route.fulfill({ status: 204 });
   });
-  await page.goto("./#/hosts");
+  await page.goto("./#/infra/hosts");
   const edge = page.getByRole("button", { name: "Actions on agent://edge-1" });
   await edge.focus();
   await page.keyboard.press("Enter");
@@ -195,7 +195,7 @@ test("phone width: the log tools fold into one menu inside the sheet", async ({ 
   await page.route("**/api/runners/runquill-demo-4826/logs?*", (route) => route.fulfill({
     contentType: "text/plain; charset=utf-8", body: "2026-11-28T10:00:00.000000000Z Listening for Jobs\n",
   }));
-  await page.goto("./#/runners/runquill-demo-4826/logs");
+  await page.goto("./#/infra/runners/runquill-demo-4826/logs");
   await expect(page.getByRole("region", { name: "Runner log output" })).toContainText("Listening for Jobs");
   await expect(page.getByRole("button", { name: "Download" })).toBeHidden();
   const actions = page.getByRole("button", { name: "Actions" });

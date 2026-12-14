@@ -72,11 +72,21 @@ h2[tabindex]:focus, .page-title[tabindex="-1"]:focus { outline: none; }
 .screen-skeleton-block { height: 96px; }
 .screen-skeleton-table { height: 280px; }
 
-/* G5 KeyValue */
-.kv { display: grid; gap: 8px; margin: 0; }
-.kv > div { display: grid; grid-template-columns: minmax(120px, 40%) 1fr; gap: 12px; align-items: baseline; }
-.kv dt { color: var(--color-text-hint); font-size: var(--text-sm); }
-.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+/* G5 KeyValue: Stratum DataList with the panel's rules (panel-v3.md §6). Plain <dl class="kv"> lists keep the old grid. */
+.kv.datalist { gap: 8px 16px; --datalist-label-max: 16rem; }
+.kv .datalist-label { font-size: var(--text-sm); }
+.kv .datalist-value { font-variant-numeric: tabular-nums; }
+.kv .datalist-value code { background: none; padding: 0; font-family: var(--font-mono); }
+.kv[data-divided] > .datalist-item + .datalist-item { border-top: 1px solid var(--color-line); padding-top: 8px; }
+@container datalist (max-width: 360px) {
+  .kv.datalist[data-layout=horizontal] { grid-template-columns: minmax(0, 1fr); }
+  .kv.datalist[data-layout=horizontal] > .datalist-item { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
+  .kv.datalist[data-layout=horizontal] .datalist-label, .kv.datalist[data-layout=horizontal] .datalist-value { grid-column: 1; }
+}
+dl.kv:not(.datalist) { display: grid; gap: 8px; margin: 0; }
+dl.kv:not(.datalist) > div { display: grid; grid-template-columns: minmax(120px, 40%) 1fr; gap: 12px; align-items: baseline; }
+dl.kv:not(.datalist) dt { color: var(--color-text-hint); font-size: var(--text-sm); }
+dl.kv:not(.datalist) dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 
 /* Overview */
 .attention { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
@@ -204,15 +214,93 @@ pre.report {
 .bar-chart-scale { display: flex; flex-direction: column; justify-content: space-between; text-align: end; }
 .bar-chart-caption { grid-column: 2; display: flex; justify-content: space-between; gap: 8px; }
 
-/* Shell footer */
-.live-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 14px; }
+/* v3 shell (panel-v3.md §3): top bar, status band, phone tab bar */
+.brand-mark {
+  display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 5px;
+  background: var(--color-accent); color: var(--color-accent-text); font-size: 12px; font-weight: 700;
+}
+.topbar {
+  position: sticky; top: 0; z-index: var(--z-raised-over);
+  display: flex; align-items: center; gap: 8px 12px; min-height: 48px; padding: 6px 20px;
+  background: var(--color-surface); border-bottom: 1px solid var(--color-line);
+}
+.topbar-title { font-weight: 600; font-size: var(--text-sm); color: var(--color-text-hint); white-space: nowrap; }
+.topbar-range { min-width: 0; }
+.topbar-end { display: flex; align-items: center; gap: 4px; margin-inline-start: auto; min-width: 0; }
+.topbar-button {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; height: 32px; min-width: 32px; padding: 0 8px;
+  border: 0; border-radius: var(--radius-md); background: none; color: var(--color-text); font: inherit; font-size: var(--text-sm); cursor: pointer;
+}
+.topbar-button:hover { background: var(--color-hover); }
+.topbar-button svg { width: 18px; height: 18px; flex: none; }
+.user-name { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bell[data-tone="danger"] { color: var(--color-danger); }
+.bell[data-tone="warning"] { color: color-mix(in srgb, var(--color-warning), var(--color-text) 30%); }
+.bell-count {
+  position: absolute; top: 1px; right: -2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; box-sizing: border-box;
+  background: var(--color-text-hint); color: var(--color-surface); font-size: 10px; font-weight: 600; line-height: 16px; text-align: center;
+}
+.bell[data-tone="danger"] .bell-count { background: var(--color-danger); color: var(--color-danger-text); }
+.bell[data-tone="warning"] .bell-count { background: var(--color-warning); color: #101214; }
+.bell-panel { display: grid; gap: 8px; width: min(360px, calc(100vw - 32px)); }
+.bell-head { margin: 0; font-weight: 600; font-size: var(--text-sm); }
+.bell-list { display: grid; gap: 2px; }
+.bell-list a {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 8px; align-items: center; padding: 6px 8px;
+  border-radius: var(--radius-md); color: inherit; text-decoration: none;
+}
+.bell-list a:hover { background: var(--color-hover); }
+.bell-title { font-size: var(--text-sm); overflow-wrap: anywhere; }
+.bell-meta { grid-column: 2; color: var(--color-text-hint); font-size: var(--text-xs); }
+.live-status { display: flex; align-items: center; gap: 4px 8px; padding: 0 6px; white-space: nowrap; }
 .live-age { color: var(--color-text-hint); font-size: var(--text-xs); }
-.live-dot { width: var(--dot); height: var(--dot); border-radius: 50%; margin-inline: 8px; background: var(--color-text-hint); flex: none; }
-.live-dot[data-tone="success"] { background: var(--color-success); }
-.live-dot[data-tone="accent"] { background: var(--color-accent); }
-.live-dot[data-tone="warning"] { background: var(--color-warning); }
-.live-dot[data-tone="danger"] { background: var(--color-danger); }
-.nav-kbd { margin-inline-start: auto; }
+
+.status-band {
+  display: flex; align-items: center; gap: 8px; padding: 4px 20px; min-height: 32px;
+  background: var(--color-surface-1); border-bottom: 1px solid var(--color-line); font-size: var(--text-xs);
+}
+.band-summary { display: none; }
+.band-items { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; }
+.band-item {
+  display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: var(--radius-sm, 4px);
+  color: var(--color-text-hint); text-decoration: none; white-space: nowrap;
+}
+a.band-item:hover { background: var(--color-hover); color: var(--color-text); }
+.band-item[data-tone="warning"] { color: color-mix(in srgb, var(--color-warning), var(--color-text) 35%); background: var(--color-warning-soft); }
+.band-item[data-tone="danger"] { color: color-mix(in srgb, var(--color-danger), var(--color-text) 25%); background: var(--color-danger-soft); }
+.phone-tabs { display: none; }
+
+/* The incident band sits inside the page, so the shell keeps its full height (Stratum shrinks it for a band above). */
+:root:has(.incidentbanner) .shell:not([data-embedded]) { --shell-height: 100dvh; }
+
+/* Home (panel-v3.md §5.1) */
+.home-calm { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; padding: 8px 12px; font-size: var(--text-sm);
+  border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface); }
+.home-calm-mark { width: 8px; height: 8px; border-radius: 50%; background: var(--color-success); flex: none; }
+.kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+.kpi { position: relative; padding: 12px 14px; border: 1px solid var(--color-line); border-radius: var(--radius-lg); box-shadow: none; --stat-chart-height: 28px; }
+.kpi .stat-value { overflow-wrap: anywhere; }
+.kpi .stat-chart { margin-top: 4px; }
+.kpi-link { color: inherit; text-decoration: none; }
+.kpi-link::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.kpi:hover { border-color: var(--color-border-control); }
+.kpi:has(.kpi-link:focus-visible) { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.kpi-link:focus-visible { outline: none; }
+.kpi-empty { display: block; height: 100%; border-bottom: 1px dashed var(--color-line); }
+.home-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.chart-block { display: grid; gap: 8px; align-content: start; }
+.block.chart-block > * + * { margin-top: 0; }
+.chart-frame { min-width: 0; }
+.chart-hint { margin: 0; }
+.chart-skeleton { height: 200px; }
+.chart-empty { margin: 0; min-height: 120px; display: grid; place-items: center; }
+.failure-list { display: grid; gap: 2px; }
+.failure-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--color-line); }
+.failure-list li:last-child { border-bottom: 0; }
+.failure-list a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.failure-meta { display: flex; align-items: center; gap: 8px; font-size: var(--text-xs); color: var(--color-text-hint); white-space: nowrap; }
+.failure-list .block-sub { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-activity .activity-feed { max-height: 320px; }
 
 /* Sign-in */
 .signin { min-height: 100dvh; display: grid; place-items: center; padding: 16px; box-sizing: border-box; }
@@ -285,13 +373,36 @@ pre.report {
 /* Stratum's Menu is a bottom sheet from here down (stratum.css); the log action buttons fold into it. */
 .phone-only { display: none; }
 
+@media (max-width: 1200px) {
+  .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 1024px) {
+  .home-charts { grid-template-columns: minmax(0, 1fr); }
+}
+
 @media (max-width: 520px) {
   .phone-only { display: block; }
   .log-menu { display: contents; }
   .log-actions { display: none; }
+  .phone-tabs { display: block; }
+  .shell-main { padding-bottom: var(--bottomnav-space, 64px); }
+  .topbar { padding: 6px 12px; gap: 6px; }
+  .live-age, .user-name { display: none; }
+  .live-status .badge { padding-inline: 4px; }
+  .status-band { padding: 2px 12px; flex-wrap: wrap; }
+  .band-summary {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer;
+  }
+  .band-items { display: none; width: 100%; padding-bottom: 4px; }
+  .status-band[data-open] .band-items { display: flex; }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .kpi { padding: 10px 12px; }
 }
 
 @media (max-width: 900px) {
+  .topbar { position: static; }
+  .topbar-title { display: none; }
   .notices { padding: 12px 16px 0; }
   .screen-skeleton-head { padding: 4px 16px 12px; box-shadow: none; }
   .screen-skeleton .page-content { padding: 16px 16px 96px; }

@@ -33,7 +33,7 @@ export function attention(snapshot: Snapshot | null): AttentionItem[] {
   const items: AttentionItem[] = [];
   const fleet = snapshot.fleet;
   if (fleet?.docker_error) {
-    items.push({ key: "docker", tone: "danger", title: "Runquill could not find its runner hosts", detail: serverText(fleet.docker_error), href: "#/hosts" });
+    items.push({ key: "docker", tone: "danger", title: "Runquill could not find its runner hosts", detail: serverText(fleet.docker_error), href: "#/infra/hosts" });
   }
   if (snapshot.poll_failed) {
     items.push({ key: "poll", tone: "warning", title: "The latest GitHub poll failed. Check the manager logs.", section: "github-connection" });
@@ -41,7 +41,7 @@ export function attention(snapshot: Snapshot | null): AttentionItem[] {
   for (const host of fleet?.hosts ?? []) {
     if (host.status === "OFFLINE" || host.status === "UNAVAILABLE") {
       items.push({
-        key: "host:" + host.name, tone: "danger", href: "#/hosts/" + enc(host.name),
+        key: "host:" + host.name, tone: "danger", href: "#/infra/hosts/" + enc(host.name),
         title: host.status === "OFFLINE" ? "{host} is offline" : "{host} is unavailable", values: { host: host.name },
         detail: host.error ? serverText(host.error) : undefined, seen: host.last_seen,
       });
@@ -50,7 +50,7 @@ export function attention(snapshot: Snapshot | null): AttentionItem[] {
   for (const host of fleet?.hosts ?? []) {
     if (host.image_status === "failed" || host.image_status === "missing") {
       items.push({
-        key: "image:" + host.name, tone: "danger", href: "#/hosts/" + enc(host.name),
+        key: "image:" + host.name, tone: "danger", href: "#/infra/hosts/" + enc(host.name),
         title: "{host} could not prepare its runner image", values: { host: host.name },
       });
     }

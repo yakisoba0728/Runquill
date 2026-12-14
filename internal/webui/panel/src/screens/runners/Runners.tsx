@@ -34,7 +34,7 @@ function JobLink({ runner }: { runner: RunnerRow }) {
 
 /** Runner logs: operators and admins with a session; the sample panel shows its fixed lines to everyone (v1). */
 const logsAllowed = () => isSample() || can("operator");
-const logsHref = (name: string) => "#/runners/" + enc(name) + "/logs";
+const logsHref = (name: string) => "#/infra/runners/" + enc(name) + "/logs";
 
 const columns: Column<RunnerRow>[] = [
   // The image and OS sit under the name, so every column fits a 1366px window with the navigation open.
@@ -78,7 +78,7 @@ function RunnerPane({ name, runner, tab, open }: { name: string; runner?: Runner
   if (runner) {
     const job = runner.job;
     const rows: [ReactNode, ReactNode][] = [
-      [t("Host"), runner.host ? <a href={"#/hosts/" + enc(runner.host)}>{runner.host}</a> : "—"],
+      [t("Host"), runner.host ? <a href={"#/infra/hosts/" + enc(runner.host)}>{runner.host}</a> : "—"],
       [t("Pool"), poolName(runner.pool || job?.pool)],
       [t("Runtime state"), <RunnerState runner={runner} />],
       [t("Provisioned"), date(job?.timing?.provisioned_at)],
@@ -101,7 +101,7 @@ function RunnerPane({ name, runner, tab, open }: { name: string; runner?: Runner
       </>
     );
   }
-  const select = (value: string) => navigate(value === "logs" ? logsHref(name) : "#/runners/" + enc(name), { replace: true });
+  const select = (value: string) => navigate(value === "logs" ? logsHref(name) : "#/infra/runners/" + enc(name), { replace: true });
   return (
     <Tabs value={shownTab} onValueChange={select} className="pane-tabs">
       <SplitView.PaneHeader title={name} />
@@ -131,7 +131,7 @@ export default function Runners({ route }: { route: Route }) {
   const rows = useMemo(() => runnerRows(snapshot), [snapshot]);
   const name = route.id ?? null;
   const observed = rows.filter((runner) => runner.runtime_state).length;
-  const open = (next: string, replace = false) => navigate(format({ screen: "runners", id: next, params: new URLSearchParams() }), { replace });
+  const open = (next: string, replace = false) => navigate(format({ screen: "infra/runners", id: next, params: new URLSearchParams() }), { replace });
   // The address is the name; a name on two hosts opens its first row, the one tracking a job if any.
   const names = useMemo(() => [...new Set(rows.map((runner) => runner.name))], [rows]);
   const navigation = useSplitViewNavigation(names, name, (next) => open(next, true));
@@ -148,7 +148,7 @@ export default function Runners({ route }: { route: Route }) {
   useScreenCommands(commands);
   return (
     <Page title={t("Runners")} description={fleet ? t("{observed} observed, {leases} unobserved leases", { observed, leases: rows.length - observed }) : undefined}>
-      <SplitView className="page-split" open={name !== null} onOpenChange={(next) => !next && navigate("#/runners")} navigation={navigation}>
+      <SplitView className="page-split" open={name !== null} onOpenChange={(next) => !next && navigate("#/infra/runners")} navigation={navigation}>
         <SplitView.List>
           <div className="tab-content">
             <DataTable

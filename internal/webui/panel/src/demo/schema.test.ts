@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { answer, sample, scenarios } from ".";
 
 interface Property { types: string[]; ref?: string; items?: Property }
-interface Schema { required: string[]; properties: Record<string, Property> }
+interface Schema { required: string[]; properties: Record<string, Property>; type?: string }
 
 /**
  * Reads components.schemas line by line: the file is the repository's contract and is written in one regular layout
@@ -28,6 +28,8 @@ function readSchemas(text: string) {
     if ((match = /^ {4}(\w+):$/.exec(line))) {
       schemas[match[1]] = schema = { required: [], properties: {} };
       property = undefined;
+    } else if (schema && !property && (match = /^ {6}type: (\w+)$/.exec(line))) {
+      schema.type = match[1];
     } else if (schema && (match = /^ {6}required: \[(.*)\]$/.exec(line))) {
       schema.required = types(match[1]);
     } else if (schema && (match = /^ {8}(\w+):$/.exec(line))) {
@@ -56,6 +58,10 @@ const schemas = readSchemas(readFileSync(join(__dirname, "../../../../../api/ope
 function check(value: unknown, name: string, path: string, problems: string[]) {
   const schema = schemas[name];
   if (!schema) throw new Error("no schema " + name);
+  if (schema.type && schema.type !== "object") {
+    if (typeof value !== schema.type) problems.push(path + ": " + JSON.stringify(value) + " is not " + schema.type);
+    return;
+  }
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     problems.push(path + ": not an object");
     return;
@@ -118,6 +124,12 @@ describe("sample answers", () => {
     ["/api/backups/status", "BackupStatus"],
     ["/api/migrate/status", "MigrationStatus"],
     ["/api/migrate/preview", "MigrationPreview"],
+    ["/api/metrics/catalog", "MetricsCatalog"],
+    ["/api/metrics/query?series=queue.ready&series=jobs.finished.success", "MetricsQueryResult"],
+    ["/api/metrics/query?series=slots.used&scope=host:*&agg=max", "MetricsQueryResult"],
+    ["/api/incidents", "IncidentPage"],
+    ["/api/incidents?status=resolved&limit=1", "IncidentPage"],
+    ["/api/incidents/31", "Incident"],
   ])("answers GET %s as a %s", (path, name) => {
     expect(problems(get(path), name)).toEqual([]);
   });

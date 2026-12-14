@@ -27,10 +27,10 @@ const snapshot: Snapshot = {
 describe("attention", () => {
   it("lists problems in priority order with links", () => {
     expect(attention(snapshot).map((item) => [item.key, item.href ?? item.section])).toEqual([
-      ["docker", "#/hosts"],
+      ["docker", "#/infra/hosts"],
       ["poll", "github-connection"],
-      ["host:agent://edge-1", "#/hosts/agent%3A%2F%2Fedge-1"],
-      ["image:east", "#/hosts/east"],
+      ["host:agent://edge-1", "#/infra/hosts/agent%3A%2F%2Fedge-1"],
+      ["image:east", "#/infra/hosts/east"],
       ["offline:3", "#/jobs/3"],
       ["retry:1", "#/jobs/1"],
       ["memory:4", "#/jobs/4"],
@@ -43,7 +43,7 @@ describe("attention", () => {
     const hosts = [{ name: "edge", status: "OFFLINE", slot_limit: 1, occupied_slots: 0, reserved_slots: 0 }];
     const items = attention({ last_poll: "x", fleet: { slot_limit: 1, hosts, jobs } });
     expect(items.map((item) => [item.key, item.href, item.values])).toEqual([
-      ["host:edge", "#/hosts/edge", { host: "edge" }],
+      ["host:edge", "#/infra/hosts/edge", { host: "edge" }],
       ["offline:9001", "#/jobs/9001", { id: 9001 }],
       ["retry", "#/jobs?state=RETRY", { n: "500" }],
     ]);
