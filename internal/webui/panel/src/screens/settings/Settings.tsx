@@ -20,7 +20,7 @@ let added = 0;
 const newKey = () => "new" + ++added;
 const blankPool = (): Pool => ({
   key: newKey(), name: "", cpus: "", memory: "", pids: "", warm: "", warmIdle: "", timezone: "", schedule: [], sizes: [], image: "", images: "", hosts: "",
-  restrict: false, repositories: "", privileged: true, cache: false, runtime: "", keepFailed: "", keepFailedMax: "", original: {},
+  restrict: false, repositories: "", privileged: true, cache: false, runtime: "", keepFailed: "", keepFailedMax: "", egress: false, egressAllow: "", original: {},
 });
 
 const focusLater = (selector: string) => requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
@@ -359,6 +359,13 @@ export default function SettingsScreen() {
                             { value: "sysbox-runc", label: "sysbox-runc", description: t("Sysbox, without privileged mode") },
                           ]} />
                         </Field>
+                        {/* The server checks the host names; its message shows on save. */}
+                        <Field className="span-all" disabled={!pool.egress}
+                          label={<>{t("Egress allowlist")} <Badge tone="warning">{t("Experimental")}</Badge></>}
+                          description={t("Runners on Docker workers reach only these hosts and the GitHub endpoints they need, through a proxy on each worker. Use host names such as registry.npmjs.org or wildcards such as *.docker.io for subdomains. Docker Hub needs *.docker.io and *.docker.com.")}>
+                          <Textarea className="font-mono" minRows={2} maxRows={8} placeholder={t("One host per line")} spellCheck={false}
+                            value={pool.egressAllow} onChange={(event) => setPool(pool.key, { egressAllow: event.currentTarget.value })} />
+                        </Field>
                         <p className="span-all text-sm text-text-hint">
                           {t("Warm runners start before a job arrives, on local and SSH hosts only, and cannot be combined with a shared build cache.")}
                         </p>
@@ -378,6 +385,7 @@ export default function SettingsScreen() {
                             onCheckedChange={(privileged) => setPool(pool.key, { privileged })} />
                           <Checkbox label={t("Keep a shared build cache")} checked={pool.cache} onCheckedChange={(cache) => setPool(pool.key, { cache })} />
                           <Checkbox label={t("Restrict repositories")} checked={pool.restrict} onCheckedChange={(restrict) => setPool(pool.key, { restrict })} />
+                          <Checkbox label={t("Limit runner egress")} checked={pool.egress} onCheckedChange={(egress) => setPool(pool.key, { egress })} />
                           <Button type="button" variant="secondary" size="sm" onClick={() => void removeEntry(pools, pool, pool.name.trim(),
                             "Remove the pool {name} from these settings? The change applies when you save.", setPools, "p-", "#add-pool")}>
                             {t("Remove pool")}

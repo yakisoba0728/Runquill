@@ -15,6 +15,8 @@ export interface WorkerPool {
   cache?: boolean;
   /** Experimental: "sysbox-runc" runs Docker-in-Docker without privileged mode; absent uses the engine's default. */
   runtime?: string;
+  /** Experimental: runners reach only these hosts and GitHub through a proxy; absent keeps the default network. */
+  egress?: { allow?: string[] | null } | null;
   images?: string[];
   warm?: number;
   warm_max_idle_minutes?: number;
@@ -112,6 +114,10 @@ export interface Pool {
   /** keep_failed_minutes and keep_failed_max as typed: empty is off and the default of 2. */
   keepFailed: string;
   keepFailedMax: string;
+  /** Whether runners reach only the egress allowlist and GitHub. */
+  egress: boolean;
+  /** The egress allowlist, one host per line (commas work too), as typed. */
+  egressAllow: string;
   /** The pool as loaded, so fields the editor does not show are saved back unchanged. */
   original: WorkerPool;
 }
@@ -165,6 +171,8 @@ export function draftOf({ policy }: Settings): Draft {
       runtime: pool.runtime ?? "",
       keepFailed: text(pool.keep_failed_minutes),
       keepFailedMax: text(pool.keep_failed_max),
+      egress: pool.egress != null,
+      egressAllow: (pool.egress?.allow ?? []).join("\n"),
       original: pool,
     })),
   };
@@ -271,6 +279,7 @@ export function settingsBody({ revision, fleet, workers, pools }: Draft) {
       privileged: row.privileged ? (row.original.privileged === false ? true : row.original.privileged) : false,
       cache: row.cache,
       runtime: row.runtime || undefined,
+      egress: row.egress ? { allow: list(row.egressAllow) } : undefined,
       warm: Number(row.warm) || undefined,
       warm_max_idle_minutes: Number(row.warmIdle) || undefined,
       warm_schedule: warmSchedule(row),
