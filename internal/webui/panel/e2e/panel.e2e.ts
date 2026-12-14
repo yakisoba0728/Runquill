@@ -204,7 +204,7 @@ test.describe("live panel", () => {
     let opened = 0;
     const server = createServer((request, response) => {
       if (!request.url!.startsWith("/api/runners/")) {
-        const upstream = forward({ host: "127.0.0.1", port: 18181, path: request.url, method: request.method, headers: request.headers }, (answer) => {
+        const upstream = forward({ host: "127.0.0.1", port: Number(new URL(test.info().project.use.baseURL!).port), path: request.url, method: request.method, headers: request.headers }, (answer) => {
           response.writeHead(answer.statusCode!, answer.headers);
           answer.pipe(response);
         });

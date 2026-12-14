@@ -263,6 +263,8 @@ a.band-item:hover { background: var(--color-hover); color: var(--color-text); }
 .band-item[data-tone="warning"] { color: color-mix(in srgb, var(--color-warning), var(--color-text) 35%); background: var(--color-warning-soft); }
 .band-item[data-tone="danger"] { color: color-mix(in srgb, var(--color-danger), var(--color-text) 25%); background: var(--color-danger-soft); }
 .phone-tabs { display: none; }
+/* The administration entry under a hairline, after the labelled sections (§3, §5.8). */
+.nav-area { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--color-line); }
 
 /* The incident band sits inside the page, so the shell keeps its full height (Stratum shrinks it for a band above). */
 :root:has(.incidentbanner) .shell:not([data-embedded]) { --shell-height: 100dvh; }

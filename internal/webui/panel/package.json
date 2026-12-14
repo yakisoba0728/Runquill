@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "size": "node scripts/size.mjs",
-    "e2e": "playwright test --project chromium"
+    "e2e": "playwright test --project chromium",
+    "screenshots": "node scripts/screenshots.mjs"
   },
   "dependencies": {
     "@yakihyuk0728/stratum-ui": "0.6.1",

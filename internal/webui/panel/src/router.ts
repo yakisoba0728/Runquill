@@ -98,6 +98,13 @@ export function legacy(route: Route, admin: boolean): string | null {
 export function resolve(hash: string, visible: readonly string[], admin: boolean): { route: Route; redirect?: string } | null {
   const parsed = parse(hash);
   if (!parsed) return null;
+  // An area's own address (#/admin) opens the first of its screens the user may open: the sample panel's administration
+  // starts at backups. The rail's Administration entry links there too.
+  const start = isArea(parsed.screen) && !parsed.id && visible.find((id) => id.startsWith(parsed.screen + "/"));
+  if (start) {
+    const target = format({ screen: start, params: parsed.params });
+    return { route: parse(target)!, redirect: target };
+  }
   const next = legacy(parsed, admin);
   const route = next !== null ? parse(next)! : parsed;
   if (visible.includes(route.screen)) return next !== null ? { route, redirect: next } : { route };

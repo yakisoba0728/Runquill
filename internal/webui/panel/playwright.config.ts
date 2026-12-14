@@ -1,9 +1,10 @@
 // Browser tests (design §7.2) against the real Go server: `runquill panel --demo` serves the committed panelv2/ build
 // with the real CSP. Live-mode tests intercept /, /api/* and /snapshot (e2e/live.ts). Run `npm run build` first.
-// `npm run e2e` runs Chromium locally; CI uses `npx playwright test` for all three engines.
+// `npm run e2e` runs Chromium locally; CI uses `npx playwright test` for all three engines. PANEL_E2E_PORT moves the
+// demo server off 18181, for example when another checkout's server holds it (CI=1 never reuses a running one).
 import { defineConfig, devices } from "@playwright/test";
 
-const port = 18181;
+const port = Number(process.env.PANEL_E2E_PORT || 18181);
 
 export default defineConfig({
   testDir: "e2e",
@@ -19,7 +20,6 @@ export default defineConfig({
   webServer: {
     command: `go run . panel --demo --port ${port}`,
     cwd: "../../..",
-    env: { RUNQUILL_PANEL_V2: "" }, // Exercise the default even if the calling shell selects v1.
     url: `http://127.0.0.1:${port}/`,
     timeout: 180_000,
     reuseExistingServer: !process.env.CI,

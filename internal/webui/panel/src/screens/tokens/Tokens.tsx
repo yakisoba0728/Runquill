@@ -145,24 +145,27 @@ export default function Tokens() {
 
   return (
     <Page title={t("API tokens")} description={t("Scoped credentials for scripts and integrations.")}>
-      <form ref={form} className="filter-bar" aria-label={t("Create an API token")} onSubmit={(event) => {
-        event.preventDefault();
-        void create();
-      }}>
-        <Field label={t("Token name")} required className="filter-grow">
-          <Input value={name} onChange={(event) => setName(event.currentTarget.value)} maxLength={80} required placeholder={t("Metrics collector")} />
-        </Field>
-        <Field label={t("Scope")} description={t(admin ? "An audit log token reads GET /api/audit only, for runquill audit tail."
-          : operator ? "Only administrators can create audit log tokens." : "Viewers can create read-only tokens.")}>
-          <Select value={scope} onValueChange={setScope}
-            options={scopes.map(([value, label]) => ({ value, label: t(label), disabled: !permitted(value) }))} />
-        </Field>
-        <Field label={t("Valid for days")} required>
-          <Input type="number" value={days} onChange={(event) => setDays(event.currentTarget.value)} min={1} max={90} required />
-        </Field>
-        <Button type="submit" loading={busy}>{t("Create token")}</Button>
-        {error && <LoadError error={error} />}
-      </form>
+      <section className="block" aria-labelledby="token-create">
+        <h2 id="token-create">{t("Create an API token")}</h2>
+        <form ref={form} className="filter-bar" aria-label={t("Create an API token")} onSubmit={(event) => {
+          event.preventDefault();
+          void create();
+        }}>
+          <Field label={t("Token name")} required className="filter-grow">
+            <Input value={name} onChange={(event) => setName(event.currentTarget.value)} maxLength={80} required placeholder={t("Metrics collector")} />
+          </Field>
+          <Field label={t("Scope")} description={t(admin ? "An audit log token reads GET /api/audit only, for runquill audit tail."
+            : operator ? "Only administrators can create audit log tokens." : "Viewers can create read-only tokens.")}>
+            <Select value={scope} onValueChange={setScope}
+              options={scopes.map(([value, label]) => ({ value, label: t(label), disabled: !permitted(value) }))} />
+          </Field>
+          <Field label={t("Valid for days")} required>
+            <Input type="number" value={days} onChange={(event) => setDays(event.currentTarget.value)} min={1} max={90} required />
+          </Field>
+          <Button type="submit" loading={busy}>{t("Create token")}</Button>
+          {error && <LoadError error={error} />}
+        </form>
+      </section>
       {issued && (
         <section className="block" aria-labelledby="token-new" ref={secretBox}>
           <h2 id="token-new">{t("New API token")}</h2>
@@ -180,15 +183,18 @@ export default function Tokens() {
       {tokens.error && (
         <LoadError error={tokens.error} retry={tokens.reload} />
       )}
-      <DataTable aria-label={t("API tokens")} className="rows-2" columns={columns} rows={rows} getRowId={(token) => token.id}
-        loading={tokens.loading && !tokens.data}
-        empty={t(tokens.error ? "API tokens are unavailable." : "No active API tokens. Create one when a script needs access.")} />
-      {older.error && <LoadError error={older.error} />}
-      {older.more && (
-        <div className="table-foot">
-          <Button variant="secondary" loading={older.loading} onClick={older.load}>{t("Load older tokens")}</Button>
-        </div>
-      )}
+      <section className="block" aria-labelledby="token-list">
+        <h2 id="token-list">{t("Active tokens")}</h2>
+        <DataTable aria-label={t("API tokens")} className="rows-2" columns={columns} rows={rows} getRowId={(token) => token.id}
+          loading={tokens.loading && !tokens.data}
+          empty={t(tokens.error ? "API tokens are unavailable." : "No active API tokens. Create one when a script needs access.")} />
+        {older.error && <LoadError error={older.error} />}
+        {older.more && (
+          <div className="table-foot">
+            <Button variant="secondary" loading={older.loading} onClick={older.load}>{t("Load older tokens")}</Button>
+          </div>
+        )}
+      </section>
     </Page>
   );
 }

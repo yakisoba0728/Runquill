@@ -3,10 +3,11 @@
 // /api/migrate/open (95 s each). Four steps: permissions, repository and label mapping, preview, open. The repository,
 // labels and diff are user input or repository content: text only. Ported from v1 migrate.js. The sample panel shows a
 // fixed preview (read with GET) and no open step.
-import { Accordion, Badge, Button, DataTable, Field, Input, Select, toast, type Column } from "@yakihyuk0728/stratum-ui";
+import { Accordion, Button, DataTable, Field, Input, Select, toast, type Column } from "@yakihyuk0728/stratum-ui";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { errorText, isSample, request, type ApiError } from "../../api";
 import { KeyValue, Notice, Page, StatusLine } from "../../components";
+import { AdminTabs, State } from "../admin/parts";
 import { confirm } from "../../dialogs";
 import { poolName } from "../../fleet";
 import { number } from "../../format";
@@ -47,7 +48,7 @@ type Line = { text?: ReactNode; tone?: "ok" | "failed" };
 function Permissions({ status, recheck }: { status: Status; recheck: () => void }) {
   const granted = (name: string) => status.state === "loading" ? <span className="text-text-hint">{t("Checking…")}</span>
     : status.state === "error" ? <span className="text-text-hint">{t("Unknown")}</span>
-    : status.missing.includes(name) ? <Badge tone="danger" dot>{t("Missing")}</Badge> : <Badge tone="success" dot>{t("Granted")}</Badge>;
+    : status.missing.includes(name) ? <State tone="danger">{t("Missing")}</State> : <State tone="success">{t("Granted")}</State>;
   const columns: Column<[string, string]>[] = [
     { key: "permission", header: t("Permission"), cell: ([, label]) => t(label) },
     { key: "access", header: t("Access"), cell: () => t("Read and write") },
@@ -284,7 +285,7 @@ export default function Migrate() {
   };
 
   return (
-    <Page title={t("Workflow migration")}>
+    <Page title={t("Workflow migration")} tabs={<AdminTabs current="admin/migrate" />}>
       <Permissions status={status} recheck={() => void loadStatus()} />
 
       <section className="block" aria-labelledby="migrate-2">

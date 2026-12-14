@@ -16,23 +16,16 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/yakisoba0728/Runquill/internal/webui"
 )
 
 func TestPanelServerBoundsRequestBodyRead(t *testing.T) {
-	t.Setenv("RUNQUILL_PANEL_V2", "")
-	server, err := panelHTTPServer(nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	server := panelHTTPServer(nil, nil)
 	if server.ReadTimeout <= server.ReadHeaderTimeout || server.ReadTimeout >= server.WriteTimeout {
 		t.Fatalf("request read timeout %v must allow body reads after headers and leave time to respond", server.ReadTimeout)
 	}
 }
 
 func TestPanelRoutesAndFirstJobEvidence(t *testing.T) {
-	t.Setenv("RUNQUILL_PANEL_V2", "0")
 	ctx := t.Context()
 	q, err := openQueue(filepath.Join(t.TempDir(), "queue.sqlite3"))
 	if err != nil {
@@ -55,11 +48,7 @@ func TestPanelRoutesAndFirstJobEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server, err := panelHTTPServer(p, access)
-	if err != nil {
-		t.Fatal(err)
-	}
-	live := server.Handler
+	live := panelHTTPServer(p, access).Handler
 	request := httptest.NewRequest(http.MethodGet, "http://localhost:8081/snapshot", nil)
 	request.AddCookie(&http.Cookie{Name: access.cookieName("session"), Value: key})
 	live.ServeHTTP(rec, request)
@@ -89,11 +78,7 @@ func TestPanelRoutesAndFirstJobEvidence(t *testing.T) {
 		t.Fatalf("first job cleanup: %+v", got)
 	}
 
-	server, err = panelHTTPServer(nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	demo := server.Handler
+	demo := panelHTTPServer(nil, nil).Handler
 	for _, tc := range []struct {
 		h                 http.Handler
 		method, url, body string
@@ -102,19 +87,16 @@ func TestPanelRoutesAndFirstJobEvidence(t *testing.T) {
 		{live, "GET", "http://localhost:8081/", "data-mode=\"live\"", 200},
 		{live, "GET", "http://localhost:8081/demo.js", "", 404},
 		{live, "GET", "http://localhost:8081/demo/jobs.js", "", 404},
-		{live, "GET", "http://localhost:8081/app.js", "VIEW CONTRACT", 200},
-		{live, "GET", "http://localhost:8081/views/queue.js", "mount", 200},
-		{live, "GET", "http://localhost:8081/views/", "", 404},
-		{live, "GET", "http://localhost:8081/views/missing.js", "", 404},
-		{live, "GET", "http://localhost:8081/views/..%2fpanel.css", "", 400},
+		{live, "GET", "http://localhost:8081/theme.js", "", 200},
+		{live, "GET", "http://localhost:8081/app.js", "", 404},
+		{live, "GET", "http://localhost:8081/views/queue.js", "", 404},
 		{live, "GET", "http://localhost:8081/wizard.js", "", 404},
 		{live, "GET", "http://localhost:8081/index.html", "", 404},
 		{live, "POST", "http://localhost:8081/snapshot", "", 405},
 		{live, "GET", "http://public.example/snapshot", "", 403},
 		{demo, "GET", "http://127.0.0.1:8081/", "data-mode=\"demo\"", 200},
-		{demo, "GET", "http://127.0.0.1:8081/demo.js", "", 200},
-		{demo, "GET", "http://127.0.0.1:8081/demo/jobs.js", "", 200},
-		{demo, "GET", "http://127.0.0.1:8081/views/overview.js", "", 200},
+		{demo, "GET", "http://127.0.0.1:8081/demo.js", "", 404},
+		{demo, "GET", "http://127.0.0.1:8081/views/overview.js", "", 404},
 		{demo, "GET", "http://127.0.0.1:8081/assets/panel-missing.js", "", 404},
 		{demo, "GET", "http://127.0.0.1:8081/snapshot", "", 404},
 		{webhook(q, &github{owner: "owner"}, []byte("key"), p), "GET", "http://localhost:8080/snapshot", "", 404},
@@ -127,70 +109,21 @@ func TestPanelRoutesAndFirstJobEvidence(t *testing.T) {
 	}
 }
 
+// panelCatalogue holds the panel's Korean translations: keys from ko.json and
+// ko.server.json, the server-patterns.json templates, and in server the keys
+// a server message may use (only ko.server.json).
 type panelCatalogue struct {
-	name           string
-	keys, patterns map[string]bool
-	// server holds the keys a server message may use: v2 keeps them in
-	// ko.server.json, apart from the panel's own text in ko.json.
-	server map[string]bool
+	keys, patterns, server map[string]bool
 }
 
-// serverFile names where v2 keeps server translations, for test failures.
-func (c panelCatalogue) serverFile() string {
-	if c.name == "v2" {
-		return " in ko.server.json"
-	}
-	return ""
-}
-
-// Server messages reach both panels as plain text and use the English
-// sentence or a matching template as the translation key.
-func panelTranslations(t *testing.T) []panelCatalogue {
-	t.Helper()
-	keys, patterns := panelV1Translations(t)
-	return []panelCatalogue{{"v1", keys, patterns, keys}, panelV2Translations(t)}
-}
-
-func panelV1Translations(t *testing.T) (keys, patterns map[string]bool) {
-	t.Helper()
-	source, err := fs.ReadFile(webui.Panel(), "i18n.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(source)
-	start := strings.Index(text, "const serverPatterns = [")
-	end := strings.Index(text[max(start, 0):], "].map(")
-	if start < 0 || end < 0 {
-		t.Fatal("panelweb/i18n.js has no serverPatterns list")
-	}
-	entry := regexp.MustCompile(`(?m)^\s*("(?:[^"\\]|\\.)*")[:,]`)
-	unquote := func(match []string) string {
-		key, err := strconv.Unquote(match[1])
-		if err != nil {
-			t.Fatalf("i18n key %s: %v", match[1], err)
-		}
-		return key
-	}
-	keys, patterns = make(map[string]bool), make(map[string]bool)
-	for _, match := range entry.FindAllStringSubmatch(text[:start], -1) {
-		key := unquote(match)
-		if keys[key] {
-			t.Errorf("panelweb/i18n.js defines %q more than once", key)
-		}
-		keys[key] = true
-	}
-	for _, match := range entry.FindAllStringSubmatch(text[start:start+end], -1) {
-		patterns[unquote(match)] = true
-	}
-	return keys, patterns
-}
-
-func panelV2Translations(t *testing.T) panelCatalogue {
+// Server messages reach the panel as plain text and use the English sentence
+// or a matching template as the translation key.
+func panelTranslations(t *testing.T) panelCatalogue {
 	t.Helper()
 	source := os.DirFS("../webui/panel/src/i18n")
-	catalogue := panelCatalogue{"v2", make(map[string]bool), make(map[string]bool), make(map[string]bool)}
+	catalogue := panelCatalogue{make(map[string]bool), make(map[string]bool), make(map[string]bool)}
 	for _, name := range []string{"ko.json", "ko.server.json"} {
-		for key, translated := range readPanelV2Catalogue(t, source, name) {
+		for key, translated := range readPanelCatalogue(t, source, name) {
 			if _, exists := catalogue.keys[key]; exists {
 				t.Errorf("ko.json and ko.server.json both define %q", key)
 			}
@@ -214,10 +147,10 @@ func panelV2Translations(t *testing.T) panelCatalogue {
 	return catalogue
 }
 
-// readPanelV2Catalogue reads one JSON catalogue key by key, so a key defined
+// readPanelCatalogue reads one JSON catalogue key by key, so a key defined
 // twice is reported rather than silently overwritten. A key maps to whether
 // its translation is non-empty.
-func readPanelV2Catalogue(t *testing.T, source fs.FS, name string) map[string]bool {
+func readPanelCatalogue(t *testing.T, source fs.FS, name string) map[string]bool {
 	t.Helper()
 	words, err := source.Open(name)
 	if err != nil {
@@ -255,22 +188,9 @@ func readPanelV2Catalogue(t *testing.T, source fs.FS, name string) map[string]bo
 
 // The sample panel must never change anything or open a live connection:
 // fixtures answer GETs only, and screens reach the network only through the
-// api.js client (which refuses everything else in the sample panel), never
+// api.ts client (which refuses everything else in the sample panel), never
 // with their own fetch, EventSource or beacon.
 func TestPanelSamplePanelIsReadOnly(t *testing.T) {
-	assets := webui.Panel()
-	for _, pattern := range []string{"demo/*.js", "views/*.js", "demo.js", "fleet.js", "ui.js", "i18n.js"} {
-		names, err := fs.Glob(assets, pattern)
-		if err != nil || len(names) == 0 {
-			t.Fatalf("%s: %v", pattern, err)
-		}
-		for _, name := range names {
-			checkPanelSampleSource(t, assets, name)
-		}
-	}
-}
-
-func TestPanelV2SamplePanelIsReadOnly(t *testing.T) {
 	source := os.DirFS("../webui/panel/src")
 	if err := fs.WalkDir(source, ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -310,14 +230,13 @@ func checkPanelSampleSource(t *testing.T, files fs.FS, name string) {
 }
 
 func TestPanelTranslationsHaveNoDuplicateKeys(t *testing.T) {
-	for _, catalogue := range panelTranslations(t) {
-		if len(catalogue.keys) < 500 || len(catalogue.patterns) < 10 {
-			t.Errorf("%s: read too few keys (%d) or server patterns (%d)", catalogue.name, len(catalogue.keys), len(catalogue.patterns))
-		}
-		for pattern := range catalogue.patterns {
-			if !catalogue.server[pattern] {
-				t.Errorf("%s: server patterns list %q without a translation%s", catalogue.name, pattern, catalogue.serverFile())
-			}
+	catalogue := panelTranslations(t)
+	if len(catalogue.keys) < 500 || len(catalogue.patterns) < 10 {
+		t.Errorf("read too few keys (%d) or server patterns (%d)", len(catalogue.keys), len(catalogue.patterns))
+	}
+	for pattern := range catalogue.patterns {
+		if !catalogue.server[pattern] {
+			t.Errorf("server patterns list %q without a translation in ko.server.json", pattern)
 		}
 	}
 }
@@ -327,10 +246,7 @@ func TestPanelServerMessagesHaveTranslations(t *testing.T) {
 	// for handlers, the route layer only where the rest of the file is
 	// configuration or command-line output.
 	files := map[string]func(fn *ast.FuncDecl) bool{
-		// panelHTTPServer only reports configuration errors at startup.
-		"panel.go": func(fn *ast.FuncDecl) bool {
-			return fn == nil || fn.Name.Name != "panelHTTPServer"
-		},
+		"panel.go":            nil,
 		"panel_controls.go":   nil,
 		"panel_settings.go":   nil,
 		"panel_operations.go": nil,
@@ -557,20 +473,19 @@ func TestPanelServerMessagesHaveTranslations(t *testing.T) {
 	normalize := func(value string, wildcard *regexp.Regexp) string {
 		return wildcard.ReplaceAllString(value, "\x00")
 	}
-	for _, catalogue := range panelTranslations(t) {
-		for _, value := range append(messages, actions...) {
-			if !catalogue.server[value] {
-				t.Errorf("%s: no translation for %q%s", catalogue.name, value, catalogue.serverFile())
-			}
+	catalogue := panelTranslations(t)
+	for _, value := range append(messages, actions...) {
+		if !catalogue.server[value] {
+			t.Errorf("no translation for %q in ko.server.json", value)
 		}
-		templates := make(map[string]bool)
-		for pattern := range catalogue.patterns {
-			templates[normalize(pattern, placeholder)] = true
-		}
-		for _, format := range formats {
-			if !templates[normalize(format, verb)] {
-				t.Errorf("%s: no server pattern for %q", catalogue.name, format)
-			}
+	}
+	templates := make(map[string]bool)
+	for pattern := range catalogue.patterns {
+		templates[normalize(pattern, placeholder)] = true
+	}
+	for _, format := range formats {
+		if !templates[normalize(format, verb)] {
+			t.Errorf("no server pattern for %q in server-patterns.json", format)
 		}
 	}
 }
@@ -590,7 +505,7 @@ func TestPanelBackupOutlivesServerWriteTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := panelHandler(newPanel(config{}), access, true)
+	handler := panelHandler(newPanel(config{}), access)
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Stands in for a queue large enough to outlast the server write timeout.
 		time.Sleep(300 * time.Millisecond)

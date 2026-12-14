@@ -30,7 +30,7 @@ func newPanelHarness(t *testing.T) *panelHarness {
 	t.Cleanup(q.close)
 	access := panelAccessForTest(t, q)
 	panel := newPanel(config{})
-	return &panelHarness{t: t, q: q, access: access, handler: panelHandler(panel, access, true)}
+	return &panelHarness{t: t, q: q, access: access, handler: panelHandler(panel, access)}
 }
 
 // signIn enrolls the member with role and returns a fresh session cookie.
@@ -168,7 +168,7 @@ func TestPanelStrictTransportSecurityOnlyOverHTTPS(t *testing.T) {
 	if got := header(h.handler, h.access.cfg.origin); got != "" {
 		t.Fatalf("plain HTTP loopback panel sent HSTS %q", got)
 	}
-	if got := header(panelHandler(nil, nil, true), "http://localhost:8081"); got != "" {
+	if got := header(panelHandler(nil, nil), "http://localhost:8081"); got != "" {
 		t.Fatalf("demo panel sent HSTS %q", got)
 	}
 	cfg, err := parsePanelOAuthConfig("https://panel.example.com", "test-client", "test-secret", "101")
@@ -179,7 +179,7 @@ func TestPanelStrictTransportSecurityOnlyOverHTTPS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := header(panelHandler(newPanel(config{}), secure, true), cfg.origin); got != "max-age=31536000" {
+	if got := header(panelHandler(newPanel(config{}), secure), cfg.origin); got != "max-age=31536000" {
 		t.Fatalf("HTTPS panel sent HSTS %q", got)
 	}
 }
@@ -264,7 +264,7 @@ func TestPanelAcceptsTheSchemeDefaultPortInHost(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		handler := panelHandler(newPanel(config{}), access, true)
+		handler := panelHandler(newPanel(config{}), access)
 		for host, want := range hosts {
 			req := httptest.NewRequest("GET", cfg.origin+"/api/me", nil)
 			req.Host = host

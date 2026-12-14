@@ -200,7 +200,7 @@ func TestUsageCostIsSavedWithOperationSettings(t *testing.T) {
 		return key
 	}
 	admin, operator := login(101), login(102)
-	handler := panelHandler(panel, access, true)
+	handler := panelHandler(panel, access)
 	send := func(method, path, session, body string, expected int) string {
 		t.Helper()
 		req := httptest.NewRequest(method, access.cfg.origin+path, bytes.NewReader([]byte(body)))

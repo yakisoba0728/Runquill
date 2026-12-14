@@ -4,7 +4,7 @@
 
 The panel is a single page served by the manager on `RUNQUILL_PANEL_ADDR`. Set it up as described in [Web panel and team access](operations.md#web-panel-and-team-access). This guide covers what each screen shows and who can use it. The [API description](../api/openapi.yaml) lists every route the panel calls.
 
-The manager and `runquill panel --demo` serve panel v2 by default. Use an evergreen browser (the latest two major releases of Chrome, Edge, Firefox or Safari, from 2024 onward). To use v1 for this release, set `RUNQUILL_PANEL_V2=0` (or `false`) in the manager or demo environment and restart. The manager logs a deprecation warning on startup. The opt-out is removed in the next release.
+The manager and `runquill panel --demo` serve the same panel. Use an evergreen browser (the latest two major releases of Chrome, Edge, Firefox or Safari, from 2024 onward). Panel v1 and its `RUNQUILL_PANEL_V2` opt-out were removed. The manager ignores a leftover `RUNQUILL_PANEL_V2` and logs one warning at startup, and [old addresses](#links-from-panel-v1-and-v2) still open the matching screen.
 
 ## Navigation
 
@@ -16,6 +16,8 @@ Screens use URL fragments such as `#/jobs` or `#/infra/hosts`. An unknown or una
 | Observability | Incidents, Monitoring, Alerts, Usage | Viewer |
 | Administration | Settings, Team, Audit log, Backups, Workflow migration | Admin |
 | User menu | API tokens | Viewer |
+
+The administration screens share one **Administration** entry at the foot of the sidebar, which opens `#/admin`, the first of them you can open. A row of tabs under each screen's title moves between them. The sample panel has Backups and Workflow migration only.
 
 The sidebar shows counts for items needing attention, waiting jobs, running runners, unavailable hosts and open incidents. Collapse it to icons with the button at its foot, or press `Cmd+\` on macOS or `Ctrl+\` elsewhere. The top bar holds the time range, the connection state, a bell with the five newest open incidents, the command palette and the user menu. Below it a status band shows the GitHub connection, webhook and poll freshness, hosts online and, for administrators, the last scheduled backup and the alert channels with the notifications they failed to deliver in the last hour. Only an item with a problem takes a colour, and each opens the screen that explains it. At 900 pixels and narrower the sidebar becomes a drawer behind the menu button. At 520 pixels and narrower a tab bar holds Home, Jobs, Incidents, Hosts and **More**, which opens the drawer, and the status band folds into one line.
 

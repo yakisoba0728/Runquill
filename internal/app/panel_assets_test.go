@@ -4,7 +4,6 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -13,25 +12,21 @@ import (
 	"github.com/yakisoba0728/Runquill/internal/webui"
 )
 
-func TestPanelV2Routes(t *testing.T) {
-	t.Setenv("RUNQUILL_PANEL_V2", "")
-	if err := os.Unsetenv("RUNQUILL_PANEL_V2"); err != nil {
-		t.Fatal(err)
-	}
+func TestPanelRoutes(t *testing.T) {
 	q, err := openQueue(filepath.Join(t.TempDir(), "queue.sqlite3"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(q.close)
 	access := panelAccessForTest(t, q)
-	assets := webui.PanelV2()
+	assets := webui.Panel()
 	page, err := fs.ReadFile(assets, "index.html")
 	if err != nil {
 		t.Fatal(err)
 	}
 	files, err := fs.Glob(assets, "assets/*")
 	if err != nil || len(files) == 0 {
-		t.Fatalf("panel v2 assets: %v, %v", files, err)
+		t.Fatalf("panel assets: %v, %v", files, err)
 	}
 	for _, mode := range []string{"demo", "live"} {
 		t.Run(mode, func(t *testing.T) {
@@ -41,10 +36,7 @@ func TestPanelV2Routes(t *testing.T) {
 			if !demo {
 				panel, auth = newPanel(config{}), access
 			}
-			server, err := panelHTTPServer(panel, auth)
-			if err != nil {
-				t.Fatal(err)
-			}
+			server := panelHTTPServer(panel, auth)
 			get := func(path string, status int) *httptest.ResponseRecorder {
 				t.Helper()
 				rec := httptest.NewRecorder()
@@ -66,7 +58,7 @@ func TestPanelV2Routes(t *testing.T) {
 			}
 			wantPage := strings.Replace(string(page), `data-mode="demo"`, `data-mode="`+mode+`"`, 1)
 			if rec := get("/", 200); rec.Body.String() != wantPage || !strings.Contains(wantPage, `data-mode="`+mode+`"`) {
-				t.Error("root did not serve the embedded panel v2 page in the requested mode")
+				t.Error("root did not serve the embedded panel page in the requested mode")
 			}
 			get("/theme.js", 200)
 			for _, file := range files {
@@ -79,7 +71,9 @@ func TestPanelV2Routes(t *testing.T) {
 			for _, path := range []string{"/assets/app.js", "/assets/panel-.js", "/assets/chunk-abc.map", "/assets/..%2Ftheme.js"} {
 				get(path, 400)
 			}
-			for _, path := range []string{"/assets/chunk-missing.js", "/app.js", "/demo/jobs.js", "/index.html"} {
+			// Panel v1's files and routes are gone; its hash addresses are rewritten by the page.
+			for _, path := range []string{"/assets/chunk-missing.js", "/app.js", "/i18n.js", "/panel.css", "/demo.js",
+				"/views/queue.js", "/demo/jobs.js", "/index.html", "/wizard.js"} {
 				get(path, 404)
 			}
 			if demo {
@@ -91,36 +85,30 @@ func TestPanelV2Routes(t *testing.T) {
 	}
 }
 
-func TestPanelVersionEnv(t *testing.T) {
-	for _, tc := range []struct {
-		value string
-		want  int
-	}{
-		{"", http.StatusNotFound},
-		{"1", http.StatusNotFound},
-		{" false ", http.StatusOK},
-	} {
-		t.Run(tc.value, func(t *testing.T) {
-			t.Setenv("RUNQUILL_PANEL_V2", tc.value)
-			server, err := panelHTTPServer(nil, nil)
-			if err != nil {
-				t.Fatal(err)
+// A RUNQUILL_PANEL_V2 left from the v1 opt-out is ignored with one warning, so
+// an upgraded manager still starts and serves the panel.
+func TestPanelIgnoresRetiredVersionSetting(t *testing.T) {
+	for _, value := range []string{"", "0", "false", "invalid"} {
+		t.Run(value, func(t *testing.T) {
+			t.Setenv("RUNQUILL_PANEL_V2", value)
+			logs := captureLogs(t)
+			server := panelHTTPServer(nil, nil)
+			if got, want := strings.Count(logs.String(), "RUNQUILL_PANEL_V2 is no longer used"), min(len(value), 1); got != want {
+				t.Errorf("logged the warning %d times, want %d:\n%s", got, want, logs.String())
 			}
-			rec := httptest.NewRecorder()
-			server.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1/app.js", nil))
-			if rec.Code != tc.want {
-				t.Errorf("GET /app.js: got HTTP %d, want %d", rec.Code, tc.want)
+			for path, want := range map[string]int{"/": http.StatusOK, "/app.js": http.StatusNotFound} {
+				rec := httptest.NewRecorder()
+				server.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1"+path, nil))
+				if rec.Code != want {
+					t.Errorf("GET %s: got HTTP %d, want %d", path, rec.Code, want)
+				}
 			}
 		})
 	}
-	t.Setenv("RUNQUILL_PANEL_V2", "invalid")
-	if _, err := panelHTTPServer(nil, nil); err == nil || err.Error() != "RUNQUILL_PANEL_V2 must be true or false" {
-		t.Fatalf("invalid panel version: got error %v", err)
-	}
 }
 
-func TestPanelV2EmbeddedReferences(t *testing.T) {
-	assets := webui.PanelV2()
+func TestPanelEmbeddedReferences(t *testing.T) {
+	assets := webui.Panel()
 	htmlRef := regexp.MustCompile(`\b(?:src|href)=["']\./([^"']+)["']`)
 	chunkRef := regexp.MustCompile(`\./((?:panel|chunk|demo)-[A-Za-z0-9_-]+\.(?:js|css))`)
 	scripts := regexp.MustCompile(`(?i)<script\b[^>]*>`)
@@ -162,6 +150,6 @@ func TestPanelV2EmbeddedReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !demoChunk {
-		t.Error("panel v2 has no embedded demo chunk")
+		t.Error("the panel has no embedded demo chunk")
 	}
 }

@@ -15,7 +15,7 @@ servers:
         description: The RUNQUILL_PANEL_URL origin (HTTPS, or HTTP on loopback).
 tags:
   - name: assets
-    description: Panel v2 uses /assets/{file} by default. The deprecated RUNQUILL_PANEL_V2=0 opt-out selects the legacy assets. Both versions share / and /theme.js.
+    description: The panel page at /, /theme.js and the bundled files under /assets/{file}.
   - name: auth
   - name: fleet
   - name: jobs
@@ -2464,17 +2464,6 @@ paths:
             text/html:
               schema:
                 type: string
-  /panel.css:
-    get:
-      operationId: getPanelCSS
-      tags: [assets]
-      deprecated: true
-      summary: Panel stylesheet.
-      x-runquill-permission: public
-      security: []
-      responses:
-        '200':
-          $ref: '#/components/responses/Asset'
   /theme.js:
     get:
       operationId: getPanelThemeJS
@@ -2487,9 +2476,9 @@ paths:
           $ref: '#/components/responses/Asset'
   /assets/{file}:
     get:
-      operationId: getPanelV2Asset
+      operationId: getPanelAsset
       tags: [assets]
-      summary: A bundled stylesheet or script for panel v2.
+      summary: A bundled stylesheet or script of the panel.
       x-runquill-permission: public
       security: []
       parameters:
@@ -2505,117 +2494,7 @@ paths:
         '400':
           description: Use a panel file name.
         '404':
-          description: The asset is missing, panel v1 was selected, or a demo chunk was requested from the live panel.
-  /app.js:
-    get:
-      operationId: getPanelAppJS
-      tags: [assets]
-      deprecated: true
-      summary: The panel shell with sign-in, navigation, routing and live updates.
-      x-runquill-permission: public
-      security: []
-      responses:
-        '200':
-          $ref: '#/components/responses/Asset'
-  /api.js:
-    get:
-      operationId: getPanelApiJS
-      tags: [assets]
-      deprecated: true
-      summary: Panel API client module.
-      x-runquill-permission: public
-      security: []
-      responses:
-        '200':
-          $ref: '#/components/responses/Asset'
-  /ui.js:
-    get:
-      operationId: getPanelUIJS
-      tags: [assets]
-      deprecated: true
-      summary: Shared panel interface helpers.
-      x-runquill-permission: public
-      security: []
-      responses:
-        '200':
-          $ref: '#/components/responses/Asset'
-  /fleet.js:
-    get:
-      operationId: getPanelFleetJS
-      tags: [assets]
-      deprecated: true
-      summary: Fleet snapshot helpers shared by panel screens.
-      x-runquill-permission: public
-      security: []
-      responses:
-        '200':
-          $ref: '#/components/responses/Asset'
-  /i18n.js:
-    get:
-      operationId: getI18nJS
-      tags: [assets]
-      deprecated: true
-      summary: Korean and English panel text.
-      x-runquill-permission: public
-      security: []
-      responses:
-        '200':
-          $ref: '#/components/responses/Asset'
-  /demo.js:
-    get:
-      operationId: getDemoJS
-      tags: [assets]
-      deprecated: true
-      summary: Example fleet snapshots, served only by runquill panel --demo.
-      x-runquill-permission: public
-      security: []
-      responses:
-        '200':
-          $ref: '#/components/responses/Asset'
-  /views/{file}:
-    get:
-      operationId: getPanelView
-      tags: [assets]
-      deprecated: true
-      summary: One panel screen as an ES module (views/<id>.js).
-      x-runquill-permission: public
-      security: []
-      parameters:
-        - name: file
-          in: path
-          required: true
-          schema:
-            type: string
-            pattern: '^[a-z0-9][a-z0-9-]*\.(js|css)$'
-      responses:
-        '200':
-          $ref: '#/components/responses/Asset'
-        '400':
-          description: Not a panel file name.
-        '404':
-          description: No such panel view.
-  /demo/{file}:
-    get:
-      operationId: getPanelDemoData
-      tags: [assets]
-      deprecated: true
-      summary: Sample responses for one panel screen, served only by runquill panel --demo.
-      x-runquill-permission: public
-      security: []
-      parameters:
-        - name: file
-          in: path
-          required: true
-          schema:
-            type: string
-            pattern: '^[a-z0-9][a-z0-9-]*\.(js|css)$'
-      responses:
-        '200':
-          $ref: '#/components/responses/Asset'
-        '400':
-          description: Not a panel file name.
-        '404':
-          description: No such sample data, or a live panel.
+          description: The asset is missing, or a demo chunk was requested from the live panel.
   /auth/github:
     get:
       operationId: startGitHubSignIn

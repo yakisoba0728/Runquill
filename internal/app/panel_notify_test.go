@@ -26,7 +26,7 @@ func newNotifyPanelFixture(t *testing.T, cfg notifyConfig) (*panelFixture, *noti
 	panel := newPanel(config{})
 	panel.notify = n
 	n.incidents.listen(panel.setIncidents)
-	f.handler = panelHandler(panel, f.access, true)
+	f.handler = panelHandler(panel, f.access)
 	return f, n, panel, func() string { mu.Lock(); defer mu.Unlock(); return logs.String() }
 }
 
