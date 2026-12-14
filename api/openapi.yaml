@@ -4709,11 +4709,19 @@ paths:
             type: integer
             format: int64
             minimum: 0
+        - name: incident
+          in: query
+          description: Only the deliveries of this incident. Messages that quiet hours held and later sent as one batch, and digests, name no incident.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
         - name: status
           in: query
+          description: One of pending, sending, sent, failed and dropped, or several separated by commas, such as failed,dropped.
           schema:
             type: string
-            enum: [pending, sending, sent, failed, dropped]
+            pattern: '^(pending|sending|sent|failed|dropped)(,(pending|sending|sent|failed|dropped))*$'
         - name: before
           in: query
           description: Cursor from next.
@@ -4736,7 +4744,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/NotifyDeliveryPage'
         '400':
-          description: 'Body "Use a valid channel, status and page."'
+          description: 'Body "Use a valid channel, incident, status and page."'
           content:
             text/plain:
               schema:

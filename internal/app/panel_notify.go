@@ -680,15 +680,22 @@ func telegramChatsOf(updates []telegramUpdate) []telegramChat {
 
 func (a *panelAccess) notifyDeliveries(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
-	filter := notifyDeliveryFilter{channel: -1, status: query.Get("status"), before: 1<<63 - 1, limit: 50}
-	valid := filter.status == "" || slices.Contains([]string{deliveryPending, deliverySending, deliverySent, deliveryFailed, deliveryDropped}, filter.status)
+	filter := notifyDeliveryFilter{channel: -1, before: 1<<63 - 1, limit: 50}
+	valid := true
+	if raw := query.Get("status"); raw != "" {
+		// One status, or several separated by commas.
+		for status := range strings.SplitSeq(raw, ",") {
+			valid = valid && slices.Contains([]string{deliveryPending, deliverySending, deliverySent, deliveryFailed, deliveryDropped}, status)
+			if !slices.Contains(filter.statuses, status) {
+				filter.statuses = append(filter.statuses, status)
+			}
+		}
+	}
 	for _, field := range []struct {
-		name     string
-		target   *int64
-		minimum  int64
-		maximum  int64
-		positive bool
-	}{{"channel", &filter.channel, 0, 1<<63 - 1, false}, {"before", &filter.before, 1, 1<<63 - 1, true}, {"limit", &filter.limit, 1, 1<<63 - 1, true}} {
+		name    string
+		target  *int64
+		minimum int64
+	}{{"channel", &filter.channel, 0}, {"incident", &filter.incident, 1}, {"before", &filter.before, 1}, {"limit", &filter.limit, 1}} {
 		raw := query.Get(field.name)
 		if raw == "" {
 			continue
@@ -698,7 +705,7 @@ func (a *panelAccess) notifyDeliveries(w http.ResponseWriter, r *http.Request) {
 		*field.target = value
 	}
 	if !valid {
-		http.Error(w, "Use a valid channel, status and page.", http.StatusBadRequest)
+		http.Error(w, "Use a valid channel, incident, status and page.", http.StatusBadRequest)
 		return
 	}
 	filter.limit = min(filter.limit, 200)

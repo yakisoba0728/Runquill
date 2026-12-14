@@ -109,7 +109,7 @@ Each message a channel receives becomes a row in the queue database's outbox, wh
 
 A panel channel sends at most one message every 30 seconds. The first event goes out at once, and the events of the next 30 seconds go out together as one message that lists them; a webhook channel sends them as a [`runquill.batch.v1` document](#batches-and-digests). `RUNQUILL_NOTIFY_URL` still sends one message per event.
 
-A problem that persists is repeated on each channel after its rule's cooldown, `RUNQUILL_NOTIFY_COOLDOWN` (default `30m`) unless changed. A recovery is sent only to channels that received its problem. `GET /api/notify/deliveries` lists the delivery history of the last 30 days, newest first, by `channel` and `status`, and the **Alerts** screen shows it under **Delivery log**. With [metrics](metrics.md), `runquill_notifications_{sent,failed,dropped}_total{channel}` count the results per channel.
+A problem that persists is repeated on each channel after its rule's cooldown, `RUNQUILL_NOTIFY_COOLDOWN` (default `30m`) unless changed. A recovery is sent only to channels that received its problem. `GET /api/notify/deliveries` lists the delivery history of the last 30 days, newest first, by `channel`, `incident` and `status`, one status or several such as `failed,dropped`. Messages that quiet hours held and later sent as one batch, and digests, name no incident. The **Alerts** screen shows the history under **Delivery log**. With [metrics](metrics.md), `runquill_notifications_{sent,failed,dropped}_total{channel}` count the results per channel.
 
 ### Daily digest
 

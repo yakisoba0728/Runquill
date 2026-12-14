@@ -109,7 +109,7 @@ await fetch("/api/notify/channels", {method: "POST", headers: {"Content-Type": "
 
 패널 채널은 30초에 메시지를 한 번까지만 보냅니다. 첫 이벤트는 바로 보내고, 이어지는 30초 동안의 이벤트는 모아서 목록 하나로 보냅니다. 웹훅 채널은 [`runquill.batch.v1` 문서](#묶음과-일간-요약)로 보냅니다. `RUNQUILL_NOTIFY_URL`은 지금처럼 이벤트마다 하나씩 보냅니다.
 
-문제가 계속되면 채널마다 규칙의 재알림 간격이 지난 뒤 다시 알립니다. 바꾸지 않았으면 `RUNQUILL_NOTIFY_COOLDOWN`(기본 `30m`)입니다. 복구 알림은 그 문제를 받은 채널에만 보냅니다. `GET /api/notify/deliveries`는 최근 30일의 전송 기록을 최신순으로 보여 주며 `channel`과 `status`로 거를 수 있습니다. 패널에서는 **알림** 화면의 **전달 기록** 탭에서 봅니다. [메트릭](metrics.ko.md)을 켜면 `runquill_notifications_{sent,failed,dropped}_total{channel}`이 채널별 결과를 셉니다.
+문제가 계속되면 채널마다 규칙의 재알림 간격이 지난 뒤 다시 알립니다. 바꾸지 않았으면 `RUNQUILL_NOTIFY_COOLDOWN`(기본 `30m`)입니다. 복구 알림은 그 문제를 받은 채널에만 보냅니다. `GET /api/notify/deliveries`는 최근 30일의 전송 기록을 최신순으로 보여 주며 `channel`, `incident`, `status`로 거를 수 있습니다. `status`에는 상태 하나나 `failed,dropped`처럼 여러 상태를 줄 수 있습니다. 조용한 시간에 보류했다가 한 묶음으로 보낸 메시지와 일간 요약은 인시던트에 연결되지 않습니다. 패널에서는 **알림** 화면의 **전달 기록** 탭에서 봅니다. [메트릭](metrics.ko.md)을 켜면 `runquill_notifications_{sent,failed,dropped}_total{channel}`이 채널별 결과를 셉니다.
 
 ### 일간 요약
 

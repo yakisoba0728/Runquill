@@ -252,6 +252,23 @@ func TestPanelNotifyChannelsAreAdminOnlyAndKeepSecrets(t *testing.T) {
 	}
 	f.expect(f.call("GET", "/api/notify/deliveries?status=lost", "", "admin", false), http.StatusBadRequest)
 	f.expect(f.call("GET", "/api/notify/deliveries?limit=0", "", "admin", false), http.StatusBadRequest)
+	// Several statuses at once, and one incident's deliveries.
+	rec = f.call("GET", "/api/notify/deliveries?status=failed,dropped", "", "admin", false)
+	f.expect(rec, http.StatusOK)
+	if strings.Count(rec.Body.String(), `"delivery":`) != 1 || !strings.Contains(rec.Body.String(), `"status":"failed"`) {
+		t.Fatalf("failed or dropped deliveries %s", rec.Body)
+	}
+	f.expect(f.call("GET", "/api/notify/deliveries?status=failed,", "", "admin", false), http.StatusBadRequest)
+	if _, err := f.q.Exec(`INSERT INTO notify_deliveries (uuid, channel, event, kind, severity, incident, message, status,
+        next_at, created_at, updated_at) VALUES ('incident-7', 0, 'host_offline', 'host_offline', 'critical', 7, '{}', 'sent', 1, 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	rec = f.call("GET", "/api/notify/deliveries?incident=7", "", "admin", false)
+	f.expect(rec, http.StatusOK)
+	if strings.Count(rec.Body.String(), `"delivery":`) != 1 || !strings.Contains(rec.Body.String(), `"incident":7`) {
+		t.Fatalf("incident deliveries %s", rec.Body)
+	}
+	f.expect(f.call("GET", "/api/notify/deliveries?incident=0", "", "admin", false), http.StatusBadRequest)
 
 	// A real event reaches the channels; the deleted channel's pending deliveries are dropped.
 	n.Notify(notifyEvent{Kind: notifyHostOffline, Host: "w1"})

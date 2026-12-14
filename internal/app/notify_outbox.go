@@ -63,6 +63,7 @@ CREATE INDEX IF NOT EXISTS notify_deliveries_due ON notify_deliveries(next_at) W
 CREATE INDEX IF NOT EXISTS notify_deliveries_channel ON notify_deliveries(channel, status);
 CREATE INDEX IF NOT EXISTS notify_deliveries_key ON notify_deliveries(channel, cooldown_key);
 CREATE INDEX IF NOT EXISTS notify_deliveries_created ON notify_deliveries(created_at);
+CREATE INDEX IF NOT EXISTS notify_deliveries_incident ON notify_deliveries(incident) WHERE incident IS NOT NULL;
 `
 
 const (
@@ -613,18 +614,32 @@ type notifyDeliveryPage struct {
 }
 
 type notifyDeliveryFilter struct {
-	channel       int64 // -1 for every channel
-	status        string
+	channel int64 // -1 for every channel
+	// incident is 0 for every delivery, otherwise only those of that incident.
+	incident int64
+	// statuses is empty for every status.
+	statuses      []string
 	before, limit int64
 }
 
 func readNotifyDeliveries(ctx context.Context, db *sql.DB, filter notifyDeliveryFilter) (notifyDeliveryPage, error) {
 	page := notifyDeliveryPage{Deliveries: []notifyDeliveryView{}}
+	where, args := "id < ?", []any{filter.before}
+	if filter.channel >= 0 {
+		where, args = where+" AND channel = ?", append(args, filter.channel)
+	}
+	if filter.incident > 0 {
+		where, args = where+" AND incident = ?", append(args, filter.incident)
+	}
+	if len(filter.statuses) > 0 {
+		where += " AND status IN (" + strings.TrimSuffix(strings.Repeat("?,", len(filter.statuses)), ",") + ")"
+		for _, status := range filter.statuses {
+			args = append(args, status)
+		}
+	}
 	rows, err := db.QueryContext(ctx, `SELECT id, uuid, channel, event, kind, severity, coalesce(incident, 0), status, attempts,
         coalesce(response_code, 0), coalesce(duration_ms, 0), error, created_at, updated_at, next_at
-        FROM notify_deliveries WHERE id < ? AND (? < 0 OR channel = ?) AND (? = '' OR status = ?)
-        ORDER BY id DESC LIMIT ?`,
-		filter.before, filter.channel, filter.channel, filter.status, filter.status, filter.limit+1)
+        FROM notify_deliveries WHERE `+where+` ORDER BY id DESC LIMIT ?`, append(args, filter.limit+1)...)
 	if err != nil {
 		return page, err
 	}
