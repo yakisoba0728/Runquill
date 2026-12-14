@@ -304,7 +304,8 @@ func TestMetricsAPI(t *testing.T) {
 	for _, name := range metricFleetSeries() {
 		many = append(many, "series="+name)
 	}
-	response = query("viewer", strings.Join(many, "&")+"&from="+strconv.FormatInt(now-90*24*3600, 10), http.StatusOK)
+	// Pin to: the handler's clock runs on, and a range one second past 90 days is refused.
+	response = query("viewer", strings.Join(many, "&")+"&from="+strconv.FormatInt(now-90*24*3600, 10)+"&to="+strconv.FormatInt(now, 10), http.StatusOK)
 	total := 0
 	for _, s := range response.Series {
 		total += len(s.Points)
