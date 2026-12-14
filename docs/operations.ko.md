@@ -248,7 +248,7 @@ services:
 
 `RUNQUILL_NOTIFY_FORMAT=slack`(기본값)은 `text`와 함께 `source`, `kind`, `host`, `repository`, `job`(러너 라벨), `job_id`, `reason`, `waiting_seconds`(대기열이 기다린 시간 또는 GitHub에 접근하지 못한 시간), `timestamp`를 보냅니다. `{"text": ...}`만 받는 수신 서비스에는 `text`를 사용합니다. 이벤트마다 최대 세 번, 요청당 10초 제한으로 보내며 네트워크 오류와 HTTP 429, 5xx 응답에서 재시도합니다. 보낼 알림은 대기열 데이터베이스에 남으므로 재시작해도 사라지지 않습니다. 채널마다 500개까지 대기시키고, 넘치면 가장 낮은 심각도 중 가장 오래된 알림부터 버립니다. 매니저가 종료될 때는 5초 안에 보낼 차례가 오는 알림을 최대 10초 기다립니다. [메트릭](metrics.ko.md)을 켜면 `runquill_notifications_*` 카운터로 전송 결과를 확인할 수 있습니다.
 
-Runquill은 각 문제를 운영자가 확인(ack)할 수 있는 인시던트로도 기록하고, 패널 API로 추가한 Slack, Discord, Telegram, 서명 웹훅 채널로 보냅니다. [알림과 인시던트](notifications.ko.md)를 참고하세요.
+Runquill은 각 문제를 운영자가 확인(ack)할 수 있는 인시던트로도 기록하고, 패널의 **알림** 화면에서 추가한 Slack, Discord, Telegram, 서명 웹훅 채널로 보냅니다. [알림과 인시던트](notifications.ko.md)를 참고하세요.
 
 ## 대기열 백업과 복구
 

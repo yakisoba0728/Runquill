@@ -2,7 +2,7 @@
 
 [Runquill README](../README.md) · [한국어](notifications.ko.md)
 
-Runquill records each fleet problem as an incident and sends it to notification channels: `RUNQUILL_NOTIFY_URL`, and the Slack, Discord, Telegram and signed webhook channels an administrator adds through the [panel API](../api/openapi.yaml). Incidents are recorded even with no channel configured.
+Runquill records each fleet problem as an incident and sends it to notification channels: `RUNQUILL_NOTIFY_URL`, and the Slack, Discord, Telegram and signed webhook channels an administrator adds on the panel's [**Alerts** screen](panel.md#navigation) or through the [panel API](../api/openapi.yaml). Incidents are recorded even with no channel configured.
 
 ## Events and incidents
 
@@ -37,7 +37,7 @@ An operator or administrator can acknowledge an open incident with `POST /api/in
 
 ## Alert rules
 
-Every incident kind has a default rule: whether it is reported, its severity, the channels that receive it, its cooldown and, for some kinds, its thresholds. Without saved rules, the defaults follow the table above, `RUNQUILL_NOTIFY_COOLDOWN` and `RUNQUILL_NOTIFY_STALL_AFTER`. `GET /api/alerts/rules` shows the rule in force for every kind and the saved changes; viewers and `fleet:read` tokens can read it. An administrator's session saves changes with `PUT /api/alerts/rules`, audited as `alerts.rules.update`. Saved values win over the environment and are included in queue backups.
+Every incident kind has a default rule: whether it is reported, its severity, the channels that receive it, its cooldown and, for some kinds, its thresholds. Without saved rules, the defaults follow the table above, `RUNQUILL_NOTIFY_COOLDOWN` and `RUNQUILL_NOTIFY_STALL_AFTER`. `GET /api/alerts/rules` shows the rule in force for every kind and the saved changes; viewers and `fleet:read` tokens can read it. An administrator's session saves changes with `PUT /api/alerts/rules`, audited as `alerts.rules.update`. Saved values win over the environment and are included in queue backups. On the panel, the **Alerts** screen's **Rules** tab shows the rules and lets administrators change them, with a 7-day preview of each threshold rule.
 
 `PUT` replaces every saved change: a kind left out of `defaults` returns to its default rule. Send the `revision` from `GET` to fail with 409 when someone else saved first. A change to one kind looks like this:
 
@@ -62,7 +62,7 @@ A rule that holds opens an incident of kind `rule` with scope `rule:ID` and the 
 
 ## Silences and maintenance windows
 
-A silence holds back notifications for an incident `kind`, a `host`, a `pool` and a `repository` until it ends; empty fields match everything. Matching incidents still open, update and resolve, and show `silenced_until`. `GET /api/silences` lists the silences in force for viewers and `fleet:read` tokens. Operators and administrators add one with `POST /api/silences` and end it with `DELETE /api/silences/{id}`, from a signed-in session, audited as `silence.create` and `silence.delete`:
+A silence holds back notifications for an incident `kind`, a `host`, a `pool` and a `repository` until it ends; empty fields match everything. Matching incidents still open, update and resolve, and show `silenced_until`. `GET /api/silences` lists the silences in force for viewers and `fleet:read` tokens, and `GET /api/silences?ended=true` adds those that ended in the last week. Operators and administrators add one with `POST /api/silences` and end it at once with `DELETE /api/silences/{id}`, from a signed-in session, audited as `silence.create` and `silence.delete`. The **Alerts** screen's **Silences** tab does the same on the panel. The request body looks like this:
 
 ```json
 {"kind": "host_offline", "host": "ssh://builder-2", "duration": "2h", "comment": "Disk replacement"}
@@ -74,7 +74,7 @@ Maintenance windows repeat every week. Administrators save up to 32 in `maintena
 
 ## Channels
 
-Channels are managed by administrators with `GET`, `POST`, `PUT` and `DELETE` on `/api/notify/channels`, audited as `notify.channel.create`, `notify.channel.update` and `notify.channel.delete`. These routes take a signed-in administrator session; API tokens cannot call them. Until the panel has a notifications screen, call them from the browser's developer console on the panel, for example:
+Channels are managed by administrators with `GET`, `POST`, `PUT` and `DELETE` on `/api/notify/channels`, audited as `notify.channel.create`, `notify.channel.update` and `notify.channel.delete`. These routes take a signed-in administrator session; API tokens cannot call them. Administrators add, edit, test and remove channels on the panel's **Alerts** screen, under **Channels**. The same request from the browser's developer console on the panel looks like this:
 
 ```js
 await fetch("/api/notify/channels", {method: "POST", headers: {"Content-Type": "application/json"},
@@ -109,7 +109,7 @@ Each message a channel receives becomes a row in the queue database's outbox, wh
 
 A panel channel sends at most one message every 30 seconds. The first event goes out at once, and the events of the next 30 seconds go out together as one message that lists them; a webhook channel sends them as a [`runquill.batch.v1` document](#batches-and-digests). `RUNQUILL_NOTIFY_URL` still sends one message per event.
 
-A problem that persists is repeated on each channel after its rule's cooldown, `RUNQUILL_NOTIFY_COOLDOWN` (default `30m`) unless changed. A recovery is sent only to channels that received its problem. `GET /api/notify/deliveries` lists the delivery history of the last 30 days, newest first, by `channel` and `status`. With [metrics](metrics.md), `runquill_notifications_{sent,failed,dropped}_total{channel}` count the results per channel.
+A problem that persists is repeated on each channel after its rule's cooldown, `RUNQUILL_NOTIFY_COOLDOWN` (default `30m`) unless changed. A recovery is sent only to channels that received its problem. `GET /api/notify/deliveries` lists the delivery history of the last 30 days, newest first, by `channel` and `status`, and the **Alerts** screen shows it under **Delivery log**. With [metrics](metrics.md), `runquill_notifications_{sent,failed,dropped}_total{channel}` count the results per channel.
 
 ### Daily digest
 

@@ -4926,6 +4926,12 @@ paths:
       security:
         - sessionCookie: []
         - bearerToken: []
+      parameters:
+        - name: ended
+          in: query
+          description: true also lists the silences that ended in the last week, which are then deleted.
+          schema:
+            type: boolean
       responses:
         '200':
           description: The silences.
@@ -4997,7 +5003,7 @@ paths:
     delete:
       operationId: deleteSilence
       tags: [alerts]
-      summary: Ends a silence. Audited as silence.delete.
+      summary: Ends a silence now; GET with ended=true lists it for a week. Audited as silence.delete.
       x-runquill-permission: operator
       security:
         - sessionCookie: []
@@ -5016,7 +5022,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
-          description: 'Body "This silence does not exist."'
+          description: 'No silence in force has this ID. Body "This silence does not exist."'
           content:
             text/plain:
               schema:

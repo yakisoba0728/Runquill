@@ -2,7 +2,7 @@
 
 [Runquill README](../README.ko.md) · [English](notifications.md)
 
-Runquill은 운영 중 생긴 문제를 인시던트로 기록하고 알림 채널로 보냅니다. 채널은 `RUNQUILL_NOTIFY_URL`과, 관리자가 [패널 API](../api/openapi.yaml)로 추가한 Slack, Discord, Telegram, 서명 웹훅 채널입니다. 채널이 하나도 없어도 인시던트는 기록합니다.
+Runquill은 운영 중 생긴 문제를 인시던트로 기록하고 알림 채널로 보냅니다. 채널은 `RUNQUILL_NOTIFY_URL`과, 관리자가 패널의 [**알림** 화면](panel.ko.md#화면-이동)이나 [패널 API](../api/openapi.yaml)로 추가한 Slack, Discord, Telegram, 서명 웹훅 채널입니다. 채널이 하나도 없어도 인시던트는 기록합니다.
 
 ## 이벤트와 인시던트
 
@@ -37,7 +37,7 @@ Runquill은 운영 중 생긴 문제를 인시던트로 기록하고 알림 채�
 
 ## 알림 규칙
 
-인시던트 종류마다 기본 규칙이 있습니다. 보고 여부, 심각도, 받을 채널, 재알림 간격(cooldown), 그리고 일부 종류의 임계값입니다. 저장한 규칙이 없으면 위 표와 `RUNQUILL_NOTIFY_COOLDOWN`, `RUNQUILL_NOTIFY_STALL_AFTER`를 따릅니다. `GET /api/alerts/rules`는 종류마다 지금 적용되는 규칙과 저장한 변경을 보여 주며, 뷰어와 `fleet:read` 토큰이 읽을 수 있습니다. 관리자 세션은 `PUT /api/alerts/rules`로 변경을 저장하며 감사 기록은 `alerts.rules.update`입니다. 저장한 값은 환경 변수보다 우선하고 대기열 백업에 들어갑니다.
+인시던트 종류마다 기본 규칙이 있습니다. 보고 여부, 심각도, 받을 채널, 재알림 간격(cooldown), 그리고 일부 종류의 임계값입니다. 저장한 규칙이 없으면 위 표와 `RUNQUILL_NOTIFY_COOLDOWN`, `RUNQUILL_NOTIFY_STALL_AFTER`를 따릅니다. `GET /api/alerts/rules`는 종류마다 지금 적용되는 규칙과 저장한 변경을 보여 주며, 뷰어와 `fleet:read` 토큰이 읽을 수 있습니다. 관리자 세션은 `PUT /api/alerts/rules`로 변경을 저장하며 감사 기록은 `alerts.rules.update`입니다. 저장한 값은 환경 변수보다 우선하고 대기열 백업에 들어갑니다. 패널에서는 **알림** 화면의 **규칙** 탭에서 규칙을 보고, 관리자가 바꿀 수 있습니다. 임계값 규칙은 지난 7일로 미리 볼 수 있습니다.
 
 `PUT`은 저장한 변경 전체를 바꿉니다. `defaults`에서 빠진 종류는 기본 규칙으로 돌아갑니다. `GET`에서 받은 `revision`을 보내면 다른 사람이 먼저 저장했을 때 409로 실패합니다. 한 종류를 바꾸는 예는 다음과 같습니다.
 
@@ -62,7 +62,7 @@ Runquill은 운영 중 생긴 문제를 인시던트로 기록하고 알림 채�
 
 ## 무음과 점검 창
 
-무음(silence)은 끝날 때까지 인시던트 `kind`, `host`, `pool`, `repository`에 맞는 알림을 보내지 않습니다. 빈 필드는 모두와 맞습니다. 맞는 인시던트도 그대로 열리고 갱신되고 닫히며, `silenced_until`이 표시됩니다. `GET /api/silences`는 적용 중인 무음을 보여 주며 뷰어와 `fleet:read` 토큰이 읽을 수 있습니다. 운영자와 관리자는 로그인한 세션에서 `POST /api/silences`로 무음을 추가하고 `DELETE /api/silences/{id}`로 끝냅니다. 감사 기록은 `silence.create`, `silence.delete`입니다.
+무음(silence)은 끝날 때까지 인시던트 `kind`, `host`, `pool`, `repository`에 맞는 알림을 보내지 않습니다. 빈 필드는 모두와 맞습니다. 맞는 인시던트도 그대로 열리고 갱신되고 닫히며, `silenced_until`이 표시됩니다. `GET /api/silences`는 적용 중인 무음을 보여 주며 뷰어와 `fleet:read` 토큰이 읽을 수 있습니다. `GET /api/silences?ended=true`는 지난 일주일 안에 끝난 무음도 함께 보여 줍니다. 운영자와 관리자는 로그인한 세션에서 `POST /api/silences`로 무음을 추가하고 `DELETE /api/silences/{id}`로 바로 끝냅니다. 감사 기록은 `silence.create`, `silence.delete`입니다. 패널에서는 **알림** 화면의 **무음** 탭에서 같은 일을 합니다. 요청 본문은 다음과 같습니다.
 
 ```json
 {"kind": "host_offline", "host": "ssh://builder-2", "duration": "2h", "comment": "디스크 교체"}
@@ -74,7 +74,7 @@ Runquill은 운영 중 생긴 문제를 인시던트로 기록하고 알림 채�
 
 ## 채널
 
-관리자는 `/api/notify/channels`에 `GET`, `POST`, `PUT`, `DELETE`를 보내 채널을 관리합니다. 감사 기록은 `notify.channel.create`, `notify.channel.update`, `notify.channel.delete`입니다. 이 경로는 로그인한 관리자 세션만 받으며 API 토큰으로는 부를 수 없습니다. 패널에 알림 화면이 생기기 전까지는 패널을 연 브라우저의 개발자 콘솔에서 부릅니다. 예를 들면 다음과 같습니다.
+관리자는 `/api/notify/channels`에 `GET`, `POST`, `PUT`, `DELETE`를 보내 채널을 관리합니다. 감사 기록은 `notify.channel.create`, `notify.channel.update`, `notify.channel.delete`입니다. 이 경로는 로그인한 관리자 세션만 받으며 API 토큰으로는 부를 수 없습니다. 관리자는 패널의 **알림** 화면 **채널** 탭에서 채널을 추가, 편집, 시험 발송, 삭제합니다. 패널을 연 브라우저의 개발자 콘솔에서 같은 요청을 보내면 다음과 같습니다.
 
 ```js
 await fetch("/api/notify/channels", {method: "POST", headers: {"Content-Type": "application/json"},
@@ -109,7 +109,7 @@ await fetch("/api/notify/channels", {method: "POST", headers: {"Content-Type": "
 
 패널 채널은 30초에 메시지를 한 번까지만 보냅니다. 첫 이벤트는 바로 보내고, 이어지는 30초 동안의 이벤트는 모아서 목록 하나로 보냅니다. 웹훅 채널은 [`runquill.batch.v1` 문서](#묶음과-일간-요약)로 보냅니다. `RUNQUILL_NOTIFY_URL`은 지금처럼 이벤트마다 하나씩 보냅니다.
 
-문제가 계속되면 채널마다 규칙의 재알림 간격이 지난 뒤 다시 알립니다. 바꾸지 않았으면 `RUNQUILL_NOTIFY_COOLDOWN`(기본 `30m`)입니다. 복구 알림은 그 문제를 받은 채널에만 보냅니다. `GET /api/notify/deliveries`는 최근 30일의 전송 기록을 최신순으로 보여 주며 `channel`과 `status`로 거를 수 있습니다. [메트릭](metrics.ko.md)을 켜면 `runquill_notifications_{sent,failed,dropped}_total{channel}`이 채널별 결과를 셉니다.
+문제가 계속되면 채널마다 규칙의 재알림 간격이 지난 뒤 다시 알립니다. 바꾸지 않았으면 `RUNQUILL_NOTIFY_COOLDOWN`(기본 `30m`)입니다. 복구 알림은 그 문제를 받은 채널에만 보냅니다. `GET /api/notify/deliveries`는 최근 30일의 전송 기록을 최신순으로 보여 주며 `channel`과 `status`로 거를 수 있습니다. 패널에서는 **알림** 화면의 **전달 기록** 탭에서 봅니다. [메트릭](metrics.ko.md)을 켜면 `runquill_notifications_{sent,failed,dropped}_total{channel}`이 채널별 결과를 셉니다.
 
 ### 일간 요약
 

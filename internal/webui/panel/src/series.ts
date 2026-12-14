@@ -246,8 +246,8 @@ export interface SeriesState {
 }
 
 /**
- * Reads the queries over the global time range, or over `fixed` (an incident's window, a compared period). Pass a
- * stable array (useMemo or a constant) and a stable `fixed`.
+ * Reads the queries over the global time range, or over `fixed` (an incident's window, a compared period, a rule's
+ * 7-day preview). Pass a stable array (useMemo or a constant) and a stable `fixed`.
  */
 export function useSeries(queries: SeriesQuery[], store: SeriesStore = seriesStore, fixed?: TimeRange): SeriesState {
   const global = useTimeRange();
