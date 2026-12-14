@@ -339,6 +339,7 @@ func TestPanelServerMessagesHaveTranslations(t *testing.T) {
 		"panel_backups.go":    nil,
 		"panel_migrate.go":    nil,
 		"usage_cost.go":       nil,
+		"metrics_api.go":      nil,
 		"events.go":           nil,
 		// The rest of usage.go is the rollup, which reports to the log.
 		"usage.go": func(fn *ast.FuncDecl) bool {
@@ -371,6 +372,7 @@ func TestPanelServerMessagesHaveTranslations(t *testing.T) {
 		"usage_cost.go:saveUsageCost":             true, // the normalize errors
 		"events.go:serve":                         true, // errPanelEventsFull
 		"usage.go:registerUsageRoutes":            true, // errUsageQuery
+		"metrics_api.go:registerMetricRoutes":     true, // errMetricSeries and the other query errors
 		"panel_migrate.go:preview":                true, // validateRunsOnMapping
 		"panel_migrate.go:open":                   true, // validateRunsOnMapping
 		"runner_logs.go:runnerLogUnavailable":     true, // its callers' literals

@@ -16,6 +16,7 @@ Runquill exposes a read-only [Model Context Protocol](https://modelcontextprotoc
 | `elastic_decisions` | `limit` (1–200, default 20) | Recent [elastic limit](elastic-limits.md) decisions. |
 | `job_rightsizing` | `group` (`pool` or `job`), `days` (1–7, default 7) | CPU and memory peaks of recently finished jobs against their limits, memory kills and a verdict per resource, read like `GET /api/usage/rightsizing`. |
 | `pool_rightsizing` | `days` (1–7, default 7) | Per-pool CPU peaks in cores, memory peaks in MiB, out-of-memory kills and a verdict per resource for recently finished jobs. Uses the same report as `GET /api/usage/rightsizing?group=pool`. |
+| `fleet_trends` | `series`, `scope`, `window` (`1h`, `6h`, `24h`, `7d`, `30d` or `90d`, default `24h`), `agg` (needs `series`) | Minimum, maximum, mean, last value and trend (`rising`, `falling`, `flat` or `unknown`) of the [built-in time series](metrics.md#built-in-time-series) over the window ending now, with `points`, the number of intervals that hold a value. Without `series`, an overview of queue depth, oldest wait, used slots, running runners, offline hosts, finished and failed jobs, scheduler wait p95 and the GitHub rate limit left. Reads the points like `GET /api/metrics/query`. |
 
 Results come back as JSON text and as structured content. Repository, job and runner names come from GitHub users, so the server instructions tell the agent to treat them as data.
 

@@ -324,6 +324,7 @@ func rollupUsage(ctx context.Context, q *queue, pools workerPools, now time.Time
 	}
 	groups := make(map[usageKey]*usageTotals)
 	outcomes := make(map[jobOutcome]uint64)
+	finished := make([]metricFinishedJob, 0, len(final))
 	for _, r := range final {
 		s := r.sample(pools)
 		key := usageKey{s.day, s.repository, s.pool, s.host}
@@ -332,6 +333,7 @@ func rollupUsage(ctx context.Context, q *queue, pools workerPools, now time.Time
 		}
 		groups[key].add(s)
 		outcomes[newJobOutcome(s.failed, s.conclusion)]++
+		finished = append(finished, metricFinishedJob{s.pool, s.repository, metricJobResult(r.job.failure, s.conclusion)})
 		if _, err := tx.ExecContext(ctx, `INSERT INTO usage_rolled (job_id) VALUES (?)`, r.job.id); err != nil {
 			return err
 		}
@@ -379,6 +381,7 @@ func rollupUsage(ctx context.Context, q *queue, pools workerPools, now time.Time
 	}
 	// Count only once the ledger has committed, so a rolled-back batch is not counted twice.
 	q.outcomes.add(outcomes)
+	q.finished.add(finished)
 	return nil
 }
 

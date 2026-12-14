@@ -54,6 +54,8 @@ type github struct {
 	// skew is GitHub's clock minus the local clock, from the Date header of GitHub API responses,
 	// clamped to maxClockSkew; rawSkew is the same offset unclamped.
 	skew, rawSkew time.Duration
+	// rate follows the share of the rate limit left for the github.rate_remaining series.
+	rate githubRate
 }
 
 // Installation tokens are refreshed this long before GitHub expires them.
@@ -317,6 +319,7 @@ func (g *github) send(ctx context.Context, method, path, token string, body any,
 	if token != "" {
 		g.observeClock(res, time.Now())
 	}
+	g.rate.observe(res.Header, time.Now(), g.clockSkew())
 	if res.StatusCode == http.StatusNotModified && etag != "" {
 		return res, nil
 	}

@@ -126,3 +126,35 @@ and (runquill_runner_occupied_slots + runquill_runner_reserved_slots >= runquill
 ```
 
 [Prometheus scrape configuration](https://prometheus.io/docs/prometheus/latest/configuration/configuration/)
+
+## Built-in time series
+
+While the [panel](panel.md) is enabled, the manager also keeps its own time series in the queue database, without Prometheus or `RUNQUILL_METRICS_ADDR`. Once a minute it reads the fleet snapshot the scheduler already built and stores one point per series, then rolls the points up into 5-minute and hourly points. It keeps 1-minute points for 24 hours, 5-minute points for 7 days and hourly points for 90 days. Minutes when the manager was stopped, or when the snapshot was more than 2 minutes old, stay empty instead of reading 0. [Queue backups](backups.md) keep only the hourly points.
+
+| Series | Scopes | Meaning |
+| --- | --- | --- |
+| `queue.ready`, `queue.retry` | fleet, pool | Queued jobs without a runner, split by whether their retry delay has elapsed. |
+| `queue.oldest_wait` | fleet, pool | Seconds the oldest of those jobs has waited since Runquill found it. |
+| `runners.running`, `runners.warm_idle` | fleet, pool, host | Runners observed running, and idle warm runners. |
+| `slots.used`, `slots.limit`, `slots.reserved` | fleet, host | Occupied slots, the slot limit and reserved slots. |
+| `hosts.offline` | fleet | Hosts whose inventory could not be read. |
+| `host.cpu_reserved`, `host.memory_reserved` | host | CPU and memory reserved for runners as a share of the host's capacity, as **Hosts** shows it. Only local and `ssh://` Docker hosts whose capacity Runquill has already read. |
+| `jobs.finished` | fleet, pool, repo | Jobs finished, counted when the [usage statistics](panel.md#usage-statistics) count them. Repository scopes cover the 20 repositories with the most jobs over the last 7 days, and `repo:other` counts the rest. |
+| `jobs.finished.success`, `jobs.finished.failure`, `jobs.finished.cancelled`, `jobs.finished.expired` | fleet, pool | The same jobs by result. `success` and `failure` follow GitHub's conclusion, and `failure` also counts `timed_out`, `startup_failure` and jobs Runquill gave up on. `cancelled` is a job cancelled in the panel or on GitHub, and `expired` one not started within 24 hours. A job with another conclusion, such as `skipped`, counts only in `jobs.finished`. |
+| `latency.scheduler_wait`, `latency.github_assign`, `latency.execution` | fleet, pool | p50 and p95 of the [job stages](#job-stage-histograms) of the same name, computed exactly from the jobs that finished in each 5-minute or hourly interval. These series have no 1-minute points. |
+| `github.rate_remaining` | fleet | The lowest share of the GitHub REST rate limit left in each minute, from the `X-RateLimit-Remaining` and `X-RateLimit-Limit` headers of GitHub's responses. |
+| `freshness.webhook`, `freshness.poll` | fleet | Seconds since the last webhook and the last successful poll. |
+
+`GET /api/metrics/catalog` lists every series with its unit, aggregations, resolutions and the scopes recorded so far. `GET /api/metrics/query` returns points. Repeat `series` for up to 20 series, and add these parameters as needed:
+
+- `scope`: omit it for the whole fleet, or use `pool:NAME`, `host:NAME` or `repo:OWNER/NAME`. `pool:*`, `host:*` and `repo:*` return every recorded scope of that kind, up to 20 series.
+- `from` and `to`: Unix seconds or RFC 3339 times, at most 90 days apart. The default is the last 6 hours.
+- `step`: seconds per point, a multiple of the resolution.
+- `agg`: `avg`, `min`, `max`, `sum`, `p50` or `p95`. Each series uses its first aggregation by default.
+
+Ranges up to 6 hours read 1-minute points, ranges up to 7 days 5-minute points, and longer ranges hourly points. One response holds at most 1500 points, and without `step` Runquill picks the finest step that fits. Each point is `[unix_seconds, value]`, with `null` for an interval without data. When a step spans several stored points, p50 and p95 are their average weighted by job count, so treat them as estimates. Both routes need the `fleet:read` permission, so viewers and `fleet:read` [API tokens](panel.md#roles-and-tokens) can read them. The MCP [`fleet_trends`](mcp.md#tools) tool summarizes the same points.
+
+```sh
+curl --fail -H "Authorization: Bearer $TOKEN" \
+  "https://runquill.example.com/api/metrics/query?series=queue.ready&scope=pool:*&agg=max"
+```

@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -51,7 +53,18 @@ var queueBackupTables = []struct {
 	{"repository_polls", "installation_id repository_id checked_at full_at active_at last_error", 6},
 	{"operation_settings", "id revision policy", 3},
 	{"worker_authorities", "host engine token_digest", 3},
+	{"metric_series", "id name scope", 3},
+	{"metric_points", "series resolution ts avg min max sum p50 p95 n", 10},
 }
+
+// queueBackupFilters limits the rows a backup copies from a table. Backups keep only hourly points: a
+// restored manager records finer ones again.
+var queueBackupFilters = map[string]string{
+	"metric_points": "resolution = " + strconv.Itoa(metricHour),
+}
+
+// queueBackupOptionalTables may be missing from an older queue or archive; the copy then leaves them empty.
+var queueBackupOptionalTables = []string{"operation_settings", "worker_authorities", "metric_series", "metric_points"}
 
 func runQueueBackup(ctx context.Context, out io.Writer, command string, args []string) error {
 	flags := flag.NewFlagSet("runquill "+command, flag.ExitOnError)
@@ -313,6 +326,9 @@ func copyQueueFile(ctx context.Context, source, target string, identity queueBac
 	if err := (&queue{DB: db}).migrate(); err != nil {
 		return err
 	}
+	if err := migrateMetricSeries(ctx, db); err != nil {
+		return err
+	}
 	sourceURI := url.URL{Scheme: "file", Path: source, RawQuery: "mode=ro"}
 	if _, err := db.ExecContext(ctx, "PRAGMA trusted_schema=OFF"); err != nil {
 		return err
@@ -352,7 +368,7 @@ func copyQueueFile(ctx context.Context, source, target string, identity queueBac
 			// Earlier version 1 backups have no stage timing columns.
 			columns = append(columns, strings.Fields(queueBackupOptionalJobColumns)...)
 		}
-		if err := copyQueueTable(ctx, tx, table.name, columns, required, artifactID == queueFencedID); err != nil {
+		if err := copyQueueTable(ctx, tx, table.name, columns, required, artifactID == queueFencedID, queueBackupFilters[table.name]); err != nil {
 			return fmt.Errorf("copy queue table %s: %w", table.name, err)
 		}
 	}
@@ -377,10 +393,10 @@ func copyQueueFile(ctx context.Context, source, target string, identity queueBac
 	return tx.Commit()
 }
 
-func copyQueueTable(ctx context.Context, tx *sql.Tx, name string, columns []string, required int, fullSchema bool) error {
+func copyQueueTable(ctx context.Context, tx *sql.Tx, name string, columns []string, required int, fullSchema bool, where string) error {
 	var kind string
 	err := tx.QueryRowContext(ctx, "SELECT type FROM pragma_table_list(?) WHERE schema='source' AND name=?", name, name).Scan(&kind)
-	if errors.Is(err, sql.ErrNoRows) && (name == "operation_settings" || name == "worker_authorities" || name != "jobs" && !fullSchema) {
+	if errors.Is(err, sql.ErrNoRows) && (slices.Contains(queueBackupOptionalTables, name) || name != "jobs" && !fullSchema) {
 		return nil
 	}
 	if err != nil {
@@ -414,7 +430,10 @@ func copyQueueTable(ctx context.Context, tx *sql.Tx, name string, columns []stri
 		}
 	}
 	list := strings.Join(present, ",")
-	_, err = tx.ExecContext(ctx, "INSERT INTO main."+name+" ("+list+") SELECT "+list+" FROM source."+name)
+	if where != "" {
+		where = " WHERE " + where
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO main."+name+" ("+list+") SELECT "+list+" FROM source."+name+where)
 	return err
 }
 

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -147,10 +148,30 @@ func loadedSchedulerFixture(b *testing.B, history int) (*scheduler, time.Time) {
 }
 
 // BenchmarkHealthzUnderLoad measures GET /healthz while the scheduler ticks back
-// to back on the loaded fixture and panel clients page through the job history,
-// which all share the queue database.
+// to back on the loaded fixture, panel clients page through the job history and
+// the metric sampler records, rolls up and prunes the time series, which all
+// share the queue database. A manager samples once a minute and ticks every 2
+// seconds, so series=manager records a minute every 30 ticks; series=30x records
+// one every tick, and series=off leaves the sampler out for comparison.
 func BenchmarkHealthzUnderLoad(b *testing.B) {
+	for _, c := range []struct {
+		name  string
+		ticks int
+	}{{"series=off", 0}, {"series=manager", 30}, {"series=30x", 1}} {
+		b.Run(c.name, func(b *testing.B) { benchmarkHealthzUnderLoad(b, c.ticks) })
+	}
+}
+
+// benchmarkHealthzUnderLoad samples a minute of time series every ticksPerMinute scheduler ticks; 0 never.
+func benchmarkHealthzUnderLoad(b *testing.B, ticksPerMinute int) {
 	s, now := loadedSchedulerFixture(b, 5000)
+	if err := migrateMetricSeries(b.Context(), s.queue.DB); err != nil {
+		b.Fatal(err)
+	}
+	sampler := newMetricSampler(s.queue.DB, s.panel, s.github)
+	if ticksPerMinute > 0 {
+		s.queue.finished = &sampler.finished
+	}
 	// Stopping the load cancels queries mid-flight; keep their warnings out of the results.
 	logger := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -161,9 +182,16 @@ func BenchmarkHealthzUnderLoad(b *testing.B) {
 		cancel()
 		wg.Wait()
 	}()
+	due := make(chan struct{}, 1)
 	wg.Go(func() {
-		for ctx.Err() == nil {
+		for ticks := 1; ctx.Err() == nil; ticks++ {
 			s.tick(ctx, now)
+			if ticksPerMinute > 0 && ticks%ticksPerMinute == 0 {
+				select {
+				case due <- struct{}{}:
+				default:
+				}
+			}
 		}
 	})
 	for range 4 {
@@ -173,6 +201,25 @@ func BenchmarkHealthzUnderLoad(b *testing.B) {
 			}
 		})
 	}
+	// The sampler's clock starts with the six days of finished jobs, so the rollups compute their latency,
+	// and moves a minute each time. It samples the snapshot the scheduler keeps refreshing.
+	var sampled atomic.Int64
+	wg.Go(func() {
+		clock := now.Add(-6 * 24 * time.Hour).Truncate(time.Minute)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-due:
+			}
+			clock = clock.Add(time.Minute)
+			sampler.refreshRepositories(ctx, clock)
+			sampler.write(ctx, clock.Unix()-metricMinute, sampler.collect(time.Now()))
+			sampler.rollup(ctx, clock)
+			sampler.prune(ctx, clock)
+			sampled.Add(1)
+		}
+	})
 	handler := webhook(s.queue, &github{}, nil, s.panel)
 	var latencies []time.Duration
 	b.ResetTimer()
@@ -193,4 +240,5 @@ func BenchmarkHealthzUnderLoad(b *testing.B) {
 	b.ReportMetric(quantile(0.5), "p50-ms")
 	b.ReportMetric(quantile(0.99), "p99-ms")
 	b.ReportMetric(quantile(1), "max-ms")
+	b.ReportMetric(float64(sampled.Load())/b.Elapsed().Seconds(), "sampled-minutes/s")
 }

@@ -157,6 +157,8 @@ var queueBackupExclusions = map[string]string{
 	// Without a row, cleanup treats an object as first seen and removes nothing for a
 	// full retention period. Restored rows could describe another server's hosts.
 	"runner_assets": "host-local image and cache records that cleanup rebuilds",
+	// Backups keep the hourly points, which the rollup reaches again from what it finds.
+	"metric_rollups": "time series rollup progress",
 }
 
 func TestQueueBackupCoversEveryManagerColumn(t *testing.T) {
@@ -171,6 +173,9 @@ func TestQueueBackupCoversEveryManagerColumn(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := migrateAssets(ctx, q.DB); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrateMetricSeries(ctx, q.DB); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := q.Exec(panelAccessSchema + ";" + workerEnrollmentSchema + ";" + workerObservationSchema); err != nil {
