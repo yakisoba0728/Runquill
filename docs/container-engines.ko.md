@@ -4,7 +4,7 @@
 
 ## 엔진 선택
 
-`RUNQUILL_CONTAINER_ENGINE`은 매니저가 `local` 호스트와 `ssh://` 호스트에 사용할 CLI를 고릅니다. 값은 `docker`(기본값) 또는 `podman`입니다. 매니저 하나는 이 호스트 전체에 엔진 하나를 사용합니다. 아웃바운드 워커는 자기 환경에서 이 변수를 읽습니다. Kubernetes 모드에서는 `docker` 이외의 값을 거부합니다.
+`RUNQUILL_CONTAINER_ENGINE`은 매니저가 `local` 호스트와 `ssh://` 호스트에 사용할 CLI를 고릅니다. 값은 `docker`(기본값) 또는 `podman`(**실험 기능이며 실제 환경에서 검증하지 않았습니다**)입니다. 매니저 하나는 이 호스트 전체에 엔진 하나를 사용합니다. 아웃바운드 워커는 자기 환경에서 이 변수를 읽습니다. Kubernetes 모드에서는 `docker` 이외의 값을 거부합니다.
 
 - Compose용으로 게시한 매니저 이미지에는 Docker CLI만 들어 있습니다. Podman을 쓰려면 `podman` CLI가 설치된 머신에서 단독 실행용 `runquill` 바이너리를 실행합니다.
 - 경로가 없는 Podman `ssh://` 호스트에는 `/run/podman/podman.sock`으로 연결합니다. 다른 소켓이 필요하면 호스트 항목 뒤에 경로를 붙입니다. 예를 들어 rootless 사용자는 `ssh://builder@worker.example.com/run/user/1000/podman/podman.sock`처럼 씁니다.
@@ -20,7 +20,7 @@ Runquill은 러너를 시작하기 전에 각 엔진이 rootless인지 확인하
 - rootless 호스트의 러너는 plain 모드로 시작합니다. `privileged: false`를 설정한 풀과 같이 UID 1001로 실행하고, 모든 capability를 제거하고, `no-new-privileges`를 적용하며, Docker-in-Docker를 쓰지 않습니다. 이 호스트의 작업은 `docker`, 서비스 컨테이너, 작업 컨테이너, `sudo`를 사용할 수 없습니다.
 - rootless 호스트에서 `"privileged": true`를 명시한 풀은 오류와 함께 거부합니다. 그런 환경에서는 Docker-in-Docker가 안정적으로 동작하지 않기 때문입니다.
 
-Podman과 rootless 엔진은 구현되어 있고, 기록한 엔진 출력을 사용하는 단위 테스트로 확인했습니다. 실제 Podman이나 rootless 호스트에서는 아직 실행하지 않았습니다. 지원하고 테스트한 구성은 cgroup v2를 쓰는 Linux의 rootful Docker입니다.
+Podman과 rootless 엔진은 구현되어 있고, 기록한 엔진 출력을 사용하는 단위 테스트로 확인했습니다. 실제 Podman이나 rootless 호스트에서는 아직 실행하지 않았습니다. 지원하고 테스트한 구성은 cgroup v2를 쓰는 Linux의 rootful Docker입니다. 그래서 Podman은 실험 기능입니다. `RUNQUILL_CONTAINER_ENGINE=podman`이면 매니저와 각 아웃바운드 워커가 시작할 때 경고 로그를 한 번 남기고, `runquill doctor`도 이 설정을 경고 항목으로 보여 줍니다.
 
 ## 러너 이미지 변형
 

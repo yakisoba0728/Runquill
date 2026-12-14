@@ -64,6 +64,7 @@ func workerCommand(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	warnExperimental(false)
 	target := docker{image: image, worker: *name, mirror: mirror}
 	var failures []error
 	checkDocker(ctx, target, nil, func(_ string, err error) {
