@@ -164,6 +164,8 @@ var queueBackupExclusions = map[string]string{
 	"notify_held":       "messages held for quiet hours, which are notifications not yet sent",
 	// A restored manager starts each channel's digests with the next one.
 	"notify_digests": "the time of each channel's last digest",
+	// A restored manager sends no old notification, so it has no batch to space the next message from.
+	"notify_batches": "when each channel's latest notification batch goes out",
 }
 
 func TestQueueBackupCoversEveryManagerColumn(t *testing.T) {

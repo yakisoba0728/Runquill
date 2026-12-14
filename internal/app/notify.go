@@ -515,7 +515,7 @@ func newNotifier(cfg notifyConfig) (*notifier, error) {
 		}
 		return nil, err
 	}
-	if _, err := n.db.ExecContext(start, notifySchema+incidentSchema+alertSchema+alertSilenceSchema+notifyHeldSchema+notifyDigestSchema); err != nil {
+	if _, err := n.db.ExecContext(start, notifySchema+incidentSchema+alertSchema+alertSilenceSchema+notifyHeldSchema+notifyDigestSchema+notifyBatchSchema); err != nil {
 		return fail(fmt.Errorf("create notification tables: %w", err))
 	}
 	if cfg.URL != "" {
@@ -537,6 +537,9 @@ func newNotifier(cfg notifyConfig) (*notifier, error) {
 		return fail(fmt.Errorf("load notification channels: %w", err))
 	}
 	n.targets = targets
+	if n.batches, err = loadNotifyBatches(start, n.db); err != nil {
+		return fail(fmt.Errorf("read notification batches: %w", err))
+	}
 	if err := n.resumeSending(start); err != nil {
 		return fail(fmt.Errorf("resume notification deliveries: %w", err))
 	}
@@ -681,7 +684,7 @@ func (n *notifier) Notify(ev notifyEvent) {
 		case msg.Severity != severityCritical && t.quietAt(now):
 			quiet = append(quiet, t.id)
 		default:
-			queued = append(queued, notifyQueued{channel: t.id, key: key, stamp: stamp, at: n.batchAtLocked(t.id, wall)})
+			queued = append(queued, notifyQueued{channel: t.id, key: key, stamp: stamp, at: n.batchAtLocked(t.id, wall), batch: true})
 		}
 	}
 	if len(quiet) > 0 {

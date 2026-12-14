@@ -101,6 +101,8 @@ type notifyQueued struct {
 	stamp   time.Time
 	// at is when the delivery falls due, for batching.
 	at time.Time
+	// batch marks at as the channel's batch time (batchAtLocked), which enqueue stores.
+	batch bool
 }
 
 // notifyDropped is a pending delivery the outbox discarded.
@@ -143,6 +145,12 @@ func (n *notifier) enqueue(ctx context.Context, msg notifyMessage, queued []noti
 			newDeliveryID(), q.channel, string(msg.Event), msg.Kind, msg.Severity, nullID(msg.Incident), body,
 			q.key, stamp, max(now, q.at.UnixMilli()), now, now); err != nil {
 			return nil, err
+		}
+		if q.batch && q.channel != 0 {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO notify_batches (channel, at) VALUES (?, ?)
+                ON CONFLICT (channel) DO UPDATE SET at = max(at, excluded.at)`, q.channel, q.at.UnixMilli()); err != nil {
+				return nil, err
+			}
 		}
 		if !slices.Contains(channels, q.channel) {
 			channels = append(channels, q.channel)
