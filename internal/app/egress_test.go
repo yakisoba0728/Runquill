@@ -693,7 +693,10 @@ if docker run --rm busybox:1.37.0 sh -c 'unset http_proxy HTTP_PROXY; wget -q -T
 		t.Fatalf("build smoke image: %v\n%s", err, output)
 	}
 	d := docker{image: tag, pool: fmt.Sprintf("smoke-%d", suffix%1_000_000), egress: &egressConfig{
-		allow: []string{"api.github.com", "*.docker.io", "*.docker.com"}, image: proxyImage}}
+		// Docker Hub serves layers from storage that depends on the region: CloudFront under docker.com,
+		// S3 for GitHub-hosted runners, or Cloudflare R2.
+		allow: []string{"api.github.com", "*.docker.io", "*.docker.com", "docker-images-prod.s3.dualstack.us-east-1.amazonaws.com",
+			"*.r2.cloudflarestorage.com"}, image: proxyImage}}
 	t.Cleanup(func() {
 		d.remove(context.Background(), name)
 		if err := d.sweepEgress(context.Background(), "", ""); err != nil {

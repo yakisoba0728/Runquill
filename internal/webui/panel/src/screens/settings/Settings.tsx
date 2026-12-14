@@ -362,7 +362,7 @@ export default function SettingsScreen() {
                         {/* The server checks the host names; its message shows on save. */}
                         <Field className="span-all" disabled={!pool.egress}
                           label={<>{t("Egress allowlist")} <Badge tone="warning">{t("Experimental")}</Badge></>}
-                          description={t("Runners on Docker workers reach only these hosts and the GitHub endpoints they need, through a proxy on each worker. Use host names such as registry.npmjs.org or wildcards such as *.docker.io for subdomains. Docker Hub needs *.docker.io and *.docker.com.")}>
+                          description={t("Runners on Docker workers reach only these hosts and the GitHub endpoints they need, through a proxy on each worker. Use host names such as registry.npmjs.org or wildcards such as *.docker.io for subdomains. Docker Hub needs *.docker.io, *.docker.com and the image storage host that the proxy log names as refused.")}>
                           <Textarea className="font-mono" minRows={2} maxRows={8} placeholder={t("One host per line")} spellCheck={false}
                             value={pool.egressAllow} onChange={(event) => setPool(pool.key, { egressAllow: event.currentTarget.value })} />
                         </Field>
