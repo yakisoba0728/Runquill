@@ -4,8 +4,6 @@
 export const groupings = ["repository", "workflow", "pool"] as const;
 export type Grouping = (typeof groupings)[number];
 
-/** English i18n keys. */
-export const groupingLabels: Record<Grouping, string> = { repository: "Repository", workflow: "Workflow", pool: "Pool" };
 
 export const pickGrouping = (value: string | null): Grouping | null => (groupings.includes(value as Grouping) ? value as Grouping : null);
 

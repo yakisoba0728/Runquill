@@ -183,23 +183,17 @@ pre.report {
 .log-status[data-tone="waiting"] { color: var(--color-warning); }
 .log-status[data-tone="failed"] { color: var(--color-danger); }
 
-/* G2 StageBar */
-.stage-timing { display: grid; gap: 8px; }
-.stage-bar { width: 100%; height: 12px; display: block; border-radius: 3px; }
-.stage-bar rect, .stage-swatch { fill: var(--stage); background: var(--stage); }
-[data-stage] { --stage: var(--color-text-hint); }
-[data-stage="discovery"] { --stage: var(--color-accent); }
-[data-stage="queue"] { --stage: var(--color-warning); }
-[data-stage="jit"] { --stage: color-mix(in srgb, var(--color-warning), var(--color-danger)); }
-[data-stage="runtime"] { --stage: color-mix(in srgb, var(--color-accent), var(--color-success)); }
-[data-stage="startup"] { --stage: color-mix(in srgb, var(--color-accent), var(--color-text-hint)); }
-[data-stage="execution"] { --stage: var(--color-success); }
-.stage-legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 16px; margin: 0; }
-.stage-legend > div { display: flex; justify-content: space-between; gap: 8px; font-size: var(--text-sm); }
-.stage-legend dt { display: flex; align-items: center; gap: 6px; color: var(--color-text-hint); }
-.stage-legend dd { margin: 0; }
-.stage-legend [data-unobserved] { opacity: 0.6; }
-.stage-swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+/* Jobs (panel-v3.md §5.2): grouping and columns beside the filters, grouped tables, the pane's tabs and incidents */
+.filter-bar > .table-tools { flex: 0 1 auto; margin-left: auto; display: flex; align-items: end; gap: 8px; }
+.table-tools > .table-grouping { width: 200px; min-width: 0; }
+.job-groups { display: grid; gap: 16px; }
+.job-group { display: grid; gap: 8px; min-width: 0; }
+.job-group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0; font-size: var(--text-sm); font-weight: 600; overflow-wrap: anywhere; }
+.job-group-count { color: var(--color-text-hint); font-weight: 400; font-variant-numeric: tabular-nums; }
+.pane-tab { padding-top: 12px; }
+.related-incidents { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.related-incidents li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.related-incidents .block-sub { flex-basis: 100%; }
 
 /* Job resources */
 .resources { display: grid; gap: 8px; }
