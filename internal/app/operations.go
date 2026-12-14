@@ -77,6 +77,13 @@ func loadOperations(ctx context.Context, db *sql.DB, cfg config, base runnerConf
 				pool.CPUs = ceilCPU(pool.CPUs)
 				policy.Pools[name] = pool
 			}
+			for _, size := range slices.Sorted(maps.Keys(policy.Pools[name].Sizes)) {
+				if limits := policy.Pools[name].Sizes[size]; ceilCPU(limits.CPUs) != limits.CPUs {
+					adjusted = append(adjusted, fmt.Sprintf("rounded worker_pools[%s].sizes[%s].cpus from %v up to %v", name, size, limits.CPUs, ceilCPU(limits.CPUs)))
+					limits.CPUs = ceilCPU(limits.CPUs)
+					policy.Pools[name].Sizes[size] = limits
+				}
+			}
 		}
 		state, err = ops.resolve(policy)
 		if err != nil {

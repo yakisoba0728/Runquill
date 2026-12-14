@@ -26,6 +26,12 @@ func workflowCheckOptions(pools workerPools, images *runnerImages) workflow.Chec
 			options.Pools[name] = pool.Privileged == nil || *pool.Privileged
 		}
 	}
+	if pools != nil {
+		options.CheckSize = func(pool, size string) bool {
+			_, ok := pools[pool].Sizes[size]
+			return ok
+		}
+	}
 	if images != nil {
 		options.CheckImage = func(pool, name string) (known, allowed bool) {
 			_, known = images.lookup(name)

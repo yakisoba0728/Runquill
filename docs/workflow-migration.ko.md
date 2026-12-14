@@ -36,7 +36,7 @@ Runquill은 병합하지 않고, 기존 브랜치에 푸시하지 않고, `.gith
 - `runs-on`이 표현식이거나, `group` 또는 `labels`를 쓰거나, 이미 self-hosted나 Runquill 러너를 대상으로 하거나, 없는 경우
 - 작업이 재사용 워크플로를 호출하거나, 파일 자체가 재사용 워크플로(`workflow_call`)인 경우
 - 작업이 YAML 앵커나, 스캐너가 정확히 읽을 수 없는 형식을 쓰는 경우
-- 작업 ID로 Runquill 라벨을 만들 수 없거나, `pool__`이나 `os__`로 시작하거나, 다른 작업 ID와 대소문자만 다른 경우
+- 작업 ID로 Runquill 라벨을 만들 수 없거나, `pool__`, `os__`, `size__`로 시작하거나, 다른 작업 ID와 대소문자만 다른 경우
 - 새 라벨이 같은 파일의 다른 작업 라벨과 같아질 수 있는 경우. 매트릭스 작업 `test`와 작업 `test-1`, 또는 이미 그 접미사를 쓰는 작업이 그렇습니다(코드 `suffix-collision`). 새 라벨끼리 겹치면 두 작업 모두 바꾸지 않습니다.
 
 파일이 너무 크거나, YAML 문서가 여러 개 있거나, 탭으로 들여썼거나, 불필요한 캐리지 리턴이 있거나, 올바른 UTF-8이 아니면 파일 전체를 바꾸지 않습니다.
@@ -58,17 +58,18 @@ runquill workflow check --json path/to/workflow.yml
 | --- | --- | --- |
 | `untrusted-trigger` | high | self-hosted 작업이 `pull_request_target`이나 `workflow_run`에서 실행됩니다. |
 | `fork-trigger` | warning | self-hosted 작업이 포크 코드를 실행할 수 있는 `pull_request`나 리뷰 이벤트에서 실행됩니다. |
-| `runs-on` | warning | Runquill 라벨 형식이 잘못되었습니다. 유일한 라벨이 아니거나, `format()`으로 만들지 않았거나, `strategy.job-index`가 없는 매트릭스 작업(`strategy`에 `matrix` 키가 있는 작업)이거나, 풀이나 `os__` 접미사가 잘못되었거나, 100자를 넘을 수 있는 라벨입니다. Runquill이 처리하지 않을 self-hosted 작업도 표시합니다. |
-| `duplicate-suffix` | warning | 같은 파일의 두 작업이 같은 Runquill 라벨을 만들어, 어느 작업이든 다른 작업의 러너를 가져갈 수 있습니다. `pool__`과 `os__` 선택자를 포함한 소문자 접미사 전체를 비교하며, `strategy.job-index`를 쓰는 매트릭스 접미사는 `test-1` 같은 고정 접미사와도 일치하는 것으로 봅니다. |
+| `runs-on` | warning | Runquill 라벨 형식이 잘못되었습니다. 유일한 라벨이 아니거나, `format()`으로 만들지 않았거나, `strategy.job-index`가 없는 매트릭스 작업(`strategy`에 `matrix` 키가 있는 작업)이거나, 풀이나 `os__`, `size__` 접미사가 잘못되었거나, 선택자가 `pool__`, `os__`, `size__` 순서가 아니거나, 100자를 넘을 수 있는 라벨입니다. Runquill이 처리하지 않을 self-hosted 작업도 표시합니다. |
+| `duplicate-suffix` | warning | 같은 파일의 두 작업이 같은 Runquill 라벨을 만들어, 어느 작업이든 다른 작업의 러너를 가져갈 수 있습니다. `pool__`, `os__`, `size__` 선택자를 포함한 소문자 접미사 전체를 비교하며, `strategy.job-index`를 쓰는 매트릭스 접미사는 `test-1` 같은 고정 접미사와도 일치하는 것으로 봅니다. |
 | `reusable-route` | warning | 재사용 워크플로(`workflow_call`)의 작업이 Runquill 라벨을 씁니다. `github.run_id`와 `github.run_attempt`는 호출한 워크플로의 값이므로, 한 실행에서 이 워크플로를 두 번 호출하거나 호출한 쪽에 같은 접미사를 쓰는 작업이 있으면 같은 라벨이 만들어져 서로의 러너를 가져갈 수 있습니다. 같은 이유로 이전 기능도 이런 작업을 바꾸지 않습니다. |
 | `pool` | warning | 라벨이 설정된 워커 풀에 없는 풀을 지정합니다. |
 | `runner-image` | warning | 라벨이 러너 이미지 목록에 없는 `os__NAME__` 이미지를 고르거나, 풀의 `images` 목록이 허용하지 않는 이미지를 고릅니다. |
+| `runner-size` | warning | 라벨이 풀에 정의되지 않은 `size__NAME__` [러너 크기](workers.ko.md#작업마다-더-크거나-작은-러너-쓰기)를 골라 작업이 대기하게 됩니다. |
 | `docker` | warning | 작업이 Docker를 쓰는 것으로 보이지만(추정), 풀에 `privileged: false`가 설정되어 있습니다. |
 | `permissions` | warning | 워크플로에 최상위 `permissions` 블록이 없습니다. |
 | `timeout` | warning | 작업에 `timeout-minutes`가 없습니다. `uses:`로 재사용 워크플로를 호출하는 작업에는 보고하지 않습니다. |
 | `unpinned-action` | info | `actions/`와 `github/` 밖의 액션이 전체 커밋 SHA로 고정되어 있지 않습니다. |
 | `unparsed` | warning 또는 info | 파일이나 작업을 점검할 수 없었습니다. |
 
-풀 점검은 매니저가 적용할 워커 풀을 사용합니다. `RUNQUILL_DB`가 패널에서 저장한 운영 설정이 있는 기존 대기열 데이터베이스를 가리키면, 명령은 이를 읽기 전용으로 열어 그 풀을 사용하고 표준 오류에 안내를 출력합니다. 이렇게 하려면 매니저 환경에서 실행합니다. 그렇지 않거나 데이터베이스를 읽을 수 없으면, 명령의 환경에 `RUNQUILL_WORKER_POOLS`가 설정되어 있을 때만 풀 점검을 실행합니다. `runner-image` 점검은 명령을 실행하는 바이너리에 내장된 러너 이미지 목록에 그 환경의 `RUNQUILL_RUNNER_IMAGES`를 더해 사용합니다. 릴리스 빌드는 게시된 변형을 모두 압니다. 매니저에 `RUNQUILL_RUNNER_IMAGES`를 설정했다면 명령에도 같은 값을 설정합니다. [러너 이미지](runner-images.ko.md)
+풀과 러너 크기 점검은 매니저가 적용할 워커 풀을 사용합니다. `RUNQUILL_DB`가 패널에서 저장한 운영 설정이 있는 기존 대기열 데이터베이스를 가리키면, 명령은 이를 읽기 전용으로 열어 그 풀을 사용하고 표준 오류에 안내를 출력합니다. 이렇게 하려면 매니저 환경에서 실행합니다. 그렇지 않거나 데이터베이스를 읽을 수 없으면, 명령의 환경에 `RUNQUILL_WORKER_POOLS`가 설정되어 있을 때만 풀 점검을 실행합니다. `runner-image` 점검은 명령을 실행하는 바이너리에 내장된 러너 이미지 목록에 그 환경의 `RUNQUILL_RUNNER_IMAGES`를 더해 사용합니다. 릴리스 빌드는 게시된 변형을 모두 압니다. 매니저에 `RUNQUILL_RUNNER_IMAGES`를 설정했다면 명령에도 같은 값을 설정합니다. [러너 이미지](runner-images.ko.md)
 
 high 심각도 항목이 있으면, 또는 `--strict`에서는 어떤 항목이든 있으면 상태 코드 1로 종료합니다. 디렉터리가 없거나, 파일을 읽을 수 없거나, 1 MiB보다 큰 파일이 있으면 상태 코드 2로 종료합니다. 그 밖에는 0으로 종료합니다. `--json`은 `{"files": N, "findings": [...]}`를 출력하며, 각 항목에는 `file`, `line`, 선택 항목인 `job`, `severity`, `code`, `message`가 있습니다.

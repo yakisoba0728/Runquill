@@ -113,3 +113,58 @@ func TestMaxSuffixFitsLabel(t *testing.T) {
 		t.Fatalf("longest label has %d characters, want 100", len(label))
 	}
 }
+
+func TestSelect(t *testing.T) {
+	size32, size33 := "s"+strings.Repeat("a", 31), "s"+strings.Repeat("a", 32)
+	for _, test := range []struct {
+		suffix  string
+		want    Selectors
+		wantErr error
+	}{
+		{suffix: "build", want: Selectors{Job: "build"}},
+		{suffix: "size__large__build", want: Selectors{Size: "large", Job: "build"}},
+		{suffix: "pool__gpu__size__large__build", want: Selectors{Pool: "gpu", Size: "large", Job: "build"}},
+		{suffix: "os__debian12__size__large__build", want: Selectors{OS: "debian12", Size: "large", Job: "build"}},
+		{suffix: "pool__gpu__os__debian12__size__x-l__build-{2}", want: Selectors{Pool: "gpu", OS: "debian12", Size: "x-l", Job: "build-{2}"}},
+		{suffix: "size__" + size32 + "__build", want: Selectors{Size: size32, Job: "build"}},
+		// Out of order, a selector is part of the job name.
+		{suffix: "size__large__os__debian12__build", want: Selectors{Size: "large", Job: "os__debian12__build"}},
+		{suffix: "size__large__size__small__build", want: Selectors{Size: "large", Job: "size__small__build"}},
+		{suffix: "Size__large__build", want: Selectors{Job: "Size__large__build"}},
+		{suffix: "size_large__build", want: Selectors{Job: "size_large__build"}},
+
+		{suffix: "size__" + size33 + "__build", wantErr: ErrInvalidSize},
+		{suffix: "size__Large__build", wantErr: ErrInvalidSize},
+		{suffix: "size__x_l__build", wantErr: ErrInvalidSize},
+		{suffix: "size__-l__build", wantErr: ErrInvalidSize},
+		{suffix: "size____build", wantErr: ErrInvalidSize},
+		{suffix: "size__large", wantErr: ErrInvalidSize},
+		{suffix: "size__large__", wantErr: ErrInvalidSize},
+		{suffix: "pool__gpu__size__Large__build", wantErr: ErrInvalidSize},
+		{suffix: "pool__gpu__os__Debian__size__large__build", wantErr: ErrInvalidOS},
+	} {
+		t.Run(test.suffix, func(t *testing.T) {
+			got, err := Select(test.suffix)
+			if test.wantErr != nil {
+				if !errors.Is(err, test.wantErr) || got != (Selectors{}) {
+					t.Fatalf("Select(%q) = %+v, %v, want %v", test.suffix, got, err, test.wantErr)
+				}
+				return
+			}
+			if err != nil || got != test.want {
+				t.Fatalf("Select(%q) = %+v, %v, want %+v", test.suffix, got, err, test.want)
+			}
+		})
+	}
+}
+
+func TestMisplacedSelector(t *testing.T) {
+	for job, want := range map[string]bool{
+		"build": false, "os__debian12__build": true, "pool__gpu__build": true, "size__large__build": true,
+		"pool_gpu": false, "sizes__large": false, "Size__large__build": false,
+	} {
+		if got := MisplacedSelector(job); got != want {
+			t.Errorf("MisplacedSelector(%q) = %v, want %v", job, got, want)
+		}
+	}
+}

@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/yakisoba0728/Runquill/internal/route"
 )
 
 func TestWorkerPoolsValidatePolicyAndSetDockerResources(t *testing.T) {
@@ -97,6 +99,108 @@ func TestWorkerPoolsValidatePolicyAndSetDockerResources(t *testing.T) {
 			t.Errorf("rejected cache_writes %q: %v", writes, err)
 		}
 	}
+}
+
+func TestWorkerPoolRunnerSizes(t *testing.T) {
+	fleet, logPath := testDockerFleet(t)
+	raw := fmt.Sprintf(`{"build":{"hosts":[%q],"cpus":2,"memory_mib":4096,"sizes":{"large":{"cpus":8,"memory_mib":16384},"wide":{"cpus":4.001},"lean":{"memory_mib":1024}}}}`, fleetTestWorker)
+	pools, err := fleet.configurePools(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := pools["build"].Sizes["wide"].CPUs; got != 4.01 {
+		t.Fatalf("size cpus not rounded up to two decimal places: %v", got)
+	}
+	for label, want := range map[string]string{
+		"runquill-1-1-pool__build__test":                        "build ",
+		"runquill-1-1-pool__build__size__large__test":           "build large",
+		"runquill-1-1-pool__build__os__debian12__size__lean__x": "build lean",
+		"runquill-1-1-pool__build__size__huge__test":            `build error: worker pool "build" has no runner size "huge"`,
+		"runquill-1-1-pool__build__size__Large__test":           "build error: " + route.ErrInvalidSize.Error(),
+		"runquill-1-1-size__large__test":                        `default error: worker pool "default" has no runner size "large"`,
+		// Out of order, the size is part of the job name.
+		"runquill-1-1-size__large__pool__build__test":     `default error: worker pool "default" has no runner size "large"`,
+		"runquill-1-1-pool__build__size__large__os__x__y": "build large",
+	} {
+		j := job{repository: "owner/project", route: label}
+		pool, err := pools.forJob(j)
+		got := pool + " " + pools.jobLimits(j, pool).Size
+		if err != nil {
+			got = pool + " error: " + err.Error()
+		}
+		if got != want {
+			t.Errorf("%s: got %q, want %q", label, got, want)
+		}
+	}
+	for size, want := range map[string]runnerLimits{
+		"":      {CPUs: 2, MemoryMiB: 4096},
+		"large": {Size: "large", CPUs: 8, MemoryMiB: 16384},
+		"wide":  {Size: "wide", CPUs: 4.01, MemoryMiB: 4096},
+		"lean":  {Size: "lean", CPUs: 2, MemoryMiB: 1024},
+		"huge":  {CPUs: 2, MemoryMiB: 4096},
+	} {
+		if got := pools["build"].limits(size); got != want {
+			t.Errorf("limits(%q) = %+v, want %+v", size, got, want)
+		}
+	}
+	// Without worker pools, a size selector is ignored like a pool selector.
+	if pool, err := workerPools(nil).forJob(job{route: "runquill-1-1-size__large__test"}); pool != "" || err != nil {
+		t.Fatalf("no pools: %q, %v", pool, err)
+	}
+	if limits := workerPools(nil).jobLimits(job{route: "runquill-1-1-size__large__test"}, ""); limits != (runnerLimits{}) {
+		t.Fatalf("no pools: %+v", limits)
+	}
+
+	ctx := withRunnerLimits(t.Context(), pools["build"].limits("large"))
+	if err := fleet.startOn(ctx, fleetTestWorker, "large-runner", "jit-config"); err != nil {
+		t.Fatal(err)
+	}
+	if err := fleet.startOn(withRunnerLimits(t.Context(), pools["build"].limits("")), fleetTestWorker, "plain-runner", "jit-config"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var large, plain bool
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if strings.Contains(line, "create --name large-runner") {
+			large = strings.Contains(line, "--label io.runquill.size=large --label io.runquill.cpus=8 --label io.runquill.memory_mib=16384 --cpus 8 --memory 16384m --memory-swap 16384m ")
+		}
+		if strings.Contains(line, "create --name plain-runner") {
+			plain = !strings.Contains(line, "io.runquill.size") && strings.Contains(line, "--cpus 2 --memory 4096m ")
+		}
+	}
+	if !large || !plain {
+		t.Fatalf("incorrect Docker flags for runner sizes in %s", data)
+	}
+
+	for _, input := range []string{
+		`{"build":{"hosts":["local"],"sizes":{"Large":{"cpus":4}}}}`,
+		`{"build":{"hosts":["local"],"sizes":{"x_l":{"cpus":4}}}}`,
+		`{"build":{"hosts":["local"],"sizes":{"large":{}}}}`,
+		`{"build":{"hosts":["local"],"sizes":{"large":{"cpus":-1}}}}`,
+		`{"build":{"hosts":["local"],"sizes":{"large":{"cpus":0.001}}}}`,
+		`{"build":{"hosts":["local"],"sizes":{"large":{"memory_mib":5}}}}`,
+		`{"build":{"hosts":["local"],"sizes":{"large":{"cpus":4,"pids_limit":10}}}}`,
+		`{"build":{"hosts":["local"],"sizes":{"large":4}}}`,
+		`{"build":{"hosts":["local"],"sizes":{` + sizesJSON(17) + `}}}`,
+	} {
+		if _, err := fleet.configurePools(input); err == nil {
+			t.Errorf("accepted invalid runner sizes: %s", input)
+		}
+	}
+	if _, err := fleet.configurePools(`{"build":{"hosts":["local"],"sizes":{` + sizesJSON(16) + `}}}`); err != nil {
+		t.Errorf("rejected 16 runner sizes: %v", err)
+	}
+}
+
+func sizesJSON(n int) string {
+	var sizes []string
+	for i := range n {
+		sizes = append(sizes, fmt.Sprintf(`"s%d":{"cpus":1}`, i))
+	}
+	return strings.Join(sizes, ",")
 }
 
 func TestWorkerPoolsSetPrivilegeAndRepositoryCache(t *testing.T) {
@@ -304,4 +408,50 @@ func (r *cacheScopeRuntime) startOn(ctx context.Context, host, name, jit string)
 	}
 	r.volumes = append(r.volumes, volume)
 	return r.testRuntime.startOn(ctx, host, name, jit)
+}
+
+// sizeRuntime records the runner limits each start asks for.
+type sizeRuntime struct {
+	*testRuntime
+	limits map[string]runnerLimits
+}
+
+func (r *sizeRuntime) startOn(ctx context.Context, host, name, jit string) error {
+	limits, _ := runnerLimitsFrom(ctx)
+	r.limits[name] = limits
+	return r.testRuntime.startOn(ctx, host, name, jit)
+}
+
+// A job that selects a runner size takes one slot of its pool and starts with the size's limits; one that
+// names a size its pool lacks waits with the reason.
+func TestSchedulerStartsRunnersOfTheirSize(t *testing.T) {
+	q := testQueue(t)
+	now := time.Now()
+	recordRepositoryJob(t, q, 1, "owner/a", "runquill-1-1-size__large__big", now)
+	recordRepositoryJob(t, q, 2, "owner/a", "runquill-1-1-plain", now)
+	recordRepositoryJob(t, q, 3, "owner/a", "runquill-1-1-size__huge__other", now)
+	var requests atomic.Int64
+	runtime := &sizeRuntime{testRuntime: &testRuntime{hosts: []dockerHostSnapshot{{Name: "local", Pool: defaultWorkerPool, Containers: map[string]string{}}}},
+		limits: make(map[string]runnerLimits)}
+	pools := workerPools{defaultWorkerPool: {CPUs: 2, MemoryMiB: 4096, Sizes: map[string]runnerSize{"large": {CPUs: 8}}}}
+	s := &scheduler{queue: q, github: imageGateGitHub(t, &requests), runtime: runtime, limit: 4, pools: pools}
+	if err := s.tick(t.Context(), now); err != nil {
+		t.Fatal(err)
+	}
+	got := map[int64]string{}
+	for _, id := range []int64{1, 2, 3} {
+		j := readJob(t, q, id)
+		got[id] = fmt.Sprintf("%+v %s", runtime.limits[j.runnerName], j.retryReason)
+	}
+	want := map[int64]string{
+		1: "{Size:large CPUs:8 MemoryMiB:4096} ",
+		2: "{Size: CPUs:0 MemoryMiB:0} ",
+		3: `{Size: CPUs:0 MemoryMiB:0} select worker pool: worker pool "default" has no runner size "huge"`,
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("starts %v\nwant %v", got, want)
+	}
+	if len(runtime.started) != 2 {
+		t.Fatalf("started %d runners, want 2", len(runtime.started))
+	}
 }

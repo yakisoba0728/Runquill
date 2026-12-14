@@ -191,6 +191,58 @@ func TestElasticApplyUpdatesOnlyTrackedRunners(t *testing.T) {
 	}
 }
 
+// A runner started with a job's runner size keeps that size's limits as its guarantee, so an idle sized
+// runner is not cut back to its pool's limits.
+func TestElasticKeepsRunnerSizeGuarantee(t *testing.T) {
+	sized := `{"io.runquill.runner":"1","io.runquill.size":"large","io.runquill.cpus":"2","io.runquill.memory_mib":"2048"}`
+	broken := `{"io.runquill.runner":"1","io.runquill.size":"large","io.runquill.cpus":"lots","io.runquill.memory_mib":"2048"}`
+	containers := map[string]string{
+		"large":  inspectJSON("large", "runquill-large", "running", 2, 2048, sized),
+		"broken": inspectJSON("broken", "runquill-broken", "running", 2, 1024, broken),
+	}
+	f := &fakeDocker{}
+	f.reply = func(args []string) (string, error) {
+		switch args[0] {
+		case "info":
+			return "8 8589934592\n", nil
+		case "ps":
+			return "large\nbroken\n", nil
+		case "inspect":
+			var parts []string
+			for _, id := range args[3:] {
+				parts = append(parts, containers[id])
+			}
+			return "[" + strings.Join(parts, ",") + "]", nil
+		case "stats":
+			var lines []string
+			for _, id := range args[5:] {
+				lines = append(lines, fmt.Sprintf(`{"ID":%q,"CPUPerc":"5.00%%","MemUsage":"100MiB / 1GiB"}`, id))
+			}
+			return strings.Join(lines, "\n"), nil
+		case "update":
+			return args[len(args)-1] + "\n", nil
+		}
+		return "", fmt.Errorf("unexpected docker %v", args)
+	}
+	deps := elasticTestDeps(elasticApply, f)
+	host, err := deps.sample(t.Context(), deps.Hosts()[0], true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guarantees := map[string]string{}
+	for _, r := range host.Runners {
+		guarantees[r.Name] = fmt.Sprint(r.GuaranteeCPUs, "/", r.GuaranteeMemoryMiB)
+	}
+	// Unreadable labels fall back to the pool's guarantee.
+	if want := map[string]string{"runquill-large": "2/2048", "runquill-broken": "1/1024"}; fmt.Sprint(guarantees) != fmt.Sprint(want) {
+		t.Fatalf("guarantees %v, want %v", guarantees, want)
+	}
+	deps.tick(t.Context())
+	if want := [][]string{{"update", "--cpus", "1.00", "broken"}}; !slices.EqualFunc(f.updates(), want, slices.Equal) {
+		t.Fatalf("updates %q, want %q", f.updates(), want)
+	}
+}
+
 func TestElasticObserveChangesNothing(t *testing.T) {
 	f := fleetDocker(nil)
 	deps := elasticTestDeps(elasticObserve, f)

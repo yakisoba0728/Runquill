@@ -147,6 +147,10 @@ func runquillRunsOn(jobID, pool, osLabel string, matrix bool) (string, error) {
 		// runner_images.go would read the job ID itself as a runner OS selector.
 		return "", errors.New("a job ID starting with os__ would select a runner image")
 	}
+	if strings.HasPrefix(suffix, "size__") {
+		// worker_pools.go would read the job ID itself as a runner size selector.
+		return "", errors.New("a job ID starting with size__ would select a runner size")
+	}
 	if osLabel != "" {
 		suffix = "os__" + osLabel + "__" + suffix
 	}

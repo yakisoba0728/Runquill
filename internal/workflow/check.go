@@ -76,7 +76,7 @@ func (d *wfDoc) workflowEvents() []string {
 
 type routeInfo struct {
 	runquill, selfHosted bool
-	pool, os             string
+	pool, os, size       string
 	// suffix is the lowercase label suffix, ending in -{2} when it adds strategy.job-index.
 	suffix  string
 	problem string
@@ -120,15 +120,19 @@ func checkRoute(labels []string, matrix bool) routeInfo {
 	}
 	suffix := strings.ToLower(m[1])
 	info.pool = route.DefaultPool
-	pool, osName, _, err := route.SplitSuffix(suffix)
+	selected, err := route.Select(suffix)
 	if err != nil {
 		info.problem = err.Error()
 		return info
 	}
-	if pool != "" {
-		info.pool = pool
+	if route.MisplacedSelector(selected.Job) {
+		info.problem = "the label's selectors must come in the order pool__, os__, size__; a selector after the job part's start is read as part of the job name and selects nothing"
+		return info
 	}
-	info.os = osName
+	if selected.Pool != "" {
+		info.pool = selected.Pool
+	}
+	info.os, info.size = selected.OS, selected.Size
 	if len(suffix) > route.MaxSuffix {
 		info.problem = "the Runquill label can exceed 100 characters; shorten the suffix"
 	}
@@ -224,6 +228,8 @@ type CheckOptions struct {
 	// CheckImage reports whether an image is known and allowed by the pool.
 	// Nil skips checks against the image catalogue.
 	CheckImage func(pool, osName string) (known, allowed bool)
+	// CheckSize reports whether the pool defines a runner size. Nil skips size checks.
+	CheckSize func(pool, size string) bool
 }
 
 // Check checks a workflow without accessing GitHub.
@@ -315,6 +321,11 @@ func Check(path string, src []byte, options CheckOptions) []Finding {
 				add(line, j.id, severityWarning, "runner-image", fmt.Sprintf("Runner image %q is not in the runner image catalogue (release images and RUNQUILL_RUNNER_IMAGES), so the job will wait.", info.os))
 			} else if !allowed {
 				add(line, j.id, severityWarning, "runner-image", fmt.Sprintf("Worker pool %q does not allow runner image %q, so the job will wait.", info.pool, info.os))
+			}
+		}
+		if info.runquill && info.problem == "" && info.size != "" && options.CheckSize != nil {
+			if _, found := options.Pools[info.pool]; found && !options.CheckSize(info.pool, info.size) {
+				add(line, j.id, severityWarning, "runner-size", fmt.Sprintf("Worker pool %q has no runner size %q, so the job will wait.", info.pool, info.size))
 			}
 		}
 		if _, ok := j.prop("timeout-minutes"); !ok && !reusable {

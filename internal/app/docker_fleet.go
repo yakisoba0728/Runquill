@@ -306,12 +306,18 @@ func (f *dockerFleet) startOn(ctx context.Context, target, name, jit string) err
 	if err != nil {
 		return err
 	}
+	// A job's runner size replaces the pool's limits; one that matches them starts like any runner of the pool.
+	limits, sized := runnerLimitsFrom(ctx)
+	sized = sized && (limits.CPUs != host.cpus || limits.MemoryMiB != host.memoryMiB)
 	// Warm runners may still be waiting while a schedule window sets the target to 0.
 	if host.warm > 0 || host.warmSchedule != nil {
 		image := runnerImageFrom(ctx)
-		if handed, err := f.handoff(ctx, host, name, jit, image != "" && image != host.image); handed || err != nil {
+		if handed, err := f.handoff(ctx, host, name, jit, image != "" && image != host.image || sized); handed || err != nil {
 			return err
 		}
+	}
+	if sized {
+		host.cpus, host.memoryMiB, host.size = limits.CPUs, limits.MemoryMiB, limits.Size
 	}
 	if image := runnerImageFrom(ctx); image != "" && image != host.image {
 		if host.agentName() != "" {

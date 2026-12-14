@@ -57,7 +57,7 @@ runs-on: ${{ format('runquill-{0}-{1}-pool__big__os__debian12__build', github.ru
 runs-on: ${{ format('runquill-{0}-{1}-os__debian13__test-{2}', github.run_id, github.run_attempt, strategy.job-index) }}
 ```
 
-형식은 `os__NAME__JOB`과 `pool__POOL__os__NAME__JOB`입니다. 라우팅 라벨에는 점을 쓸 수 없으므로 이름에서 점을 뺍니다. `ubuntu2204`, `ubuntu2404`, `ubuntu2604`, `debian12`, `debian13`, `ubuntu-latest`처럼 씁니다. 라벨 형식은 1~40자의 영문 소문자, 숫자, 하이픈을 허용합니다. 이름을 비교할 때 점과 하이픈은 무시하므로 `ubuntu2204`와 `ubuntu-22-04`는 모두 `ubuntu22.04`를 고릅니다. `doctor`는 각 항목의 라벨 형식을 출력합니다.
+형식은 `os__NAME__JOB`과 `pool__POOL__os__NAME__JOB`이며, `os__NAME__size__SIZE__JOB`처럼 뒤에 [러너 크기](workflows.ko.md#러너-크기-선택) 선택자를 붙일 수 있습니다. 라우팅 라벨에는 점을 쓸 수 없으므로 이름에서 점을 뺍니다. `ubuntu2204`, `ubuntu2404`, `ubuntu2604`, `debian12`, `debian13`, `ubuntu-latest`처럼 씁니다. 라벨 형식은 1~40자의 영문 소문자, 숫자, 하이픈을 허용합니다. 이름을 비교할 때 점과 하이픈은 무시하므로 `ubuntu2204`와 `ubuntu-22-04`는 모두 `ubuntu22.04`를 고릅니다. `doctor`는 각 항목의 라벨 형식을 출력합니다.
 
 `os__`가 없는 작업은 호스트의 이미지, 즉 풀의 `image`나 기본 러너 이미지로 실행합니다.
 

@@ -129,6 +129,7 @@ func TestRewriteRefusals(t *testing.T) {
 		{"workflow_call list", "on: [push, workflow_call]\njobs:\n  build:\n    runs-on: ubuntu-latest\n", outcomeWorkflowCall},
 		{"underscore job", "jobs:\n  _build:\n    runs-on: ubuntu-latest\n", outcomeInvalidJobID},
 		{"pool-like job", "jobs:\n  pool__gpu__x:\n    runs-on: ubuntu-latest\n", outcomeInvalidJobID},
+		{"size-like job", "jobs:\n  size__large__x:\n    runs-on: ubuntu-latest\n", outcomeInvalidJobID},
 		{"long job", "jobs:\n  " + strings.Repeat("b", 70) + ":\n    runs-on: ubuntu-latest\n", outcomeInvalidJobID},
 		{"block scalar", "jobs:\n  build:\n    runs-on: >\n      ubuntu-latest\n", outcomeUnparseable},
 		{"multi-line plain", "jobs:\n  build:\n    runs-on: ubuntu-latest\n      continued\n", outcomeUnparseable},

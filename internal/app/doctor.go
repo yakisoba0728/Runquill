@@ -339,7 +339,7 @@ func reportDoctorPools(pools workerPools, info func(string)) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(pools)) {
 		pool := pools[name]
-		info(fmt.Sprintf("worker pool %q: cache=%t, %s", name, pool.Cache, describeWarmSchedule(pool)))
+		info(fmt.Sprintf("worker pool %q: cache=%t, %s%s", name, pool.Cache, describeWarmSchedule(pool), describeRunnerSizes(pool)))
 	}
 }
 
@@ -392,6 +392,12 @@ func checkDocker(ctx context.Context, target docker, images *imageReadiness, rep
 		// Docker refuses --cpus above the host's CPU count, so every runner start on this host fails.
 		report("runner CPU limit", fmt.Errorf("worker pool %q gives each runner %v CPUs, but %s host %q has only %d; lower the pool's cpus",
 			target.pool, target.cpus, host.Engine, target.label(), host.CPUs))
+	}
+	for _, name := range slices.Sorted(maps.Keys(target.sizes)) {
+		if cpus := target.sizes[name].CPUs; cpus > 0 && host.CPUs > 0 && cpus > float64(host.CPUs) {
+			report("runner size "+name+" CPU limit", fmt.Errorf("runner size %q of worker pool %q gives each runner %v CPUs, but %s host %q has only %d; lower the size's cpus",
+				name, target.pool, cpus, host.Engine, target.label(), host.CPUs))
+		}
 	}
 	imagePlatform, err := target.command(ctx, nil, "image", "inspect", target.image, "--format", "{{.Os}}/{{.Architecture}}")
 	if err == nil && strings.TrimSpace(imagePlatform) != host.OS+"/"+host.Arch {
@@ -476,4 +482,17 @@ func (g *github) checkInstallation(ctx context.Context, repo string, webhooks bo
 			report("GitHub runner group covers "+name, groupErr)
 		}
 	}
+}
+
+// describeRunnerSizes lists a pool's runner sizes for doctor, such as ", sizes: large (cpus 8, memory_mib 16384)".
+func describeRunnerSizes(pool workerPool) string {
+	if len(pool.Sizes) == 0 {
+		return ""
+	}
+	var sizes []string
+	for _, name := range slices.Sorted(maps.Keys(pool.Sizes)) {
+		limits := pool.limits(name)
+		sizes = append(sizes, fmt.Sprintf("%s (cpus %v, memory_mib %d)", name, limits.CPUs, limits.MemoryMiB))
+	}
+	return ", sizes: " + strings.Join(sizes, ", ")
 }

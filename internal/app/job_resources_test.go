@@ -303,6 +303,21 @@ func TestRightsizingThresholds(t *testing.T) {
 	if report.Groups[0].Key != "big" && report.Groups[0].Key != "edge" {
 		t.Fatalf("groups not ordered by jobs: %s", mustJSON(t, report.Groups))
 	}
+	// Tight limits grow by at least half, so the peak lands near 60%; oversized ones shrink toward it.
+	suggested := map[string]string{}
+	for _, g := range report.Groups {
+		for name, r := range map[string]*rightsizingResource{"cpu": g.CPU, "memory": g.Memory} {
+			if r != nil && r.Suggested != nil {
+				suggested[g.Key+" "+name] = fmt.Sprint(*r.Suggested)
+			}
+		}
+		if g.Pool != g.Key || g.Size != "" {
+			t.Errorf("group %q names pool %q and size %q", g.Key, g.Pool, g.Size)
+		}
+	}
+	if want := map[string]string{"big cpu": "1.75", "big memory": "1536", "kill memory": "1536"}; fmt.Sprint(suggested) != fmt.Sprint(want) {
+		t.Fatalf("suggestions %v, want %v", suggested, want)
+	}
 
 	// Per job, the key is the repository and runner label; old jobs fall out of the window.
 	if _, err := q.Exec(`UPDATE jobs SET changed_at = ? WHERE route NOT LIKE '%edge%'`, now.Add(-3*24*time.Hour).Unix()); err != nil {
@@ -317,6 +332,64 @@ func TestRightsizingThresholds(t *testing.T) {
 		if _, _, ok := parseRightsizingQuery(mustQuery(t, query)); ok {
 			t.Errorf("%s accepted", query)
 		}
+	}
+}
+
+func TestRightsizingSuggestions(t *testing.T) {
+	for _, test := range []struct {
+		verdict           string
+		limit, peak, step float64
+		want              string
+	}{
+		{"tight", 2, 1.9, 0.25, "3.25"},   // 1.9 / 0.6 = 3.17
+		{"tight", 2, 1.65, 0.25, "3"},     // at least 1.5 times the limit
+		{"tight", 1024, 300, 256, "1536"}, // a kill below 80% still grows the limit
+		{"oversized", 8, 0.5, 0.25, "1"},
+		{"oversized", 8, 0.01, 0.25, "0.25"}, // never below one step
+		{"oversized", 8192, 1000, 256, "1792"},
+		{"oversized", 0.25, 0.01, 0.25, "-"}, // already the smallest step
+		{"ok", 4, 2, 0.25, "-"},
+		{"too_few_jobs", 4, 0.1, 0.25, "-"},
+		{"tight", 0, 3, 0.25, "-"}, // no limit to change
+	} {
+		r := rightsizingResource{Verdict: test.verdict, Limit: test.limit, PeakMax: test.peak}
+		r.suggest(test.step)
+		got := "-"
+		if r.Suggested != nil {
+			got = fmt.Sprint(*r.Suggested)
+		}
+		if got != test.want {
+			t.Errorf("%s limit %v peak %v: suggested %s, want %s", test.verdict, test.limit, test.peak, got, test.want)
+		}
+	}
+}
+
+// Each runner size of a pool is its own group, because its runners have the size's limits.
+func TestRightsizingGroupsRunnerSizes(t *testing.T) {
+	q := jobResourcesQueue(t)
+	now := time.Now()
+	for id, route := range map[int64]string{1: "runquill-1-1-pool__build__a", 2: "runquill-1-1-pool__build__size__large__b", 3: "runquill-1-1-size__large__c"} {
+		recordTestJob(t, q, id, route, now.Add(-time.Hour))
+		if _, err := q.Exec(`UPDATE jobs SET phase = ?, changed_at = ? WHERE job_id = ?`, completed, now.Add(-time.Minute).Unix(), id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := q.Exec(`INSERT INTO job_resources (job_id, samples, cpu_limit, memory_limit_mib, cpu_peak, cpu_sum, memory_peak_mib)
+            VALUES (?, 1, 2, 1024, 1, 1, 512)`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pools := workerPools{"default": {}, "build": {CPUs: 2, Sizes: map[string]runnerSize{"large": {CPUs: 8}}}}
+	report, err := readRightsizing(t.Context(), q.DB, "pool", 7, pools, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	for _, g := range report.Groups {
+		keys = append(keys, g.Key+"="+g.Pool+"/"+g.Size)
+	}
+	// The default pool defines no size "large", so job c waits and keeps the pool's own group.
+	if want := []string{"build=build/", "build large=build/large", "default=default/"}; !slices.Equal(keys, want) {
+		t.Fatalf("groups %v, want %v", keys, want)
 	}
 }
 
@@ -359,7 +432,7 @@ func TestJobResourcesThroughPanelCLIAndMCP(t *testing.T) {
 	_, code, stdout, stderr = runRemote(t, "usage", "--rightsizing")
 	want := [][]string{
 		{"POOL", "JOBS", "SAMPLED", "OOM", "CPU_PEAK", "CPU_LIMIT", "CPU", "MEMORY_PEAK_MIB", "MEMORY_LIMIT_MIB", "MEMORY"},
-		{"(default)", "1", "1", "1", "1.5", "2", "too_few_jobs", "(75%)", "1000", "1024", "tight", "(98%)"},
+		{"(default)", "1", "1", "1", "1.5", "2", "too_few_jobs", "(75%)", "1000", "1024", "tight", "(98%)", "->", "1792"},
 	}
 	if code != 0 || stderr != "" || !slices.EqualFunc(rows(stdout), want, slices.Equal) {
 		t.Fatalf("usage --rightsizing: code %d, stderr %q\n%s", code, stderr, stdout)

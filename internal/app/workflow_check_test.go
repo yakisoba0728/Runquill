@@ -24,7 +24,7 @@ func codesOf(findings []workflow.Finding) []string {
 }
 
 func TestCheckWorkflowFindings(t *testing.T) {
-	pools := workerPools{"default": {}, "lint": {Privileged: new(false)}}
+	pools := workerPools{"default": {}, "lint": {Privileged: new(false), Sizes: map[string]runnerSize{"large": {CPUs: 4}}}}
 	for _, test := range []struct {
 		name, src string
 		pools     workerPools
@@ -55,6 +55,13 @@ func TestCheckWorkflowFindings(t *testing.T) {
 			[]string{"a:pool:warning"}},
 		{"docker on unprivileged pool", "permissions: {}\njobs:\n  a:\n    runs-on: ${{ format('runquill-{0}-{1}-pool__lint__a', github.run_id, github.run_attempt) }}\n    timeout-minutes: 1\n    steps:\n      - run: |\n          docker build .\n  b:\n    runs-on: ${{ format('runquill-{0}-{1}-pool__lint__b', github.run_id, github.run_attempt) }}\n    timeout-minutes: 1\n    services:\n      db: {image: postgres}\n  c:\n    runs-on: ${{ format('runquill-{0}-{1}-pool__lint__c', github.run_id, github.run_attempt) }}\n    timeout-minutes: 1\n    steps:\n      - run: echo dockerfile\n  d:\n    runs-on: " + routeBuild + "\n    timeout-minutes: 1\n    container: node:22\n", pools,
 			[]string{"a:docker:warning", "b:docker:warning"}},
+		{"runner sizes", "permissions: {}\njobs:\n  a:\n    runs-on: ${{ format('runquill-{0}-{1}-pool__lint__size__large__a', github.run_id, github.run_attempt) }}\n    timeout-minutes: 1\n" +
+			"  b:\n    runs-on: ${{ format('runquill-{0}-{1}-pool__lint__size__huge__b', github.run_id, github.run_attempt) }}\n    timeout-minutes: 1\n" +
+			"  c:\n    runs-on: ${{ format('runquill-{0}-{1}-size__large__c', github.run_id, github.run_attempt) }}\n    timeout-minutes: 1\n" +
+			"  d:\n    runs-on: ${{ format('runquill-{0}-{1}-size__-x__d', github.run_id, github.run_attempt) }}\n    timeout-minutes: 1\n" +
+			"  e:\n    runs-on: ${{ format('runquill-{0}-{1}-size__large__pool__lint__e', github.run_id, github.run_attempt) }}\n    timeout-minutes: 1\n", pools,
+			[]string{"b:runner-size:warning", "c:runner-size:warning", "d:runs-on:warning", "e:runs-on:warning"}},
+		{"runner sizes without pools", "permissions: {}\njobs:\n  a:\n    runs-on: ${{ format('runquill-{0}-{1}-size__large__a', github.run_id, github.run_attempt) }}\n    timeout-minutes: 1\n", nil, nil},
 		{"unparsed file", "jobs:\n\ta:\n", nil, []string{":unparsed:warning"}},
 		{"unparsed job", "permissions: {}\njobs:\n  a: {runs-on: x}\n", nil, []string{"a:unparsed:info"}},
 	} {

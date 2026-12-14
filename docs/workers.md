@@ -71,7 +71,7 @@ Waiting jobs use slots in their requested pool, and available pools can advance 
 
 A label that names an unconfigured pool, or a repository the pool does not allow, keeps the job waiting with a retry reason such as `worker pool "build" is not configured`. Fix the pool in the panel's **Settings** and the job starts on a later pass without a manager restart. Only the 24-hour expiry fails it.
 
-Pools accept six more optional keys.
+Pools accept seven more optional keys.
 
 ```dotenv
 RUNQUILL_WORKER_POOLS='{"lint":{"hosts":["local"],"privileged":false,"cache":true,"cache_writes":"default_branch","max_per_repository":2,"images":["ubuntu22.04"]}}'
@@ -83,10 +83,11 @@ RUNQUILL_WORKER_POOLS='{"lint":{"hosts":["local"],"privileged":false,"cache":tru
 - `runtime` is experimental. `sysbox-runc` starts the pool's runners under Sysbox, so Docker-in-Docker runs without `--privileged`. Omit it to use the engine's default runtime. [Run Docker-in-Docker without privileged](#run-docker-in-docker-without-privileged)
 - `max_per_repository` caps how many runners one repository can hold in that pool. It overrides `RUNQUILL_MAX_PER_REPOSITORY` for the pool. Without either value, a repository can use every free slot.
 - `images` lists the [runner OS](workflows.md#choose-the-runner-os) names that jobs in the pool may select with `os__NAME__`. Omit it to allow every name.
+- `sizes` names [runner sizes](#give-jobs-bigger-or-smaller-runners) with their own `cpus` and `memory_mib`, which jobs in the pool select with `size__NAME__`.
 
 [Outbound workers](outbound-workers.md) in a pool with `privileged: false`, `cache: true`, `cache_writes` or `runtime` must run the same Runquill release as the manager. Older agents reject runner tasks that carry these settings, so upgrade the workers along with the manager. [`keep_failed_minutes` and `keep_failed_max`](#keep-failed-runners-for-debugging) need no upgrade: the manager decides to keep a runner and never sends them to a worker.
 
-The administrator panel's pool editor lets you set Docker-in-Docker, shared caching, the experimental container runtime, allowed runner OS names, `warm`, `warm_max_idle_minutes`, `warm_schedule`, `warm_timezone`, `keep_failed_minutes` and `keep_failed_max`. It preserves `cache_writes` and `max_per_repository` when you save. Once settings have been saved in the panel, they take precedence over `RUNQUILL_WORKER_POOLS`.
+The administrator panel's pool editor lets you set Docker-in-Docker, shared caching, the experimental container runtime, allowed runner OS names, [runner sizes](#give-jobs-bigger-or-smaller-runners), `warm`, `warm_max_idle_minutes`, `warm_schedule`, `warm_timezone`, `keep_failed_minutes` and `keep_failed_max`. It preserves `cache_writes` and `max_per_repository` when you save. Once settings have been saved in the panel, they take precedence over `RUNQUILL_WORKER_POOLS`.
 
 ### Protect the shared cache
 
@@ -149,6 +150,30 @@ Replace `runquill-runner:local` with your runner image. The command prints `ok` 
 - Runquill accepts only `sysbox-runc`. Another runtime would still need `--privileged` for Docker-in-Docker.
 - Warm runners use the pool runtime, and changing it replaces them. K3s does not use worker pools.
 
+### Give jobs bigger or smaller runners
+
+`sizes` names runner sizes inside a pool, so a job can ask for more or fewer resources without a pool of its own. Each size sets `cpus`, `memory_mib` or both. A field the size leaves out, or sets to `0`, keeps the pool's value.
+
+```dotenv
+RUNQUILL_WORKER_POOLS='{"build":{"hosts":["ssh://builder@worker.example.com"],"cpus":2,"memory_mib":4096,"sizes":{"large":{"cpus":8,"memory_mib":16384},"small":{"cpus":1}}}}'
+```
+
+A job picks a size with `size__NAME__` in its label, after any `pool__` and `os__` selectors. A job without one runs with the pool's limits, as before. [Choose a runner size](workflows.md#choose-a-runner-size)
+
+```yaml
+runs-on: ${{ format('runquill-{0}-{1}-pool__build__size__large__compile', github.run_id, github.run_attempt) }}
+```
+
+- Size names use 1 to 32 lowercase letters, digits or hyphens, and a pool has at most 16 sizes. `cpus` follows the pool's rules, with at most two decimal places.
+- A label that names a size the pool does not have keeps the job waiting with a retry reason such as `worker pool "build" has no runner size "large"`. Add the size in **Settings** and the job starts on a later pass.
+- Every runner takes one slot whatever its size. Slot limits do not weigh sizes, so keep the largest size within what each host of the pool can hold. `runquill doctor` fails a host with fewer CPUs than a size's `cpus`, as it does for the pool's.
+- A size only changes the CPU and memory limits. The pool's image, Docker-in-Docker mode, cache, runtime and process limit still apply.
+- A job whose size has other limits than the pool starts cold and retires one warm runner for its slot. Warm runners are started with the pool's limits.
+- Runners of a size carry the labels `io.runquill.size`, `io.runquill.cpus` and `io.runquill.memory_mib`. [Elastic limits](elastic-limits.md) use those values as the runner's guarantee, and the **Hosts** screen counts them as the host's reserved CPU and memory.
+- Outbound workers need no upgrade. The runner task carries the size's limits in the same fields as the pool's.
+- Without `RUNQUILL_WORKER_POOLS`, and on K3s, which does not use worker pools, `size__NAME__` selects nothing and the job runs with the usual limits. `runquill workflow check` warns about a size the pool does not have.
+- The panel's **Usage** screen groups right-sizing by pool and size, and an administrator can apply a suggestion to the size. [Right-sizing](panel.md#right-sizing)
+
 ## Keep runners warm
 
 A cold runner waits for its container to start and, with Docker-in-Docker, for its own Docker daemon. Set `warm` on a pool to keep that many runners started on each `local` and `ssh://` host in the pool. They wait without a job or any credential. When a job is placed on the host, the manager renames one to the job's runner name and writes the job's single-use JIT config into it, so the job skips container and daemon startup.
@@ -158,7 +183,7 @@ RUNQUILL_WORKER_POOLS='{"default":{"warm":2,"warm_max_idle_minutes":30}}'
 ```
 
 - `warm` is the number per host, from `0` (off, the default) to `100`. `warm_max_idle_minutes` replaces a warm runner that no job took, up to `1440`. The default is `30`.
-- Warm runners fill only free slots. While idle they do not count toward `RUNQUILL_MAX_RUNNERS`, host limits or repository caps. A job that takes one uses its slot like any other runner, and the manager removes warm runners when jobs or the global limit need their slots. A job that selects another image with `os__NAME__` starts cold and retires one warm runner for its slot. Until the end of a scheduler pass, the fleet can hold more containers than `RUNQUILL_MAX_RUNNERS`, at most the number of idle warm runners, when jobs start cold on other hosts while warm runners wait.
+- Warm runners fill only free slots. While idle they do not count toward `RUNQUILL_MAX_RUNNERS`, host limits or repository caps. A job that takes one uses its slot like any other runner, and the manager removes warm runners when jobs or the global limit need their slots. A job that selects another image with `os__NAME__`, or a [runner size](#give-jobs-bigger-or-smaller-runners) with other limits than the pool, starts cold and retires one warm runner for its slot. Until the end of a scheduler pass, the fleet can hold more containers than `RUNQUILL_MAX_RUNNERS`, at most the number of idle warm runners, when jobs start cold on other hosts while warm runners wait.
 - The manager starts at most one warm runner per host in each scheduler pass. It skips hosts that are cordoned, unreachable or waiting for their runner image, and cordoning a host removes its idle warm runners. A warm runner that exits early, for example from an image without warm support, makes the manager back off on that host, doubling from 15 seconds to 10 minutes.
 - A job takes a warm runner only if it matches the pool's current image name, CPU, memory and process limits, Docker-in-Docker mode and idle time. The manager replaces the others. A tag that moves to a new image is picked up as warm runners reach their idle time.
 - After a restart the manager adopts the warm runners already running. If the manager is gone, a warm runner exits on its own 5 minutes after its idle time.
@@ -226,4 +251,4 @@ Releases publish the runner image as `runquill-runner:<version>` on Ubuntu 24.04
 
 ## Elastic runner limits
 
-With `RUNQUILL_ELASTIC=observe` or `apply`, a busy runner on the `local` Docker host can borrow CPU and memory that no other runner or free slot has been promised, up to a multiple of its pool's `cpus` and `memory_mib`. Limits never fall below the pool's values, and memory is never lowered. `observe` only records the decisions, which the **Hosts** screen shows. `apply` is experimental: elastic limits have not yet been exercised on a real host under load. [Elastic limits](elastic-limits.md)
+With `RUNQUILL_ELASTIC=observe` or `apply`, a busy runner on the `local` Docker host can borrow CPU and memory that no other runner or free slot has been promised, up to a multiple of its pool's `cpus` and `memory_mib`, or its runner size's. Limits never fall below those values, and memory is never lowered. `observe` only records the decisions, which the **Hosts** screen shows. `apply` is experimental: elastic limits have not yet been exercised on a real host under load. [Elastic limits](elastic-limits.md)

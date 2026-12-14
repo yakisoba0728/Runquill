@@ -213,6 +213,10 @@ const (
 	rightsizingMinJobs    = 3    // jobs with samples needed before a limit is called oversized
 	rightsizingMaxGroups  = 500
 	rightsizingDefaultAge = 7
+	// rightsizingTarget is the share of a suggested limit that the largest peak takes, inside the band that fits.
+	rightsizingTarget = 0.6
+	// rightsizingRaise is the least a suggestion raises a tight limit, since samples can miss the spike behind a kill.
+	rightsizingRaise = 1.5
 )
 
 type rightsizingResource struct {
@@ -222,12 +226,18 @@ type rightsizingResource struct {
 	// PeakRatio is the largest peak divided by its own job's limit, over jobs with a limit.
 	PeakRatio *float64 `json:"peak_ratio,omitempty"`
 	Verdict   string   `json:"verdict"` // oversized, tight, ok, too_few_jobs or unlimited
+	// Suggested is a limit that would fit the peaks, for a tight or oversized limit: cores in steps of
+	// 0.25, or MiB in steps of 256. It is absent when the verdict needs no change or there is no limit.
+	Suggested *float64 `json:"suggested,omitempty"`
 	limited   int64
 	latest    int64
 }
 
 type rightsizingGroup struct {
-	Key         string               `json:"key"`
+	Key string `json:"key"`
+	// Pool and Size name the pool and the runner size of a pool group; the key of a size is "POOL SIZE".
+	Pool        string               `json:"pool,omitempty"`
+	Size        string               `json:"size,omitempty"`
 	Jobs        int64                `json:"jobs"`
 	SampledJobs int64                `json:"sampled_jobs"`
 	OOMKills    int64                `json:"oom_kills"`
@@ -253,6 +263,26 @@ func (r *rightsizingResource) add(limit, peak float64, sequence int64) {
 			r.PeakRatio = &ratio
 		}
 		r.limited++
+	}
+}
+
+// suggest sets Suggested for a tight or oversized limit: one whose largest peak takes rightsizingTarget
+// of it, rounded up to step and at least step. A tight limit grows by at least rightsizingRaise, and an
+// oversized one never grows.
+func (r *rightsizingResource) suggest(step float64) {
+	if r.Limit <= 0 || r.Verdict != "tight" && r.Verdict != "oversized" {
+		return
+	}
+	target := r.PeakMax / rightsizingTarget
+	if r.Verdict == "tight" {
+		target = max(target, r.Limit*rightsizingRaise)
+	} else {
+		target = min(target, r.Limit)
+	}
+	value := max(step, math.Ceil(math.Round(target/step*1e6)/1e6)*step)
+	if value != r.Limit {
+		value = math.Round(value*100) / 100
+		r.Suggested = &value
 	}
 }
 
@@ -314,12 +344,16 @@ func readRightsizing(ctx context.Context, db *sql.DB, group string, days int, po
 			return response, err
 		}
 		key := strings.ToLower(j.repository) + " " + j.route
+		var pool, size string
 		if group == "pool" {
-			key, _ = pools.forJob(j)
+			// Runners of a runner size have the size's limits, so each size of a pool is its own group.
+			pool, _ = pools.forJob(j)
+			size = pools.jobLimits(j, pool).Size
+			key = strings.TrimSpace(pool + " " + size)
 		}
 		g := groups[key]
 		if g == nil {
-			g = &rightsizingGroup{Key: key, CPU: &rightsizingResource{}, Memory: &rightsizingResource{}}
+			g = &rightsizingGroup{Key: key, Pool: pool, Size: size, CPU: &rightsizingResource{}, Memory: &rightsizingResource{}}
 			groups[key] = g
 		}
 		g.Jobs++
@@ -341,6 +375,8 @@ func readRightsizing(ctx context.Context, db *sql.DB, group string, days int, po
 		} else {
 			g.CPU.finish(0)
 			g.Memory.finish(g.OOMKills)
+			g.CPU.suggest(0.25)
+			g.Memory.suggest(256)
 		}
 		if g.Memory == nil && g.OOMKills > 0 {
 			g.Memory = &rightsizingResource{Verdict: "tight"}

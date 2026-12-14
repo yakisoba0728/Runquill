@@ -55,6 +55,43 @@ type hostReservation struct {
 	MemoryBytes       int64   `json:"memory_bytes"`
 }
 
+// sizedHost sums the leased runners on one host whose job selected a runner size of the pool.
+type sizedHost struct {
+	runners   int
+	cpus      float64
+	memoryMiB int64
+}
+
+// sizedLeases groups the leased runners whose job selected a runner size by host, from a panel snapshot.
+func sizedLeases(fleet *statusReport) map[string]sizedHost {
+	sized := make(map[string]sizedHost)
+	if fleet == nil {
+		return sized
+	}
+	for _, j := range fleet.Jobs {
+		if j.Runner == "" || j.RunnerHost == "" || j.RunnerSize == "" || j.PoolError != "" {
+			continue
+		}
+		limits := fleet.pools[j.Pool].limits(j.RunnerSize)
+		if limits.Size == "" {
+			continue
+		}
+		host := sized[j.RunnerHost]
+		host.runners++
+		host.cpus += limits.CPUs
+		host.memoryMiB += limits.MemoryMiB
+		sized[j.RunnerHost] = host
+	}
+	return sized
+}
+
+// reserved is what occupied runners on host were promised: the sized runners their size's limits and
+// every other one, including runners Runquill does not track, the pool's.
+func (s sizedHost) reserved(host docker, occupied int) (cpus float64, memoryMiB int64) {
+	plain := max(0, occupied-s.runners)
+	return host.cpus*float64(plain) + s.cpus, host.memoryMiB*int64(plain) + s.memoryMiB
+}
+
 // hostUsage is the runners' use in the elastic loop's last sample of the host.
 type hostUsage struct {
 	CPUs        float64 `json:"cpus"`
@@ -224,12 +261,14 @@ func (p *panelState) resources(ctx context.Context) hostResourcesReport {
 		limits[runner.Host].CPUs += runner.CPUs
 		limits[runner.Host].MemoryBytes += runner.MemoryMiB << 20
 	}
+	sized := sizedLeases(fleet)
 	report.Hosts = make([]hostResources, len(hosts))
 	var wg sync.WaitGroup
 	for i, host := range hosts {
 		name := host.label()
 		reserved := &hostReservation{Runners: occupied[name], RunnerCPUs: host.cpus, RunnerMemoryBytes: host.memoryMiB << 20}
-		reserved.CPUs, reserved.MemoryBytes = host.cpus*float64(reserved.Runners), reserved.RunnerMemoryBytes*int64(reserved.Runners)
+		cpus, memoryMiB := sized[name].reserved(host, reserved.Runners)
+		reserved.CPUs, reserved.MemoryBytes = cpus, memoryMiB<<20
 		if sampled := limits[name]; sampled != nil {
 			// The elastic loop saw the runners' current limits, which may differ from the pool's after a resize.
 			reserved.Runners, reserved.CPUs, reserved.MemoryBytes = sampled.Runners, sampled.CPUs, sampled.MemoryBytes

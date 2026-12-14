@@ -66,3 +66,37 @@ func validSelector(name string, maxLen int) bool {
 	return len(name) >= 1 && len(name) <= maxLen && strings.IndexByte(lettersAndDigits, name[0]) >= 0 &&
 		strings.Trim(name, lettersAndDigits+"-") == ""
 }
+
+func FuzzSelect(f *testing.F) {
+	for _, seed := range []string{
+		"", "build", "size__large__build", "pool__gpu__os__debian__size__large__build", "size__Large__build",
+		"size__large__", "size____build", "os__debian__size__x__y", "size__large__os__debian__build",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, suffix string) {
+		got, err := Select(suffix)
+		if err != nil {
+			if got != (Selectors{}) {
+				t.Fatalf("Select(%q) = %+v with error %v", suffix, got, err)
+			}
+			return
+		}
+		prefix := ""
+		if got.Pool != "" {
+			prefix += "pool__" + got.Pool + "__"
+		}
+		if got.OS != "" {
+			prefix += "os__" + got.OS + "__"
+		}
+		if got.Size != "" {
+			if !ValidSizeName(got.Size) || got.Job == "" {
+				t.Fatalf("invalid size or job for %q: %+v", suffix, got)
+			}
+			prefix += "size__" + got.Size + "__"
+		}
+		if prefix+got.Job != suffix {
+			t.Fatalf("Select did not round trip: %q became %q", suffix, prefix+got.Job)
+		}
+	})
+}

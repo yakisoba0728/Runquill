@@ -59,6 +59,16 @@ runs-on: ${{ format('runquill-{0}-{1}-os__ubuntu2204__build', github.run_id, git
 
 Names come from the runner image catalogue. Release builds include every published variant, and `RUNQUILL_RUNNER_IMAGES` adds or replaces entries. A bare `runs-on: ubuntu-22.04` is not supported, because Runquill pairs each runner with one job through its unique label. [Runner images](runner-images.md)
 
+### Choose a runner size
+
+When the job's pool defines [runner sizes](workers.md#give-jobs-bigger-or-smaller-runners), select one with `size__NAME__`, after any pool and OS selectors. A size gives the runner other CPU and memory limits in the same pool. A job without it runs with the pool's limits.
+
+```yaml
+runs-on: ${{ format('runquill-{0}-{1}-pool__build__os__ubuntu2204__size__large__compile', github.run_id, github.run_attempt) }}
+```
+
+Selectors must come in the order `pool__`, `os__`, `size__`. A selector in another place reads as part of the job name and selects nothing, and `runquill workflow check` reports it. Without worker pools, and on K3s, `size__NAME__` selects nothing.
+
 ### Reuse Docker build layers across jobs
 
 Copy the [cached build example](../examples/runquill-build-cache.yml) into `.github/workflows/` in a repository with a root `Dockerfile`. It builds the committed Git revision on the default branch and keeps the resulting image available for later steps in the same job. A new runner can restore layers through the GitHub Actions cache. Choose a distinct `scope` for each image and use it in both cache settings. Cache export failures leave the build usable. [Docker GitHub Actions cache](https://docs.docker.com/build/cache/backends/gha/)

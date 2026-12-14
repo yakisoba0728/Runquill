@@ -209,6 +209,10 @@ func (deps elasticDeps) sample(ctx context.Context, cfg elasticHostConfig, capac
 		}
 		r := elasticRunner{ID: c.ID, Name: strings.TrimPrefix(c.Name, "/"), GuaranteeCPUs: cfg.CPUs, GuaranteeMemoryMiB: cfg.MemoryMiB,
 			CPULimit: float64(c.HostConfig.NanoCPUs) / 1e9, MemoryLimitMiB: c.HostConfig.Memory >> 20}
+		if sized, ok := sizedGuarantee(c.Config.Labels); ok {
+			// A runner started with a job's runner size keeps that size's limits as its guarantee.
+			r.GuaranteeCPUs, r.GuaranteeMemoryMiB = sized.CPUs, sized.MemoryMiB
+		}
 		if stat, ok := usage[c.ID]; ok {
 			r.Sampled, r.CPUUsage, r.MemoryUsageMiB = true, stat[0], stat[1]
 		}
@@ -216,6 +220,21 @@ func (deps elasticDeps) sample(ctx context.Context, cfg elasticHostConfig, capac
 		host.Runners = append(host.Runners, r)
 	}
 	return host, nil
+}
+
+// sizedGuarantee reads the limits a runner of a job's runner size was started with from its labels.
+// A runner without them, or with labels this release cannot read, keeps its pool's guarantee.
+func sizedGuarantee(labels map[string]string) (runnerLimits, bool) {
+	size := labels[runnerSizeLabel]
+	if size == "" {
+		return runnerLimits{}, false
+	}
+	cpus, cpuErr := strconv.ParseFloat(labels[runnerCPUsLabel], 64)
+	memory, memoryErr := strconv.ParseInt(labels[runnerMemoryLabel], 10, 64)
+	if cpuErr != nil || memoryErr != nil || !validCPUs(cpus) || !validMemoryMiB(memory) {
+		return runnerLimits{}, false
+	}
+	return runnerLimits{Size: size, CPUs: cpus, MemoryMiB: memory}, true
 }
 
 // inspect reads containers in one call, falling back to one call each so a vanished runner only skips itself.

@@ -1,4 +1,4 @@
-// Package route defines the pool and OS selectors in a Runquill job label.
+// Package route defines the pool, OS and size selectors in a Runquill job label.
 package route
 
 import (
@@ -18,9 +18,15 @@ var (
 	poolNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 	osNamePattern   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 	ErrInvalidOS    = errors.New("invalid runner OS label suffix (use os__NAME__JOB or pool__POOL__os__NAME__JOB)")
+	ErrInvalidSize  = errors.New("invalid runner size label suffix (use size__SIZE__JOB, after any pool__POOL__ and os__NAME__)")
 )
 
 func ValidPoolName(name string) bool {
+	return poolNamePattern.MatchString(name)
+}
+
+// ValidSizeName reports whether name can be a runner size: 1 to 32 lowercase letters, digits or hyphens, like a pool.
+func ValidSizeName(name string) bool {
 	return poolNamePattern.MatchString(name)
 }
 
@@ -43,4 +49,48 @@ func SplitSuffix(suffix string) (pool, osName, rest string, err error) {
 		osName, rest = selected, after
 	}
 	return pool, osName, rest, nil
+}
+
+// Selectors are the selectors of a route suffix and the job part after them.
+type Selectors struct {
+	Pool, OS, Size, Job string
+}
+
+// Select reads every selector at the start of a route suffix, in the order pool__POOL__, os__NAME__ and
+// size__SIZE__, each optional: pool__POOL__os__NAME__size__SIZE__JOB at most. A selector out of this order
+// stays in Job.
+func Select(suffix string) (Selectors, error) {
+	pool, osName, rest, err := SplitSuffix(suffix)
+	if err != nil {
+		return Selectors{}, err
+	}
+	size, job, err := SplitSize(rest)
+	if err != nil {
+		return Selectors{}, err
+	}
+	return Selectors{Pool: pool, OS: osName, Size: size, Job: job}, nil
+}
+
+// SplitSize reads an optional size__SIZE__ selector at the start of rest, the part SplitSuffix leaves.
+func SplitSize(rest string) (size, job string, err error) {
+	requested, ok := strings.CutPrefix(rest, "size__")
+	if !ok {
+		return "", rest, nil
+	}
+	selected, after, found := strings.Cut(requested, "__")
+	if !found || after == "" || !ValidSizeName(selected) {
+		return "", "", ErrInvalidSize
+	}
+	return selected, after, nil
+}
+
+// MisplacedSelector reports whether a job part still starts with a selector, which a route reads only in
+// the order pool__, os__, size__: such a selector is part of the job name and selects nothing.
+func MisplacedSelector(job string) bool {
+	for _, prefix := range []string{"pool__", "os__", "size__"} {
+		if strings.HasPrefix(job, prefix) {
+			return true
+		}
+	}
+	return false
 }
