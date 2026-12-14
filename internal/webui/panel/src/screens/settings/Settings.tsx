@@ -3,7 +3,7 @@
 // settings.js. Unsaved changes: the SaveBar counts them, warns before the tab closes, and holds the router's leave guard,
 // so leaving shakes the bar and offers "discard and leave" (no confirm dialog, a decided change from v1).
 import {
-  Accordion, Button, Checkbox, Field, Fieldset, FormSection, Input, SaveBar, Skeleton, Textarea, useFormDirty,
+  Accordion, Badge, Button, Checkbox, Field, Fieldset, FormSection, Input, SaveBar, Select, Skeleton, Textarea, useFormDirty,
 } from "@yakihyuk0728/stratum-ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { errorText, request, type ApiError } from "../../api";
@@ -20,7 +20,7 @@ let added = 0;
 const newKey = () => "new" + ++added;
 const blankPool = (): Pool => ({
   key: newKey(), name: "", cpus: "", memory: "", pids: "", warm: "", warmIdle: "", timezone: "", schedule: [], image: "", images: "", hosts: "",
-  restrict: false, repositories: "", privileged: true, cache: false, original: {},
+  restrict: false, repositories: "", privileged: true, cache: false, runtime: "", original: {},
 });
 
 const focusLater = (selector: string) => requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
@@ -307,6 +307,14 @@ export default function SettingsScreen() {
                         <Field label={t("Allowed repositories")} className="span-half" disabled={!pool.restrict}>
                           <Textarea className="font-mono" minRows={2} maxRows={8} placeholder={t("One OWNER/REPO per line")} spellCheck={false}
                             value={pool.repositories} onChange={(event) => setPool(pool.key, { repositories: event.currentTarget.value })} />
+                        </Field>
+                        {/* The server checks that each local or SSH worker can run Sysbox; its message shows on save. */}
+                        <Field className="span-all" label={<>{t("Container runtime")} <Badge tone="warning">{t("Experimental")}</Badge></>}
+                          description={t("Sysbox runs Docker-in-Docker without privileged mode. Each local and SSH worker in the pool needs rootful Docker with Sysbox installed, and saving checks them. An outbound worker checks its own engine when it starts a runner.")}>
+                          <Select fitContent value={pool.runtime} onValueChange={(runtime) => setPool(pool.key, { runtime })} options={[
+                            { value: "", label: t("Engine default") },
+                            { value: "sysbox-runc", label: "sysbox-runc", description: t("Sysbox, without privileged mode") },
+                          ]} />
                         </Field>
                         <p className="span-all text-sm text-text-hint">
                           {t("Warm runners start before a job arrives, on local and SSH hosts only, and cannot be combined with a shared build cache.")}

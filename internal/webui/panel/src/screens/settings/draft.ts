@@ -13,6 +13,8 @@ export interface WorkerPool {
   image?: string;
   privileged?: boolean;
   cache?: boolean;
+  /** Experimental: "sysbox-runc" runs Docker-in-Docker without privileged mode; absent uses the engine's default. */
+  runtime?: string;
   images?: string[];
   warm?: number;
   warm_max_idle_minutes?: number;
@@ -83,6 +85,8 @@ export interface Pool {
   repositories: string;
   privileged: boolean;
   cache: boolean;
+  /** "sysbox-runc", or empty for the engine's default runtime. */
+  runtime: string;
   /** The pool as loaded, so fields the editor does not show are saved back unchanged. */
   original: WorkerPool;
 }
@@ -130,6 +134,7 @@ export function draftOf({ policy }: Settings): Draft {
       repositories: (pool.repositories ?? []).join("\n"),
       privileged: pool.privileged !== false,
       cache: pool.cache === true,
+      runtime: pool.runtime ?? "",
       original: pool,
     })),
   };
@@ -208,6 +213,7 @@ export function settingsBody({ revision, fleet, workers, pools }: Draft) {
       // An absent value means the privileged default; keep it absent unless it changes.
       privileged: row.privileged ? (row.original.privileged === false ? true : row.original.privileged) : false,
       cache: row.cache,
+      runtime: row.runtime || undefined,
       warm: Number(row.warm) || undefined,
       warm_max_idle_minutes: Number(row.warmIdle) || undefined,
       warm_schedule: warmSchedule(row),
