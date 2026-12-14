@@ -31,6 +31,9 @@ const (
 	// egressDeniedMessage is the log message of a refused request; runquill doctor counts these lines.
 	egressDeniedMessage = "egress denied"
 	egressDialTimeout   = 15 * time.Second
+	// egressResponseHeaderTimeout bounds the wait for a forwarded request's response headers, which
+	// does not end when the client closes its side.
+	egressResponseHeaderTimeout = 5 * time.Minute
 )
 
 // egressAllowlist matches host names: exact names and IP addresses, and *.example.com wildcards that
@@ -110,11 +113,19 @@ func newEgressProxy(allow *egressAllowlist, pool string, logger *slog.Logger) *e
 		MaxIdleConns:          64,
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   egressDialTimeout,
+		ResponseHeaderTimeout: egressResponseHeaderTimeout,
 		ExpectContinueTimeout: time.Second,
 	}
 	p.forward = &httputil.ReverseProxy{
-		// The client sent an absolute URL; forward it as it is, without X-Forwarded headers.
-		Rewrite:   func(r *httputil.ProxyRequest) { r.Out.Host = r.In.Host },
+		Rewrite: func(r *httputil.ProxyRequest) {
+			// The client sent an absolute URL; forward it as it is, without X-Forwarded headers.
+			r.Out.Host = r.In.Host
+			// BusyBox wget closes its sending side once its request is out, and the HTTP server takes
+			// that end of input for a disconnect and cancels the request's context. Forward the request
+			// without that cancellation. For a client that is really gone, the relay of the response
+			// still stops at the first failed write.
+			r.Out = r.Out.WithContext(context.WithoutCancel(r.Out.Context()))
+		},
 		Transport: transport,
 		ErrorLog:  slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
