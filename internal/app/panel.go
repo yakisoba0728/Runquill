@@ -45,6 +45,7 @@ type panelCompleted struct {
 	Repository string           `json:"repository"`
 	RunnerHost string           `json:"runner_host,omitempty"`
 	Pool       string           `json:"pool,omitempty"`
+	Workflow   string           `json:"workflow_name,omitempty"`
 	URL        string           `json:"url,omitempty"`
 	Timing     *statusJobTiming `json:"timing,omitempty"`
 	FinishedAt *time.Time       `json:"finished_at,omitempty"`
@@ -180,7 +181,7 @@ func readPanelCompleted(ctx context.Context, q *queue, now time.Time, pools work
         SELECT job_id, repository, route, changed_at,
         coalesce(runner_cleaned_host, ''), runner_cleaned_at, coalesce(github_created_at, 0),
         coalesce(discovered_at, 0), coalesce(discovery_source, ''), coalesce(provisioned_at, 0),
-        coalesce(github_started_at, 0), `+jobLaunchTimingColumns+`
+        coalesce(github_started_at, 0), `+jobLaunchTimingColumns+`, coalesce(workflow_name, '')
         FROM jobs JOIN relevant USING (job_id)
         ORDER BY runner_cleaned_at DESC, sequence DESC`)
 	if err != nil {
@@ -194,13 +195,13 @@ func readPanelCompleted(ctx context.Context, q *queue, now time.Time, pools work
 		var cleanedAt int64
 		if err := rows.Scan(&j.id, &j.repository, &j.route, &j.changedAt, &j.runnerHost, &cleanedAt,
 			&j.githubCreatedAt, &j.discoveredAt, &j.discoverySource, &j.provisionedAt, &j.githubStartedAt,
-			&j.jitRequestedMS, &j.jitRegisteredMS, &j.runnerLaunchMS); err != nil {
+			&j.jitRequestedMS, &j.jitRegisteredMS, &j.runnerLaunchMS, &j.workflowName); err != nil {
 			return nil, nil, err
 		}
 		j.phase = completed
 		pool, _ := pools.forJob(j)
 		record := panelCompleted{ID: j.id, Repository: j.repository, URL: jobURL(j),
-			RunnerHost: j.runnerHost, Pool: pool, Timing: jobTiming(j, now),
+			RunnerHost: j.runnerHost, Pool: pool, Workflow: j.workflowName, Timing: jobTiming(j, now),
 			FinishedAt: statusTime(j.changedAt), CleanedAt: statusTime(cleanedAt)}
 		if len(recent) < cap(recent) {
 			recent = append(recent, record)

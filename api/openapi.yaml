@@ -574,6 +574,9 @@ components:
         runner_image:
           type: string
           description: Runner image the job's runner starts from, resolved from the current settings.
+        workflow_name:
+          type: string
+          description: Name of the job's workflow, as GitHub reports it. Absent when GitHub sent none.
         url:
           type: string
         timing:
@@ -675,6 +678,9 @@ components:
           type: string
         pool:
           type: string
+        workflow_name:
+          type: string
+          description: Name of the job's workflow, as GitHub reports it. Absent when GitHub sent none.
         url:
           type: string
         timing:

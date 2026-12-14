@@ -7,8 +7,10 @@ const at = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOStrin
 
 // GET /api/jobs and /api/jobs/{id}.
 function rows(): HistoryJob[] {
+  const workflows: Record<string, string> = { papertrail: "CI", "pattern-kit": "Lint", forecast: "Nightly forecast", "first-workflow": "First job" };
   const row = (id: number, repository: string, outcome: string, extra: Partial<HistoryJob> = {}): HistoryJob => ({
     id, repository: "garden-lab/" + repository, outcome, runner_label: "runquill-18062-1-" + repository,
+    workflow_name: workflows[repository], head_branch: "main",
     url: "https://github.com/garden-lab/" + repository + "/actions/runs/18062/job/" + id, ...extra,
   });
   return [
@@ -67,6 +69,10 @@ function detail(id: number) {
     ...job,
     timing: moments && {
       discovery_source: "webhook", github_created_at: at(created), discovered_at: at(found), provisioned_at: at(provisioned),
+      // The JIT request 2.4 s and the registration 1.1 s before the launch, as in the sample snapshots.
+      jit_requested_at: at(provisioned + 2.4), jit_registered_at: at(provisioned + 1.1), runner_launch_at: at(provisioned),
+      scheduler_wait_millis: Math.round((found - provisioned - 2.4) * 1000), jit_registration_millis: 1300, runtime_launch_millis: 1100,
+      launch_to_github_start_seconds: provisioned - started,
       github_started_at: at(started), creation_to_discovery_seconds: created - found, runquill_queue_seconds: found - provisioned,
       provision_to_start_seconds: provisioned - started,
       ...(completed ? { github_completed_at: at(completed), execution_seconds: started - completed } : {}),

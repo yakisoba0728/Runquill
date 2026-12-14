@@ -29,21 +29,27 @@ export function sample(name: Scenario) {
     occupied_slots: occupied, reserved_slots: reserved, image_status: reserved ? undefined : "ready", last_seen: reserved ? at(1260) : undefined, ...extra,
   });
   const runnerImage = "ghcr.io/yakisoba0728/runquill-runner:v0.3.3";
+  const workflows: Record<string, string> = { papertrail: "CI", "pattern-kit": "Lint", forecast: "Nightly forecast" };
   const job = (id: number, repository: string, status: string, runner_host: string, extra = {}): SampleJob => ({
-    id, repository: "garden-lab/" + repository, status, runner_host,
+    id, repository: "garden-lab/" + repository, status, runner_host, workflow_name: workflows[repository],
     pool: runner_host === "builder-west" ? "build" : "default",
     runner: runner_host ? "runquill-demo-" + id : "",
     url: "https://github.com/garden-lab/" + repository + "/actions/runs/18062/job/" + id,
     ...extra,
   });
-  // The server omits a moment that has not happened yet (statusJobTiming, omitempty), rather than sending null.
+  // The server omits a moment that has not happened yet (statusJobTiming, omitempty), rather than sending null. A
+  // provisioned job also has its JIT moments: the request 2.4 s and the registration 1.1 s before the launch.
   const timing = (source: string, created: number, found: number, provisioned?: number, started?: number) => ({
     discovery_source: source, github_created_at: at(created), discovered_at: at(found),
-    ...(provisioned === undefined ? {} : { provisioned_at: at(provisioned) }),
+    ...(provisioned === undefined ? {} : {
+      provisioned_at: at(provisioned), jit_requested_at: at(provisioned + 2.4), jit_registered_at: at(provisioned + 1.1),
+      runner_launch_at: at(provisioned), scheduler_wait_millis: Math.round((found - provisioned - 2.4) * 1000),
+      jit_registration_millis: 1300, runtime_launch_millis: 1100,
+    }),
     ...(started === undefined ? {} : { github_started_at: at(started) }),
     creation_to_discovery_seconds: created - found,
     runquill_queue_seconds: found - (provisioned ?? 0),
-    ...(started === undefined || provisioned === undefined ? {} : { provision_to_start_seconds: provisioned - started }),
+    ...(started === undefined || provisioned === undefined ? {} : { provision_to_start_seconds: provisioned - started, launch_to_github_start_seconds: provisioned - started }),
   });
 
   // builder-east is still pulling its pool's runner image. The default pool keeps one warm runner per host, the build pool two.
@@ -71,7 +77,7 @@ export function sample(name: Scenario) {
   let match: string | undefined = at(8);
   let firstSeen = true;
   const cleaned = {
-    id: 4817, repository: "garden-lab/first-workflow", runner_host: "local",
+    id: 4817, repository: "garden-lab/first-workflow", runner_host: "local", workflow_name: "First job",
     timing: timing("webhook", 510, 506, 500, 494), finished_at: at(479), cleaned_at: at(475),
   };
   let firstClean: typeof cleaned | undefined = cleaned;
