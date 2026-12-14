@@ -40,6 +40,10 @@ func (r *statusReport) configure(backend, repositoryScope string, pools workerPo
 		if err != nil {
 			r.Jobs[i].PoolError = err.Error()
 		}
+		if pools != nil {
+			// Without worker pools a size selector is ignored, so there is no size to show.
+			r.Jobs[i].RunnerSize, _ = routeSize(j.route)
+		}
 		if j.runnerName != "" {
 			active[[2]string{pool, j.repository}]++
 		}

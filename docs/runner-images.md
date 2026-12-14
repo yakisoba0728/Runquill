@@ -57,7 +57,7 @@ runs-on: ${{ format('runquill-{0}-{1}-pool__big__os__debian12__build', github.ru
 runs-on: ${{ format('runquill-{0}-{1}-os__debian13__test-{2}', github.run_id, github.run_attempt, strategy.job-index) }}
 ```
 
-The forms are `os__NAME__JOB` and `pool__POOL__os__NAME__JOB`. Route labels cannot contain dots, so write the name without them: `ubuntu2204`, `ubuntu2404`, `ubuntu2604`, `debian12`, `debian13` or `ubuntu-latest`. The label form allows 1 to 40 lowercase letters, digits and hyphens. Because dots and hyphens are ignored when names are compared, `ubuntu2204` and `ubuntu-22-04` both select `ubuntu22.04`. `doctor` prints the label form of each entry.
+The forms are `os__NAME__JOB` and `pool__POOL__os__NAME__JOB`, and a [runner size](workflows.md#choose-a-runner-size) selector can follow, as in `os__NAME__size__SIZE__JOB`. Route labels cannot contain dots, so write the name without them: `ubuntu2204`, `ubuntu2404`, `ubuntu2604`, `debian12`, `debian13` or `ubuntu-latest`. The label form allows 1 to 40 lowercase letters, digits and hyphens. Because dots and hyphens are ignored when names are compared, `ubuntu2204` and `ubuntu-22-04` both select `ubuntu22.04`. `doctor` prints the label form of each entry.
 
 A job without `os__` runs its host's image: the pool's `image`, or the default runner image.
 

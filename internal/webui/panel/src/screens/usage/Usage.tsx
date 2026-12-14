@@ -3,8 +3,9 @@
 // GET /api/usage/rightsizing, as three tabs of one screen. Ported from panelweb/views/usage.js.
 // Dates are native date inputs: Stratum 0.1.1's DateRangePicker has Korean calendar labels it does not let us replace.
 // Cost (usage_cost.go) shows only when an admin or RUNQUILL_USAGE_COST set rates; otherwise the screen is as before.
-import { AnimatedNumber, Button, DataTable, EmptyState, Field, Input, SegmentedControl, Select, Skeleton, Tabs, type Column } from "@yakihyuk0728/stratum-ui";
+import { AnimatedNumber, Button, DataTable, EmptyState, Field, Input, SegmentedControl, Select, Skeleton, Tabs, toast, type Column } from "@yakihyuk0728/stratum-ui";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { send, useBusy } from "../../actions";
 import { useScreenCommands, type ScreenCommand } from "../../commands";
 import { KeyValue, LoadError, Notice, Page, StatusBadge } from "../../components";
 import { Meter, StatTile } from "../../components/metrics";
@@ -14,12 +15,15 @@ import { cpus, day, duration, mib, number, percent } from "../../format";
 import { t } from "../../i18n";
 import { setParams, type Route } from "../../router";
 import { useRequest } from "../../request";
+import { confirm } from "../../dialogs";
 import { can } from "../../session";
-import type { RightsizingReport, RightsizingResource, UsageCost, UsageReport, UsageTotals } from "../../types";
+import type { RightsizingGroup, RightsizingReport, RightsizingResource, UsageCost, UsageReport, UsageTotals } from "../../types";
+import type { Settings } from "../settings/draft";
 import { costText, money, moneyFormat, priced } from "./cost";
 import { CostRates } from "./CostRates";
 import { CostTab } from "./CostTab";
 import { groups, presets, rightsizingQuery, usageGroup, usageQuery, usageRange } from "./params";
+import { applyTarget, appliedPolicy, type LimitChange } from "./rightsizing";
 
 type Row = UsageTotals & { key: string };
 
@@ -214,8 +218,20 @@ function Verdict({ resource, text }: { resource?: RightsizingResource; text: (n:
       {typeof resource.peak_ratio === "number" && (
         <span className="block-sub">{t("Highest peak {percent} of its limit", { percent: percent(resource.peak_ratio) })}</span>
       )}
+      {typeof resource.suggested === "number" && (
+        <span className="block-sub">{t("Suggested limit {value}", { value: text(resource.suggested) })}</span>
+      )}
     </>
   );
+}
+
+/** A saved limit for the apply dialog: 0 is none. */
+const limitText = (change: LimitChange, value: number) => (value > 0 ? (change.resource === "cpu" ? cpus : mib)(value) : t("No limit"));
+
+/** A pool group's name: the pool, and its runner size when it has one. */
+function groupName(row: RightsizingGroup) {
+  const name = poolName(row.pool ?? row.key);
+  return row.size ? t("{pool}, runner size {size}", { pool: name, size: row.size }) : name;
 }
 
 function RightsizingTab({ params }: { params: URLSearchParams }) {
@@ -223,15 +239,61 @@ function RightsizingTab({ params }: { params: URLSearchParams }) {
   const loaded = useRequest<RightsizingReport>("./api/usage/rightsizing?" + query);
   const data = loaded.data;
   const pool = (data?.group ?? query.get("group")) === "pool";
-  type Group = RightsizingReport["groups"][number];
-  const columns: Column<Group>[] = [
+  // Admins apply a pool group's suggestions through the Settings screen's save (PUT /api/settings): the same role check
+  // and settings.update audit entry. The saved settings say which groups still name a pool or size there is to change.
+  const admin = can("admin") && pool;
+  const settings = useRequest<Settings>(admin ? "./api/settings" : null);
+  const [busy, run, idle] = useBusy<string>();
+  const apply = async (row: RightsizingGroup, button: HTMLElement) => {
+    if (!idle()) return;
+    // Fresh settings, so the dialog shows the limits being replaced and the save carries their revision.
+    const current = await send<Settings>("GET", "./api/settings");
+    if (!current) return;
+    const target = applyTarget(row, current);
+    if (!target) {
+      toast(t("The saved limits changed since this report. Nothing to apply."), { tone: "warning" });
+      settings.reload();
+      return;
+    }
+    const name = poolName(target.pool);
+    const yes = await confirm({
+      title: target.size ? t("Apply the suggestion to runner size {size} of {pool}?", { size: target.size, pool: name })
+        : t("Apply the suggestion to {pool}?", { pool: name }),
+      description: (
+        <>
+          <ul className="limit-changes">
+            {target.changes.map((change) => (
+              <li key={change.resource}>{t(change.resource === "cpu" ? "CPU limit: {from} to {to}" : "Memory limit: {from} to {to}",
+                { from: limitText(change, change.from), to: limitText(change, change.to) })}</li>
+            ))}
+          </ul>
+          <p>{t("Runners started after the save get the new limits. Running runners keep theirs.")}</p>
+        </>
+      ),
+      confirmLabel: t("Apply"),
+      returnFocus: button,
+    });
+    if (!yes) return;
+    await run(row.key, async () => {
+      const saved = await send<Settings>("PUT", "./api/settings", appliedPolicy(current, target), 10000);
+      if (saved === undefined) return;
+      toast(t("Saved the new limits for {group}.", { group: groupName(row) }), { tone: "success" });
+      settings.reload();
+    });
+  };
+  const columns: Column<RightsizingGroup>[] = [
     // The job group key is "owner/repo runner-label" (one label per workflow job).
-    { key: "key", header: t("Group"), sticky: true, width: 220, cell: (row) => pool ? poolName(row.key)
+    { key: "key", header: t("Group"), sticky: true, width: 220, cell: (row) => pool
+      ? <>{poolName(row.pool ?? row.key)}{row.size && <span className="block-sub">{t("Runner size {name}", { name: row.size })}</span>}</>
       : <>{row.key.split(" ")[0]}{row.key.split(" ")[1] && <span className="block-sub font-mono">{row.key.split(" ")[1]}</span>}</> },
     { key: "sampled", header: t("Sampled jobs"), align: "end", cell: (row) => t("{sampled} of {total}", { sampled: number(row.sampled_jobs), total: number(row.jobs) }) },
     { key: "cpu", header: t("CPU"), width: "minmax(180px, 1.5fr)", cell: (row) => <Verdict resource={row.cpu} text={cpus} /> },
     { key: "memory", header: t("Memory"), width: "minmax(180px, 1.5fr)", cell: (row) => <Verdict resource={row.memory} text={mib} /> },
     { key: "oom", header: t("Memory kills"), align: "end", cell: (row) => row.oom_kills ? <StatusBadge status="FAILED" label={number(row.oom_kills)} /> : "0" },
+    ...(admin ? [{ key: "action", header: <span className="sr-only">{t("Actions")}</span>, align: "end", width: 110, cell: (row) => applyTarget(row, settings.data) && (
+      <Button size="sm" variant="secondary" loading={busy === row.key} aria-label={t("Apply the suggestion to {group}", { group: groupName(row) })}
+        onClick={(event) => void apply(row, event.currentTarget)}>{t("Apply")}</Button>
+    ) } as Column<RightsizingGroup>] : []),
   ];
   return (
     <>
@@ -252,7 +314,7 @@ function RightsizingTab({ params }: { params: URLSearchParams }) {
       {data?.truncated && <Notice role="status"><p>{t("Showing the {n} groups with the most jobs.", { n: number(data.groups.length) })}</p></Notice>}
       <DataTable className="rows-3" aria-label={t("CPU and memory right-sizing")} columns={columns} rows={data?.groups ?? []} getRowId={(row) => row.key || "-"}
         loading={loaded.loading && !data} empty={<EmptyState title={t("No finished jobs with resource samples in this range.")} />} />
-      <p className="summary-line">{t("Tight: a peak above 80% of the limit, or a memory kill. Oversized: every peak below 25% of the limit, over at least 3 sampled jobs.")}</p>
+      <p className="summary-line">{t("Tight: a peak above 80% of the limit, or a memory kill. Oversized: every peak below 25% of the limit, over at least 3 sampled jobs.")} {t("A suggested limit puts the highest peak at about 60% of it, and never lowers a tight limit.")}</p>
     </>
   );
 }

@@ -848,7 +848,10 @@ func runRightsizingReport(ctx context.Context, c *apiClient, o *remoteOptions, o
 	for _, g := range report.Groups {
 		key := cell(g.Key)
 		if report.Group == "pool" {
-			key = poolLabel(g.Key)
+			key = poolLabel(cmp.Or(g.Pool, g.Key))
+			if g.Size != "" {
+				key += "/" + cell(g.Size)
+			}
 		}
 		fmt.Fprintf(table, "%s\t%d\t%d\t%d\t%s\t%s\n", key, g.Jobs, g.SampledJobs, g.OOMKills, rightsizingCells(g.CPU), rightsizingCells(g.Memory))
 	}
@@ -873,6 +876,9 @@ func rightsizingCells(r *rightsizingResource) string {
 	verdict := cell(r.Verdict)
 	if r.PeakRatio != nil {
 		verdict += fmt.Sprintf(" (%.0f%%)", *r.PeakRatio*100)
+	}
+	if r.Suggested != nil {
+		verdict += " -> " + remoteNumber(*r.Suggested)
 	}
 	return remoteNumber(r.PeakMax) + "\t" + limit + "\t" + verdict
 }

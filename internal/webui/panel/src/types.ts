@@ -60,6 +60,8 @@ export interface Job {
   runner_host?: string;
   runner_label?: string;
   runner_os?: string;
+  /** The size__SIZE__ selector, when worker pools are configured. */
+  runner_size?: string;
   runner_image?: string;
   workflow_name?: string;
   url?: string;
@@ -111,6 +113,7 @@ export interface HistoryJob {
   host?: string;
   runner_label?: string;
   runner_os?: string;
+  runner_size?: string;
   url?: string;
   queued_at?: string;
   started_at?: string;
@@ -184,13 +187,27 @@ export interface RightsizingResource {
   peak_max: number;
   peak_ratio?: number;
   verdict: string; // tight, oversized, ok, too_few_jobs, unlimited
+  /** For a tight or oversized limit, a limit that fits the peaks: cores in steps of 0.25 or MiB in steps of 256. */
+  suggested?: number;
+}
+
+export interface RightsizingGroup {
+  key: string;
+  /** For the pool group: the worker pool (absent without worker pools) and the runner size jobs selected, if any. */
+  pool?: string;
+  size?: string;
+  jobs: number;
+  sampled_jobs: number;
+  oom_kills: number;
+  cpu?: RightsizingResource;
+  memory?: RightsizingResource;
 }
 
 export interface RightsizingReport {
   group: string;
   days: number;
   truncated?: boolean;
-  groups: { key: string; jobs: number; sampled_jobs: number; oom_kills: number; cpu?: RightsizingResource; memory?: RightsizingResource }[];
+  groups: RightsizingGroup[];
 }
 
 /** GET /api/hosts/resources (panel_resources.go). */

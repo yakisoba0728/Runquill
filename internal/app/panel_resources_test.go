@@ -59,6 +59,23 @@ func TestHostResourcesExplainWhatTheManagerCannotRead(t *testing.T) {
 		t.Fatalf("agent %+v %+v", agent, agent.Reserved)
 	}
 
+	// A leased runner of a job's runner size counts that size's limits; the other runners count the pool's.
+	panel.snapshot.Fleet.pools = workerPools{"default": {CPUs: 2, MemoryMiB: 4096, Sizes: map[string]runnerSize{"large": {CPUs: 6}}}}
+	panel.snapshot.Fleet.Jobs = []statusJob{
+		{ID: 1, Runner: "r1", RunnerHost: "local", Pool: "default", RunnerSize: "large"},
+		{ID: 2, Runner: "r2", RunnerHost: "local", Pool: "default"},
+		{ID: 3, Runner: "r3", RunnerHost: "local", Pool: "default", RunnerSize: "huge", PoolError: "no runner size"},
+		{ID: 4, RunnerHost: "local", Pool: "default", RunnerSize: "large"},
+	}
+	local = readResources(t, panel, "").Hosts[0]
+	if *local.Reserved != (hostReservation{Runners: 3, RunnerCPUs: 2, RunnerMemoryBytes: 4 << 30, CPUs: 10, MemoryBytes: 12 << 30}) {
+		t.Fatalf("sized %+v", local.Reserved)
+	}
+	if shares := panel.metricReservations(panel.snapshot.Fleet); shares["local"].cpu != 10.0/8 {
+		t.Fatalf("sized reservation share %+v", shares)
+	}
+	panel.snapshot.Fleet.Jobs = nil
+
 	// The elastic loop's sample replaces the pool's limits with the runners' current ones and adds usage.
 	panel.elastic = newElasticState(elasticConfig{Mode: elasticObserve})
 	panel.elastic.observe(elasticHost{Name: "local", Runners: []elasticRunner{

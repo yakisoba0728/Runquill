@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 
@@ -18,7 +19,15 @@ const (
 	// defaultRunnerPidsLimit keeps a fork bomb in one job from using up the host's process IDs.
 	defaultRunnerPidsLimit = 16384
 	maxRunnerPidsLimit     = 1 << 22 // the kernel's highest pid_max
+	maxRunnerSizes         = 16
 )
+
+// runnerSize is a named runner size of a pool, which a job selects with size__SIZE__ in its label. A zero
+// field keeps the pool's own value, so a size changes only what it sets.
+type runnerSize struct {
+	CPUs      float64 `json:"cpus,omitempty"`
+	MemoryMiB int64   `json:"memory_mib,omitempty"`
+}
 
 type workerPool struct {
 	Hosts        []string `json:"hosts"`
@@ -52,6 +61,9 @@ type workerPool struct {
 	KeepFailedMinutes int `json:"keep_failed_minutes,omitempty"`
 	// KeepFailedMax caps the failed runners kept on each host of the pool; 0 uses defaultKeepFailedMax.
 	KeepFailedMax int `json:"keep_failed_max,omitempty"`
+	// Sizes are the runner sizes jobs in this pool may select instead of CPUs and MemoryMiB. A runner of
+	// any size takes one slot.
+	Sizes map[string]runnerSize `json:"sizes,omitempty"`
 
 	schedule *warmSchedule // WarmSchedule once configurePools has checked it
 }
@@ -82,7 +94,7 @@ func (f *dockerFleet) configurePools(raw string) (workerPools, error) {
 		if !route.ValidPoolName(name) || name != defaultWorkerPool && len(pool.Hosts) == 0 {
 			return nil, fmt.Errorf("invalid worker pool %q: named pools require at least one Docker host", name)
 		}
-		if pool.CPUs < 0 || pool.CPUs > 1_000_000 || pool.CPUs > 0 && pool.CPUs < 0.01 {
+		if !validCPUs(pool.CPUs) {
 			return nil, fmt.Errorf("worker pool %q: cpus must be zero or between 0.01 and 1000000", name)
 		}
 		if rounded := ceilCPU(pool.CPUs); rounded != pool.CPUs {
@@ -93,8 +105,18 @@ func (f *dockerFleet) configurePools(raw string) (workerPools, error) {
 			pool.CPUs = rounded
 			pools[name] = pool
 		}
-		if pool.MemoryMiB < 0 || pool.MemoryMiB > (1<<63-1)>>20 || pool.MemoryMiB > 0 && pool.MemoryMiB < 6 {
+		for size, limits := range pool.Sizes {
+			if rounded := ceilCPU(limits.CPUs); validCPUs(limits.CPUs) && rounded != limits.CPUs {
+				slog.Warn("rounding runner size cpus up to two decimal places", "pool", name, "size", size, "cpus", limits.CPUs, "rounded", rounded)
+				limits.CPUs = rounded
+				pool.Sizes[size] = limits
+			}
+		}
+		if !validMemoryMiB(pool.MemoryMiB) {
 			return nil, fmt.Errorf("worker pool %q: memory_mib must be zero or at least 6 MiB, within a 64-bit byte count", name)
+		}
+		if err := checkRunnerSizes(name, pool.Sizes); err != nil {
+			return nil, err
 		}
 		if !validPidsLimit(pool.PidsLimit) {
 			return nil, fmt.Errorf("worker pool %q: pids_limit must be -1, 0 or between 1 and %d", name, maxRunnerPidsLimit)
@@ -156,7 +178,7 @@ func (f *dockerFleet) configurePools(raw string) (workerPools, error) {
 			host.pool = defaultWorkerPool
 		}
 		pool := pools[host.pool]
-		host.cpus, host.memoryMiB, host.pidsLimit = pool.CPUs, pool.MemoryMiB, pool.PidsLimit
+		host.cpus, host.memoryMiB, host.pidsLimit, host.sizes = pool.CPUs, pool.MemoryMiB, pool.PidsLimit, pool.Sizes
 		host.unprivileged, host.cache, host.runtime = pool.Privileged != nil && !*pool.Privileged, pool.Cache, pool.Runtime
 		if pool.Image != "" {
 			host.image = pool.Image
@@ -175,6 +197,84 @@ func (f *dockerFleet) configurePools(raw string) (workerPools, error) {
 
 func validPidsLimit(limit int64) bool {
 	return limit >= -1 && limit <= maxRunnerPidsLimit
+}
+
+func validCPUs(cpus float64) bool {
+	return cpus >= 0 && cpus <= 1_000_000 && (cpus == 0 || cpus >= 0.01)
+}
+
+func validMemoryMiB(memory int64) bool {
+	return memory >= 0 && memory <= (1<<63-1)>>20 && (memory == 0 || memory >= 6)
+}
+
+// checkRunnerSizes validates a pool's sizes; an empty map is dropped on save, like an absent one.
+func checkRunnerSizes(pool string, sizes map[string]runnerSize) error {
+	if len(sizes) > maxRunnerSizes {
+		return fmt.Errorf("worker pool %q may define at most %d runner sizes", pool, maxRunnerSizes)
+	}
+	for _, name := range slices.Sorted(maps.Keys(sizes)) {
+		size := sizes[name]
+		switch {
+		case !route.ValidSizeName(name):
+			return fmt.Errorf("worker pool %q: invalid runner size name %q (use 1 to 32 lowercase letters, digits or hyphens)", pool, name)
+		case !validCPUs(size.CPUs):
+			return fmt.Errorf("worker pool %q: runner size %q: cpus must be zero or between 0.01 and 1000000", pool, name)
+		case !validMemoryMiB(size.MemoryMiB):
+			return fmt.Errorf("worker pool %q: runner size %q: memory_mib must be zero or at least 6 MiB, within a 64-bit byte count", pool, name)
+		case size.CPUs == 0 && size.MemoryMiB == 0:
+			return fmt.Errorf("worker pool %q: runner size %q must set cpus or memory_mib", pool, name)
+		}
+	}
+	return nil
+}
+
+// runnerLimits are the CPU and memory limits one runner gets: its pool's, or those of the size its job
+// selects. Size is "" for the pool's own limits.
+type runnerLimits struct {
+	Size      string
+	CPUs      float64
+	MemoryMiB int64
+}
+
+// limits resolves a size of the pool; an unknown or empty size gives the pool's own limits.
+func (p workerPool) limits(size string) runnerLimits {
+	limits := runnerLimits{CPUs: p.CPUs, MemoryMiB: p.MemoryMiB}
+	selected, ok := p.Sizes[size]
+	if !ok {
+		return limits
+	}
+	limits.Size = size
+	if selected.CPUs != 0 {
+		limits.CPUs = selected.CPUs
+	}
+	if selected.MemoryMiB != 0 {
+		limits.MemoryMiB = selected.MemoryMiB
+	}
+	return limits
+}
+
+// jobLimits is the runner size and limits of a job whose pool forJob accepted. Without worker pools,
+// such as on Kubernetes, a size selector is ignored like a pool selector.
+func (p workerPools) jobLimits(j job, pool string) runnerLimits {
+	if p == nil {
+		return runnerLimits{}
+	}
+	size, _ := routeSize(j.route)
+	return p[pool].limits(size)
+}
+
+// routeSize returns the size__SIZE__ selector of a stored route, or "" when it selects none. A malformed
+// pool or OS selector hides it; forJob and the runner image selection report those.
+func routeSize(label string) (string, error) {
+	parts := strings.SplitN(label, "-", 4)
+	if len(parts) != 4 {
+		return "", nil
+	}
+	selected, err := route.Select(parts[3])
+	if errors.Is(err, route.ErrInvalidSize) {
+		return "", err
+	}
+	return selected.Size, nil
 }
 
 func (p workerPools) forJob(j job) (string, error) {
@@ -198,6 +298,13 @@ func (p workerPools) forJob(j job) (string, error) {
 	}
 	if !pool.allows(j.repository) {
 		return name, fmt.Errorf("repository %s is not allowed to use worker pool %q", j.repository, name)
+	}
+	size, err := routeSize(j.route)
+	if err != nil {
+		return name, err
+	}
+	if _, found := pool.Sizes[size]; size != "" && !found {
+		return name, fmt.Errorf("worker pool %q has no runner size %q", name, size)
 	}
 	return name, nil
 }

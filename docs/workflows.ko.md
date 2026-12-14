@@ -59,6 +59,16 @@ runs-on: ${{ format('runquill-{0}-{1}-os__ubuntu2204__build', github.run_id, git
 
 이름은 러너 이미지 목록에서 찾습니다. 릴리스 빌드에는 게시된 변형이 모두 들어 있고, `RUNQUILL_RUNNER_IMAGES`로 항목을 추가하거나 바꿀 수 있습니다. Runquill은 작업마다 고유한 라벨로 러너와 작업을 짝지으므로 `runs-on: ubuntu-22.04`처럼 GitHub 호스팅 라벨만 쓰는 방식은 지원하지 않습니다. [러너 이미지](runner-images.ko.md)
 
+### 러너 크기 선택
+
+작업의 풀에 [러너 크기](workers.ko.md#작업마다-더-크거나-작은-러너-쓰기)가 정의되어 있으면 풀과 OS 선택자 뒤에 `size__NAME__`을 넣어 고릅니다. 크기를 고르면 같은 풀 안에서 CPU와 메모리 한도가 다른 러너를 받습니다. 지정하지 않은 작업은 풀의 한도로 실행됩니다.
+
+```yaml
+runs-on: ${{ format('runquill-{0}-{1}-pool__build__os__ubuntu2204__size__large__compile', github.run_id, github.run_attempt) }}
+```
+
+선택자는 `pool__`, `os__`, `size__` 순서로 씁니다. 다른 위치의 선택자는 작업 이름의 일부로 읽혀 아무것도 고르지 않으며, `runquill workflow check`가 이를 알려 줍니다. 워커 풀이 없을 때와 K3s에서는 `size__NAME__`이 아무것도 고르지 않습니다.
+
 ### 다음 작업에서 Docker 빌드 레이어 재사용
 
 루트에 `Dockerfile`이 있는 저장소의 `.github/workflows/`에 [빌드 캐시 예제](../examples/runquill-build-cache.yml)를 복사합니다. 기본 브랜치의 커밋을 빌드하고, 같은 작업의 이후 단계에서 결과 이미지를 사용할 수 있습니다. 새 러너는 GitHub Actions 캐시에서 이전 빌드의 레이어를 복원할 수 있습니다. 이미지마다 `scope`를 하나씩 정해 캐시 입력과 출력 양쪽에 같은 값을 쓰세요. 캐시 저장에 실패해도 빌드 결과를 사용할 수 있습니다. [Docker GitHub Actions 캐시](https://docs.docker.com/build/cache/backends/gha/)

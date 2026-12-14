@@ -123,9 +123,9 @@ func (d docker) warmRunners(ctx context.Context) ([]warmRunner, error) {
 }
 
 // handoff gives a job's JIT config to an idle warm runner on d, renamed to the job's runner name. It
-// reports false when none is ready. A job that needs another image retires one warm runner instead,
-// so the cold runner takes its slot.
-func (f *dockerFleet) handoff(ctx context.Context, d docker, name, jit string, otherImage bool) (bool, error) {
+// reports false when none is ready. A job that needs another image or runner size (cold) retires one
+// warm runner instead, so the cold runner takes its slot.
+func (f *dockerFleet) handoff(ctx context.Context, d docker, name, jit string, cold bool) (bool, error) {
 	plan, key, err := d.warmPlan(ctx)
 	if err != nil {
 		return false, err
@@ -139,7 +139,7 @@ func (f *dockerFleet) handoff(ctx context.Context, d docker, name, jit string, o
 		if !d.usableWarm(w, key, now) {
 			continue
 		}
-		if otherImage {
+		if cold {
 			if err := d.remove(ctx, w.name); err != nil {
 				return false, fmt.Errorf("retire warm runner %s: %w", w.name, err)
 			}

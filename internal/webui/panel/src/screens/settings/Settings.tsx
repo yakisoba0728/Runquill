@@ -14,12 +14,12 @@ import { AdminTabs } from "../admin/parts";
 import { confirm } from "../../dialogs";
 import { fill, t } from "../../i18n";
 import { useLeaveGuard } from "../../router";
-import { draftOf, listChanges, maxKeepFailedMinutes, maxKeepFailedPerHost, maxPidsLimit, settingsBody, type Draft, type Pool, type Settings, type WindowRow, type Worker } from "./draft";
+import { draftOf, listChanges, maxKeepFailedMinutes, maxKeepFailedPerHost, maxPidsLimit, maxRunnerSizes, settingsBody, type Draft, type Pool, type Settings, type SizeRow, type WindowRow, type Worker } from "./draft";
 
 let added = 0;
 const newKey = () => "new" + ++added;
 const blankPool = (): Pool => ({
-  key: newKey(), name: "", cpus: "", memory: "", pids: "", warm: "", warmIdle: "", timezone: "", schedule: [], image: "", images: "", hosts: "",
+  key: newKey(), name: "", cpus: "", memory: "", pids: "", warm: "", warmIdle: "", timezone: "", schedule: [], sizes: [], image: "", images: "", hosts: "",
   restrict: false, repositories: "", privileged: true, cache: false, runtime: "", keepFailed: "", keepFailedMax: "", original: {},
 });
 
@@ -124,6 +124,15 @@ export default function SettingsScreen() {
     const next = pool.schedule[i + 1] ?? pool.schedule[i - 1];
     setPool(pool.key, { schedule: pool.schedule.filter((w) => w.key !== entry.key) });
     focusLater(next ? `[data-entry="s-${next.key}"] input` : `#add-window-${pool.key}`);
+  };
+
+  const setSize = (pool: string, key: string, patch: Partial<SizeRow>) => setPools((list) => list.map((p) => (p.key !== pool ? p
+    : { ...p, sizes: p.sizes.map((z) => (z.key === key ? { ...z, ...patch } : z)) })));
+  const removeSize = (pool: Pool, entry: SizeRow) => {
+    const i = pool.sizes.findIndex((z) => z.key === entry.key);
+    const next = pool.sizes[i + 1] ?? pool.sizes[i - 1];
+    setPool(pool.key, { sizes: pool.sizes.filter((z) => z.key !== entry.key) });
+    focusLater(next ? `[data-entry="z-${next.key}"] input` : `#add-size-${pool.key}`);
   };
 
   // Removing asks first when the entry has a name, then moves focus to the next entry, the previous one, or the add button.
@@ -289,6 +298,40 @@ export default function SettingsScreen() {
                               setPool(pool.key, { schedule: [...pool.schedule, entry] });
                               focusLater(`[data-entry="s-${entry.key}"] input`);
                             }}>{t("Add window")}</Button>
+                          </div>
+                        </Fieldset>
+                        <Fieldset className="span-all runner-sizes" legend={t("Runner sizes")} description={t(
+                          "Jobs in this pool can pick a size with size__NAME__ in their label, after any pool__ and os__ selectors. A size replaces the pool's CPU and memory limits, and an empty field keeps the pool's. Every runner takes one slot whatever its size, so keep the largest size within what each worker can hold.")}>
+                          {pool.sizes.length > 0 && (
+                            <ul className="entry-list">
+                              {pool.sizes.map((entry, i) => (
+                                <li key={entry.key} className="worker-row size-row" data-entry={"z-" + entry.key}>
+                                  <Field label={t("Size name")} required>
+                                    <Input className="font-mono" pattern="[a-z0-9][a-z0-9\-]{0,31}" required spellCheck={false} autoComplete="off" value={entry.name}
+                                      onChange={(event) => setSize(pool.key, entry.key, { name: event.currentTarget.value })} />
+                                  </Field>
+                                  <Field label={t("CPU limit")}>
+                                    <Input type="number" min={0.01} step="any" placeholder={pool.cpus || t("No limit")} value={entry.cpus}
+                                      onChange={(event) => setSize(pool.key, entry.key, { cpus: event.currentTarget.value })} />
+                                  </Field>
+                                  <Field label={t("Memory limit (MiB)")}>
+                                    <Input type="number" min={6} placeholder={pool.memory || t("No limit")} value={entry.memory}
+                                      onChange={(event) => setSize(pool.key, entry.key, { memory: event.currentTarget.value })} />
+                                  </Field>
+                                  <Button type="button" variant="secondary" size="sm"
+                                    aria-label={t("Remove runner size {n} of {name}", { n: entry.name.trim() || i + 1, name: pool.name || t("New pool") })}
+                                    onClick={() => removeSize(pool, entry)}>{t("Remove")}</Button>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          <div>
+                            <Button id={"add-size-" + pool.key} type="button" variant="secondary" size="sm" disabled={pool.sizes.length >= maxRunnerSizes}
+                              onClick={() => {
+                                const entry = { key: newKey(), name: "", cpus: "", memory: "" };
+                                setPool(pool.key, { sizes: [...pool.sizes, entry] });
+                                focusLater(`[data-entry="z-${entry.key}"] input`);
+                              }}>{t("Add size")}</Button>
                           </div>
                         </Fieldset>
                         <Field label={t("Pool runner image")} className="span-all">

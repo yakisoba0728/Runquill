@@ -219,6 +219,7 @@ type statusJob struct {
 	Pool          string           `json:"pool,omitempty"`
 	PoolError     string           `json:"pool_error,omitempty"`
 	RunnerOS      string           `json:"runner_os,omitempty"`    // the os__NAME__ selector in the label
+	RunnerSize    string           `json:"runner_size,omitempty"`  // the size__SIZE__ selector, when worker pools are configured
 	RunnerImage   string           `json:"runner_image,omitempty"` // the image the job's runner starts from
 	WorkflowName  string           `json:"workflow_name,omitempty"`
 	URL           string           `json:"url,omitempty"`

@@ -53,6 +53,29 @@ func runnerCacheRepository(ctx context.Context) (int64, error) {
 	return id, nil
 }
 
+// A runner started with a job's runner size carries the size and its limits as labels, so the elastic
+// loop keeps that runner's own guarantee instead of its pool's.
+const (
+	runnerSizeLabel   = "io.runquill.size"
+	runnerCPUsLabel   = "io.runquill.cpus"
+	runnerMemoryLabel = "io.runquill.memory_mib"
+)
+
+type runnerLimitsKey struct{}
+
+// withRunnerLimits starts a runner with the limits of its job's runner size instead of its host's pool limits.
+func withRunnerLimits(ctx context.Context, limits runnerLimits) context.Context {
+	if limits.Size == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, runnerLimitsKey{}, limits)
+}
+
+func runnerLimitsFrom(ctx context.Context) (runnerLimits, bool) {
+	limits, ok := ctx.Value(runnerLimitsKey{}).(runnerLimits)
+	return limits, ok
+}
+
 type scratchCacheKey struct{}
 
 // withScratchCache gives a runner of a cache-enabled pool an empty cache that is removed with it,
@@ -126,6 +149,10 @@ type docker struct {
 	runtime string
 	// keepFailed is the pool's keep_failed_minutes and keep_failed_max; the zero value removes every runner.
 	keepFailed keepFailedPolicy
+	// size is the runner size whose limits replaced the pool's cpus and memoryMiB for one start.
+	size string
+	// sizes are the pool's runner sizes, which doctor checks against the host.
+	sizes map[string]runnerSize
 }
 
 func (d docker) command(ctx context.Context, input []byte, args ...string) (string, error) {
@@ -254,6 +281,10 @@ func (d docker) createPlan(engine *containerEngine, name, cacheVolume, toolVolum
 			// Only the DinD entrypoint starts a dockerd that reads it; older images ignore it.
 			args = append(args, "--env", "RUNQUILL_REGISTRY_MIRROR="+d.mirror)
 		}
+	}
+	if d.size != "" {
+		args = append(args, "--label", runnerSizeLabel+"="+d.size, "--label", runnerCPUsLabel+"="+strconv.FormatFloat(d.cpus, 'f', -1, 64),
+			"--label", runnerMemoryLabel+"="+strconv.FormatInt(d.memoryMiB, 10))
 	}
 	if d.cpus != 0 {
 		args = append(args, "--cpus", strconv.FormatFloat(d.cpus, 'f', -1, 64))

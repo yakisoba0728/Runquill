@@ -69,6 +69,36 @@ describe("settings draft", () => {
     expect(pool).not.toHaveProperty("warm_timezone");
   });
 
+  it("round-trips runner sizes, keeps their unknown fields and drops an empty list", () => {
+    const loaded = settings();
+    loaded.policy.worker_pools!.build.sizes = { large: { cpus: 8, memory_mib: 16384 }, lean: { memory_mib: 1024, note: "kept" } };
+    const draft = draftOf(loaded);
+    expect(draft.pools[0].sizes.map(({ name, cpus, memory }) => [name, cpus, memory])).toEqual([["large", "8", "16384"], ["lean", "", "1024"]]);
+    expect(draft.pools[1].sizes).toEqual([]);
+    expect(listChanges(draft.pools, draftOf(loaded).pools)).toBe(0);
+    let pool = JSON.parse(JSON.stringify(settingsBody(draft).worker_pools.build));
+    expect(pool.sizes).toEqual({ large: { cpus: 8, memory_mib: 16384 }, lean: { memory_mib: 1024, note: "kept" } });
+    expect(JSON.parse(JSON.stringify(settingsBody(draft).worker_pools.lint))).not.toHaveProperty("sizes");
+
+    const edited = draftOf(loaded);
+    edited.pools[0].sizes[0] = { ...edited.pools[0].sizes[0], name: " huge ", cpus: "16" };
+    expect(listChanges(draft.pools, edited.pools)).toBe(1);
+    pool = JSON.parse(JSON.stringify(settingsBody(edited).worker_pools.build));
+    expect(pool.sizes.huge).toEqual({ cpus: 16, memory_mib: 16384 });
+
+    for (const [patch, message] of [
+      [{ name: "Large" }, "Pool build: Large is not a runner size name. Use 1 to 32 lowercase letters, digits or hyphens."],
+      [{ name: "lean" }, "Pool build: use a different name for each runner size."],
+      [{ cpus: "", memory: "0" }, "Pool build: runner size large needs a CPU or memory limit."],
+    ] as const) {
+      const bad = draftOf(loaded);
+      bad.pools[0].sizes[0] = { ...bad.pools[0].sizes[0], ...patch };
+      expect(() => settingsBody(bad)).toThrow(message);
+    }
+    Object.assign(edited.pools[0], { sizes: [] });
+    expect(JSON.parse(JSON.stringify(settingsBody(edited).worker_pools.build))).not.toHaveProperty("sizes");
+  });
+
   it("keeps the privileged default absent and writes a change", () => {
     const draft = draftOf(settings());
     draft.pools[0].privileged = false;

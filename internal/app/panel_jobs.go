@@ -27,6 +27,7 @@ type panelHistoryJob struct {
 	RunnerLabel string `json:"runner_label"`
 	Pool        string `json:"pool,omitempty"`
 	RunnerOS    string `json:"runner_os,omitempty"`
+	RunnerSize  string `json:"runner_size,omitempty"`
 	Host        string `json:"host,omitempty"`
 	Outcome     string `json:"outcome"`
 	Failure     string `json:"failure,omitempty"`
@@ -277,7 +278,12 @@ func readPanelJob(ctx context.Context, db *sql.DB, id int64, pools workerPools, 
 func panelHistoryRow(j job, cleanedAt int64, pools workerPools, now time.Time) panelHistoryJob {
 	pool, _ := pools.forJob(j)
 	osName, _ := routeOS(j.route)
-	row := panelHistoryJob{ID: j.id, Repository: j.repository, RunnerLabel: j.route, Pool: pool, RunnerOS: osName, Host: j.runnerHost,
+	var size string
+	if pools != nil {
+		// Without worker pools a size selector is ignored, so there is no size to show.
+		size, _ = routeSize(j.route)
+	}
+	row := panelHistoryJob{ID: j.id, Repository: j.repository, RunnerLabel: j.route, Pool: pool, RunnerOS: osName, RunnerSize: size, Host: j.runnerHost,
 		URL: jobURL(j), StartedAt: statusTime(j.githubStartedAt), CleanedAt: statusTime(cleanedAt), Timing: jobTiming(j, now),
 		GitHubConclusion: j.conclusion, WorkflowName: j.workflowName, HeadBranch: j.headBranch}
 	queuedAt := j.discoveredAt

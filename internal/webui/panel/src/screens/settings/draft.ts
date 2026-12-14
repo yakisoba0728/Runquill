@@ -25,7 +25,24 @@ export interface WorkerPool {
   keep_failed_minutes?: number;
   /** Kept failed runners per host; absent or 0 means 2. */
   keep_failed_max?: number;
+  /** Runner sizes jobs select with size__NAME__; a field a size leaves out keeps the pool's value. */
+  sizes?: Record<string, RunnerSize> | null;
   [field: string]: unknown;
+}
+
+/** One runner size (worker_pools.go runnerSize): absent or 0 keeps the pool's own limit. */
+export interface RunnerSize {
+  cpus?: number;
+  memory_mib?: number;
+  [field: string]: unknown;
+}
+
+/** A runner size as typed. */
+export interface SizeRow {
+  key: string;
+  name: string;
+  cpus: string;
+  memory: string;
 }
 
 /** One warm_schedule window (warm_schedule.go): days such as mon-fri, HH:MM times, the warm count per host. */
@@ -80,6 +97,7 @@ export interface Pool {
   /** The warm_schedule time zone as typed: empty means UTC. */
   timezone: string;
   schedule: WindowRow[];
+  sizes: SizeRow[];
   image: string;
   /** Comma-separated, as typed. */
   images: string;
@@ -133,6 +151,9 @@ export function draftOf({ policy }: Settings): Draft {
       timezone: pool.warm_timezone ?? "",
       schedule: (pool.warm_schedule ?? []).map((window, j) => ({
         key: "s" + j, days: window.days ?? "", from: window.from, to: window.to, warm: String(window.warm ?? 0),
+      })),
+      sizes: Object.entries(pool.sizes ?? {}).map(([size, limits], j) => ({
+        key: "z" + j, name: size, cpus: text(limits.cpus), memory: text(limits.memory_mib),
       })),
       image: pool.image ?? "",
       images: (pool.images ?? []).join(", "),
@@ -203,6 +224,29 @@ function warmSchedule(row: Pool): WarmWindow[] | undefined {
   });
 }
 
+// Runner size names follow pool names (route.ValidSizeName), and a pool has at most maxRunnerSizes.
+export const runnerSizeName = /^[a-z0-9][a-z0-9-]{0,31}$/;
+export const maxRunnerSizes = 16;
+
+/** The pool's sizes; absent when it has none. Each size keeps the fields this editor does not show. */
+function runnerSizes(row: Pool): Record<string, RunnerSize> | undefined {
+  if (!row.sizes.length) return undefined;
+  if (row.sizes.length > maxRunnerSizes) throw new Error(t("Pool {pool} may define at most {n} runner sizes.", { pool: row.name, n: maxRunnerSizes }));
+  const sizes: Record<string, RunnerSize> = {};
+  for (const size of row.sizes) {
+    const name = size.name.trim();
+    if (!runnerSizeName.test(name)) {
+      throw new Error(t("Pool {pool}: {name} is not a runner size name. Use 1 to 32 lowercase letters, digits or hyphens.", { pool: row.name, name }));
+    }
+    if (Object.hasOwn(sizes, name)) throw new Error(t("Pool {pool}: use a different name for each runner size.", { pool: row.name }));
+    const cpus = Number(size.cpus) || undefined;
+    const memory = Number(size.memory) || undefined;
+    if (!cpus && !memory) throw new Error(t("Pool {pool}: runner size {name} needs a CPU or memory limit.", { pool: row.name, name }));
+    sizes[name] = { ...row.original.sizes?.[name], cpus, memory_mib: memory };
+  }
+  return sizes;
+}
+
 /** The PUT /api/settings body (v1 settings.js); throws an Error with a translated message for a problem it can see. */
 export function settingsBody({ revision, fleet, workers, pools }: Draft) {
   const rows = pools.map((pool) => ({ ...pool, name: pool.name.trim() }));
@@ -234,6 +278,7 @@ export function settingsBody({ revision, fleet, workers, pools }: Draft) {
       keep_failed_minutes: Number(row.keepFailed) || undefined,
       keep_failed_max: Number(row.keepFailedMax) || undefined,
       images: poolImages(row.images, row.name),
+      sizes: runnerSizes(row),
     }])),
   };
 }

@@ -30,7 +30,7 @@ runquill jobs list --token-file ~/.config/runquill/token --outcome failed --sinc
 | `hosts list` | `fleet:read` | 호스트별 상태, 정비 상태, 슬롯입니다. |
 | `pools list` | `fleet:read` | 호스트를 풀별로 요약합니다. |
 | `usage [--group day\|repository\|pool\|host] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--repo OWNER/NAME]` | `fleet:read` | 그룹별 끝난 작업 수, Runquill 실패, GitHub 성공과 실패, 러너 사용 시간, 평균 대기 시간과 `(total)` 행입니다. [비용 단가](panel.ko.md#사용량-비용)를 설정하면 `COST_USD`처럼 통화 코드가 붙은 `COST_`, `GITHUB_COST_`, `SAVINGS_` 열도 나옵니다. `*`가 붙은 금액은 단가가 없는 풀의 시간을 뺀 값이고, `-`는 알 수 없는 값입니다. 범위는 UTC 날짜 단위이며 기본값은 최근 30일, 최대 400일입니다. |
-| `usage --rightsizing [--group pool\|job] [--days 1-7]` | `fleet:read` | 풀별로, 또는 저장소와 러너 라벨별로 [자원이 기록된](elastic-limits.ko.md#작업-자원) 작업 수, 메모리 부족 종료 수, 한도 대비 CPU와 메모리 최고값과 `tight`나 `oversized` 같은 판정입니다. 기본값은 최근 7일 동안 끝난 작업입니다. |
+| `usage --rightsizing [--group pool\|job] [--days 1-7]` | `fleet:read` | 풀별로, 또는 저장소와 러너 라벨별로 [자원이 기록된](elastic-limits.ko.md#작업-자원) 작업 수, 메모리 부족 종료 수, 한도 대비 CPU와 메모리 최고값과 `tight`나 `oversized` 같은 판정이며, 판정 뒤에 `->`와 제안 한도를 붙입니다. 러너 크기는 `POOL/SIZE`로 표시합니다. 기본값은 최근 7일 동안 끝난 작업입니다. |
 | `elastic` | `fleet:read` | [탄력적 한도](elastic-limits.ko.md)의 모드, 호스트별 여유분, 러너 한도, 최근 크기 조정 결정 20개입니다. |
 | `hosts cordon HOST`, `hosts uncordon HOST` | `hosts:write` | `hosts list`에 나온 호스트의 새 작업 배정을 멈추거나 재개합니다. |
 | `jobs cancel JOB_ID`, `jobs retry JOB_ID` | `jobs:write` | 러너 없이 대기 중인 작업을 실패 처리하거나 재시도 대기 시간을 없앱니다. |

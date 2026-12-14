@@ -819,7 +819,8 @@ func (s *scheduler) launch(ctx context.Context, j job, host, pool string, now ti
 		return true, err
 	}
 	if current == queued {
-		start := withRunnerRepository(ctx, j.repositoryID)
+		limits := s.pools.jobLimits(j, pool)
+		start := withRunnerLimits(withRunnerRepository(ctx, j.repositoryID), limits)
 		if scratch {
 			start = withScratchCache(start)
 		}
@@ -830,7 +831,8 @@ func (s *scheduler) launch(ctx context.Context, j job, host, pool string, now ti
 		if s.metrics != nil {
 			s.metrics.starts.Add(1)
 		}
-		slog.Info("runner started", "runner", name, "runner_host", host, "repository", j.repository, "job", j.id, "scratch_cache", scratch)
+		slog.Info("runner started", "runner", name, "runner_host", host, "repository", j.repository, "job", j.id, "scratch_cache", scratch,
+			"runner_size", limits.Size)
 		_, err = s.queue.ExecContext(ctx, `UPDATE jobs SET retry_at = 0, retry_reason = '', runner_launch_ms = ?
             WHERE job_id = ? AND runner_name = ?`, runnerLaunch, j.id, name)
 		return true, err

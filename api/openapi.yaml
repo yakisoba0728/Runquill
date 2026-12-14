@@ -256,6 +256,9 @@ components:
         runner_os:
           type: string
           description: OS NAME the runner label selects with os__NAME__ (for example ubuntu2204), when it selects one.
+        runner_size:
+          type: string
+          description: Runner size the runner label selects with size__SIZE__, when it selects one and worker pools are configured.
         host:
           type: string
         outcome:
@@ -356,13 +359,22 @@ components:
           type: string
           enum: [oversized, tight, ok, too_few_jobs, unlimited]
           description: oversized when at least 3 jobs were sampled and peak_ratio is below 0.25; tight when peak_ratio is above 0.8 or, for memory, a runner was killed for memory.
+        suggested:
+          type: number
+          description: For a tight or oversized limit, a limit that puts the largest peak near 60% of it, in cores in steps of 0.25 or MiB in steps of 256. A tight limit grows by at least half and an oversized one never grows. Absent when the verdict needs no change, there is no limit or the suggestion equals it.
     RightsizingGroup:
       type: object
       required: [key, jobs, sampled_jobs, oom_kills]
       properties:
         key:
           type: string
-          description: The worker pool (empty for the default pool), or the lowercase owner/name and runner label separated by a space.
+          description: The worker pool (empty when no worker pools are configured), the pool and a runner size separated by a space, or the lowercase owner/name and runner label separated by a space.
+        pool:
+          type: string
+          description: For the pool group, the worker pool; absent when no worker pools are configured.
+        size:
+          type: string
+          description: For the pool group, the runner size the jobs selected with size__SIZE__; absent for runners with the pool's own limits.
         jobs:
           type: integer
           format: int64
@@ -637,6 +649,9 @@ components:
         runner_os:
           type: string
           description: OS NAME the runner label selects with os__NAME__ (for example ubuntu2204), when it selects one.
+        runner_size:
+          type: string
+          description: Runner size the runner label selects with size__SIZE__, when it selects one and worker pools are configured.
         runner_image:
           type: string
           description: Runner image the job's runner starts from, resolved from the current settings.
@@ -916,6 +931,24 @@ components:
           minimum: 0
           maximum: 20
           description: Failed runners each host of the pool keeps at most; absent or 0 uses 2. Further failed runners on a full host are removed as usual.
+        sizes:
+          type: [object, 'null']
+          maxProperties: 16
+          description: Runner sizes jobs in this pool may select with size__SIZE__ in their label, by name (1 to 32 lowercase letters, digits or hyphens). A runner of any size takes one slot. Absent or empty defines none.
+          additionalProperties:
+            $ref: '#/components/schemas/RunnerSize'
+    RunnerSize:
+      type: object
+      additionalProperties: false
+      description: A runner size replaces the pool's cpus and memory_mib for jobs that select it; a field it leaves out or sets to 0 keeps the pool's value. It must set at least one.
+      properties:
+        cpus:
+          type: number
+          description: CPUs for each runner of this size, 0.01 to 1000000 with at most two decimal places.
+        memory_mib:
+          type: integer
+          format: int64
+          description: Memory for each runner of this size, at least 6 MiB.
     WarmScheduleWindow:
       type: object
       additionalProperties: false

@@ -17,7 +17,7 @@ func FuzzCheck(f *testing.F) {
 		"on: push\njobs:\n---\njobs: {}\n",
 		"\xEF\xBB\xBFon: [push, pull_request]\r\njobs:\r\n  build:\r\n    runs-on: " + routeBuild,
 		"on: {push: {}, pull_request_target: {}}\njobs:\n  build:\n    strategy: {matrix: {go: [1, 2]}}\n    runs-on: " +
-			routeFor("pool__gpu__os__ubuntu2204__build", true) + "\n    steps:\n      - uses: example/action@v1\n      - run: docker build .\n",
+			routeFor("pool__gpu__os__ubuntu2204__size__large__build", true) + "\n    steps:\n      - uses: example/action@v1\n      - run: docker build .\n",
 		"jobs:\n  first:\n    runs-on: " + routeBuild + "\n  second:\n    runs-on: " + routeBuild + "\n",
 	} {
 		f.Add([]byte(seed))
@@ -28,6 +28,7 @@ func FuzzCheck(f *testing.F) {
 		options := CheckOptions{
 			Pools:      map[string]bool{"default": true, "gpu": false},
 			CheckImage: func(_, os string) (bool, bool) { return os == "ubuntu2204", false },
+			CheckSize:  func(_, size string) bool { return size == "large" },
 		}
 		findings := Check(path, src, options)
 		if !bytes.Equal(src, original) {

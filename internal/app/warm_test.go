@@ -267,6 +267,24 @@ func TestWarmHandoff(t *testing.T) {
 		t.Fatalf("other image: %q", log)
 	}
 
+	// So does a job that selects a runner size with other limits; a size with the pool's own limits takes a warm runner.
+	fleet, read = warmTestFleet(t, list, "")
+	if err := fleet.startOn(withRunnerLimits(t.Context(), runnerLimits{Size: "large", CPUs: 4, MemoryMiB: 8192}), "local", runner, jit); err != nil {
+		t.Fatal(err)
+	}
+	log = read()
+	if creates := calls(log, "create --name "+runner); len(calls(log, "rename")) != 0 || !slices.Contains(log, "rm -f -v "+oldest) ||
+		len(creates) != 1 || !strings.Contains(creates[0], "--label io.runquill.size=large ") || !strings.Contains(creates[0], "--cpus 4 --memory 8192m ") {
+		t.Fatalf("other size: %q", log)
+	}
+	fleet, read = warmTestFleet(t, list, "")
+	if err := fleet.startOn(withRunnerLimits(t.Context(), runnerLimits{Size: "same"}), "local", runner, jit); err != nil {
+		t.Fatal(err)
+	}
+	if log = read(); !slices.Equal(calls(log, "rename"), []string{"rename " + oldest + " " + runner}) || len(calls(log, "create")) != 0 {
+		t.Fatalf("size with the pool's limits: %q", log)
+	}
+
 	fleet, read = warmTestFleet(t, list, "")
 	t.Setenv("WARM_REMOVE_FAIL", "1")
 	if err := fleet.startOn(withRunnerImage(t.Context(), "runner:debian12"), "local", runner, jit); err == nil || len(calls(read(), "create")) != 0 {

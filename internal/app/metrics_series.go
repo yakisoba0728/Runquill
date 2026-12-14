@@ -590,14 +590,15 @@ func (p *panelState) metricReservations(fleet *statusReport) map[string]metricSh
 		reservation.MemoryBytes += runner.MemoryMiB << 20
 	}
 	shares := make(map[string]metricShare)
+	sized := sizedLeases(fleet)
 	for _, host := range hosts {
 		info, ok := host.cachedEngineInfo()
 		if host.agentName() != "" || !ok {
 			continue
 		}
 		name := host.label()
-		runners := float64(occupied[name])
-		cpus, memory := host.cpus*runners, float64(host.memoryMiB<<20)*runners
+		reservedCPUs, reservedMemoryMiB := sized[name].reserved(host, occupied[name])
+		cpus, memory := reservedCPUs, float64(reservedMemoryMiB<<20)
 		cpuKnown, memoryKnown := host.cpus > 0, host.memoryMiB > 0
 		if reservation := sampled[name]; reservation != nil {
 			cpus, memory, cpuKnown, memoryKnown = reservation.CPUs, float64(reservation.MemoryBytes), true, true

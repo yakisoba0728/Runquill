@@ -71,7 +71,7 @@ runs-on: ${{ format('runquill-{0}-{1}-pool__build__compile-{2}', github.run_id, 
 
 라벨에 설정되지 않은 풀을 지정했거나 풀이 허용하지 않는 저장소라면 작업은 `worker pool "build" is not configured` 같은 재시도 이유와 함께 대기합니다. 패널의 **설정**에서 풀을 고치면 매니저를 재시작하지 않아도 이후 스케줄링에서 작업이 시작됩니다. 실패로 기록되는 경우는 24시간 기한이 지났을 때뿐입니다.
 
-풀에는 다음 여섯 가지 선택 항목도 쓸 수 있습니다.
+풀에는 다음 일곱 가지 선택 항목도 쓸 수 있습니다.
 
 ```dotenv
 RUNQUILL_WORKER_POOLS='{"lint":{"hosts":["local"],"privileged":false,"cache":true,"cache_writes":"default_branch","max_per_repository":2,"images":["ubuntu22.04"]}}'
@@ -83,10 +83,11 @@ RUNQUILL_WORKER_POOLS='{"lint":{"hosts":["local"],"privileged":false,"cache":tru
 - `runtime`은 실험 기능입니다. `sysbox-runc`로 설정하면 풀의 러너를 Sysbox에서 시작하므로 Docker-in-Docker가 `--privileged` 없이 실행됩니다. 생략하면 엔진의 기본 런타임을 씁니다. [특권 없이 Docker-in-Docker 실행](#특권-없이-docker-in-docker-실행)
 - `max_per_repository`는 해당 풀에서 저장소 하나가 사용할 수 있는 러너 수를 제한하며, 그 풀에서는 `RUNQUILL_MAX_PER_REPOSITORY`보다 우선합니다. 둘 다 없으면 저장소 하나가 빈 슬롯을 모두 쓸 수 있습니다.
 - `images`는 풀의 작업이 `os__NAME__`으로 고를 수 있는 [러너 OS](workflows.ko.md#러너-os-선택) 이름 목록입니다. 생략하면 모든 이름을 허용합니다.
+- `sizes`는 풀의 작업이 `size__NAME__`으로 고를 수 있는 [러너 크기](#작업마다-더-크거나-작은-러너-쓰기)와 각 크기의 `cpus`, `memory_mib`입니다.
 
 `privileged: false`, `cache: true`, `cache_writes`, `runtime` 중 하나를 설정한 풀의 [아웃바운드 워커](outbound-workers.ko.md)는 매니저와 같은 Runquill 릴리스를 실행해야 합니다. 이전 버전 에이전트는 이 설정이 담긴 러너 작업을 거부하므로 매니저와 함께 워커도 업그레이드하세요. [`keep_failed_minutes`와 `keep_failed_max`](#실패한-러너를-디버깅용으로-남겨-두기)는 업그레이드가 필요 없습니다. 러너를 남길지는 매니저가 정하며 이 값을 워커에 보내지 않습니다.
 
-관리자 패널의 풀 편집기에서 Docker-in-Docker, 공유 캐시, 실험 기능인 컨테이너 런타임, 허용할 러너 OS 이름, `warm`, `warm_max_idle_minutes`, `warm_schedule`, `warm_timezone`, `keep_failed_minutes`, `keep_failed_max`를 설정할 수 있습니다. 저장할 때 `cache_writes`와 `max_per_repository` 값은 유지됩니다. 패널에서 설정을 한 번 저장하면 그 값이 `RUNQUILL_WORKER_POOLS`보다 우선합니다.
+관리자 패널의 풀 편집기에서 Docker-in-Docker, 공유 캐시, 실험 기능인 컨테이너 런타임, 허용할 러너 OS 이름, [러너 크기](#작업마다-더-크거나-작은-러너-쓰기), `warm`, `warm_max_idle_minutes`, `warm_schedule`, `warm_timezone`, `keep_failed_minutes`, `keep_failed_max`를 설정할 수 있습니다. 저장할 때 `cache_writes`와 `max_per_repository` 값은 유지됩니다. 패널에서 설정을 한 번 저장하면 그 값이 `RUNQUILL_WORKER_POOLS`보다 우선합니다.
 
 ### 공유 캐시 보호
 
@@ -149,6 +150,30 @@ docker run --rm --runtime=sysbox-runc --entrypoint bash runquill-runner:local -c
 - Runquill은 `sysbox-runc`만 받습니다. 다른 런타임은 Docker-in-Docker에 여전히 `--privileged`가 필요하기 때문입니다.
 - 미리 띄운 러너도 풀의 런타임을 쓰며, 런타임을 바꾸면 새로 띄웁니다. K3s는 워커 풀을 쓰지 않습니다.
 
+### 작업마다 더 크거나 작은 러너 쓰기
+
+`sizes`로 풀 안에 러너 크기를 정의하면, 작업이 풀을 따로 만들지 않고도 자원을 더 많이 또는 더 적게 요청할 수 있습니다. 크기마다 `cpus`나 `memory_mib`, 또는 둘 다를 설정합니다. 크기에서 생략하거나 `0`으로 둔 필드는 풀의 값을 따릅니다.
+
+```dotenv
+RUNQUILL_WORKER_POOLS='{"build":{"hosts":["ssh://builder@worker.example.com"],"cpus":2,"memory_mib":4096,"sizes":{"large":{"cpus":8,"memory_mib":16384},"small":{"cpus":1}}}}'
+```
+
+작업은 라벨에서 `pool__`, `os__` 선택자 뒤에 `size__NAME__`을 넣어 크기를 고릅니다. 크기를 고르지 않은 작업은 지금처럼 풀의 한도로 실행됩니다. [러너 크기 선택](workflows.ko.md#러너-크기-선택)
+
+```yaml
+runs-on: ${{ format('runquill-{0}-{1}-pool__build__size__large__compile', github.run_id, github.run_attempt) }}
+```
+
+- 크기 이름은 영문 소문자, 숫자, 하이픈으로 1~32자이며, 풀 하나에 크기를 16개까지 둘 수 있습니다. `cpus`는 풀과 같은 규칙을 따르며 소수점 아래 두 자리까지 씁니다.
+- 풀에 없는 크기를 지정한 작업은 `worker pool "build" has no runner size "large"` 같은 재시도 사유와 함께 대기합니다. **설정**에서 크기를 추가하면 다음 패스에서 시작합니다.
+- 러너는 크기와 상관없이 슬롯 하나를 차지합니다. 슬롯 한도는 크기를 따지지 않으므로 가장 큰 크기도 풀의 각 호스트가 감당할 수 있는 범위로 두세요. 호스트의 CPU 수가 크기의 `cpus`보다 적으면 풀의 값과 마찬가지로 `runquill doctor`가 그 호스트를 실패로 보고합니다.
+- 크기는 CPU와 메모리 한도만 바꿉니다. 풀의 이미지, Docker-in-Docker 방식, 캐시, 런타임, 프로세스 한도는 그대로 적용됩니다.
+- 풀과 한도가 다른 크기를 고른 작업은 새로 시작하면서 미리 띄운 러너 하나를 정리해 슬롯을 비웁니다. 미리 띄운 러너는 풀의 한도로 시작합니다.
+- 크기를 고른 러너에는 `io.runquill.size`, `io.runquill.cpus`, `io.runquill.memory_mib` 라벨이 붙습니다. [탄력적 한도](elastic-limits.ko.md)는 이 값을 러너의 보장량으로 쓰고, **호스트** 화면은 이 값을 호스트의 예약 CPU와 메모리로 셉니다.
+- 아웃바운드 워커는 업그레이드할 필요가 없습니다. 러너 작업은 크기의 한도를 풀 한도와 같은 필드에 담아 보냅니다.
+- `RUNQUILL_WORKER_POOLS`가 없을 때와 워커 풀을 쓰지 않는 K3s에서는 `size__NAME__`이 아무것도 고르지 않고, 작업은 평소 한도로 실행됩니다. `runquill workflow check`는 풀에 없는 크기를 경고합니다.
+- 패널의 **사용량** 화면은 리소스 적정성을 풀과 크기별로 묶어 보여 주며, 관리자는 제안을 그 크기에 바로 적용할 수 있습니다. [리소스 적정성](panel.ko.md#리소스-적정성)
+
 ## 러너를 미리 띄워 두기
 
 일반 러너는 컨테이너가 시작될 때까지, Docker-in-Docker라면 자체 Docker 데몬이 준비될 때까지도 기다려야 합니다. 풀에 `warm`을 설정하면 풀의 `local`·`ssh://` 호스트마다 그 수만큼 러너를 미리 시작해 둡니다. 미리 띄운 러너는 작업도 자격 증명도 없이 대기합니다. 작업이 그 호스트에 배정되면 매니저가 러너 하나의 이름을 작업 러너 이름으로 바꾸고 작업의 일회용 JIT 설정을 넣어 주므로, 작업은 컨테이너와 데몬 시작을 건너뜁니다.
@@ -158,7 +183,7 @@ RUNQUILL_WORKER_POOLS='{"default":{"warm":2,"warm_max_idle_minutes":30}}'
 ```
 
 - `warm`은 호스트당 개수이며 `0`(끔, 기본값)부터 `100`까지입니다. `warm_max_idle_minutes`가 지나도록 작업을 받지 못한 러너는 새것으로 교체되며 최대 `1440`입니다. 기본값은 `30`입니다.
-- 미리 띄운 러너는 빈 슬롯만 채웁니다. 대기하는 동안에는 `RUNQUILL_MAX_RUNNERS`, 호스트 제한, 저장소 제한에 포함되지 않습니다. 작업이 가져간 러너는 다른 러너처럼 슬롯을 차지하며, 작업이나 전역 제한에 슬롯이 필요하면 매니저가 미리 띄운 러너를 제거합니다. `os__NAME__`으로 다른 이미지를 고른 작업은 새로 시작하면서 미리 띄운 러너 하나를 정리해 슬롯을 비웁니다. 미리 띄운 러너가 대기하는 동안 다른 호스트에서 작업이 새로 시작되면, 스케줄러 패스가 끝날 때까지 전체 컨테이너 수가 대기 중인 러너 수만큼 `RUNQUILL_MAX_RUNNERS`를 넘을 수 있습니다.
+- 미리 띄운 러너는 빈 슬롯만 채웁니다. 대기하는 동안에는 `RUNQUILL_MAX_RUNNERS`, 호스트 제한, 저장소 제한에 포함되지 않습니다. 작업이 가져간 러너는 다른 러너처럼 슬롯을 차지하며, 작업이나 전역 제한에 슬롯이 필요하면 매니저가 미리 띄운 러너를 제거합니다. `os__NAME__`으로 다른 이미지를 고르거나 풀과 한도가 다른 [러너 크기](#작업마다-더-크거나-작은-러너-쓰기)를 고른 작업은 새로 시작하면서 미리 띄운 러너 하나를 정리해 슬롯을 비웁니다. 미리 띄운 러너가 대기하는 동안 다른 호스트에서 작업이 새로 시작되면, 스케줄러 패스가 끝날 때까지 전체 컨테이너 수가 대기 중인 러너 수만큼 `RUNQUILL_MAX_RUNNERS`를 넘을 수 있습니다.
 - 매니저는 스케줄러 패스마다 호스트당 최대 하나씩 러너를 미리 띄웁니다. cordon되었거나 연결되지 않았거나 러너 이미지를 기다리는 호스트는 건너뛰며, 호스트를 cordon하면 대기 중인 러너도 제거합니다. 이미지가 이 기능을 지원하지 않는 등의 이유로 러너가 일찍 종료되면 매니저는 그 호스트에서 15초부터 두 배씩 최대 10분까지 다시 시도를 미룹니다.
 - 작업은 풀의 현재 이미지 이름, CPU·메모리·프로세스 제한, Docker-in-Docker 모드, 대기 시간과 일치하는 러너만 가져갑니다. 일치하지 않는 러너는 매니저가 교체합니다. 같은 태그가 새 이미지를 가리키게 되면 러너가 대기 시간에 도달해 교체될 때 반영됩니다.
 - 재시작한 매니저는 이미 실행 중인 러너를 그대로 이어받습니다. 매니저가 없으면 러너는 대기 시간보다 5분 뒤에 스스로 종료됩니다.
@@ -226,4 +251,4 @@ K3s에는 워커 풀이 없으므로 `RUNQUILL_K8S_KEEP_FAILED_MINUTES`와 `RUNQ
 
 ## 탄력적 러너 한도
 
-`RUNQUILL_ELASTIC=observe` 또는 `apply`를 설정하면 `local` Docker 호스트에서 바쁜 러너가 다른 러너나 빈 슬롯에 약속되지 않은 CPU와 메모리를 풀의 `cpus`, `memory_mib`의 배수까지 빌려 씁니다. 한도는 풀 설정값 아래로 내려가지 않고 메모리는 줄이지 않습니다. `observe`는 결정만 기록하며 **호스트** 화면에서 확인할 수 있습니다. `apply`는 실험 기능입니다. 부하가 걸린 실제 호스트에서는 아직 검증하지 않았습니다. [탄력적 한도](elastic-limits.ko.md)
+`RUNQUILL_ELASTIC=observe` 또는 `apply`를 설정하면 `local` Docker 호스트에서 바쁜 러너가 다른 러너나 빈 슬롯에 약속되지 않은 CPU와 메모리를 풀이나 러너 크기의 `cpus`, `memory_mib`의 배수까지 빌려 씁니다. 한도는 그 설정값 아래로 내려가지 않고 메모리는 줄이지 않습니다. `observe`는 결정만 기록하며 **호스트** 화면에서 확인할 수 있습니다. `apply`는 실험 기능입니다. 부하가 걸린 실제 호스트에서는 아직 검증하지 않았습니다. [탄력적 한도](elastic-limits.ko.md)
