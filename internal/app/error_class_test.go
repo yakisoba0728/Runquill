@@ -38,7 +38,7 @@ func TestTokensAndMCPReadErrorCodesNotRawText(t *testing.T) {
 	const marker = "build-7.corp.internal"
 	f := newPanelFixture(t)
 	panel := newPanel(config{})
-	f.handler = panelHandler(panel, f.access, true)
+	f.handler = panelHandler(panel, f.access)
 	ctx := t.Context()
 	now := time.Now()
 	for id, update := range map[int64]string{

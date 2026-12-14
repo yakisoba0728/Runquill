@@ -20,7 +20,7 @@ Runquill is a Go manager and CLI for ephemeral GitHub Actions runners in private
 
 ## Work and verify
 
-- Check `go.mod` for the required Go version. Run the tests closest to your change, `go test -race ./...` and `go vet ./...` for Go changes. Go embeds the committed panel assets and builds without Node. After editing the v2 frontend, run `npm run build` in `internal/webui/panel` and commit the output in `internal/webui/panelv2`. CI checks that build and runs Playwright in Chromium, Firefox and WebKit. The legacy v1 panel stays in `internal/webui/panelweb` for this release.
+- Check `go.mod` for the required Go version. Run the tests closest to your change, `go test -race ./...` and `go vet ./...` for Go changes. Go embeds the committed panel assets and builds without Node. After editing the panel frontend, run `npm run build` in `internal/webui/panel` and commit the output in `internal/webui/panelv2`. CI checks that build and runs Playwright in Chromium, Firefox and WebKit.
 - For an installer change, run `sh -n install.sh` and `sh .github/scripts/test-install-offline.sh sh`. See [development](docs/development.md) for Docker and GitHub App smoke tests.
 - For a workflow example, run `go run . workflow check --strict path/to/workflow.yml`. Use a different Runquill label suffix for each job and add `strategy.job-index` to matrix jobs.
 - If you change behavior described in an English and Korean guide, update both. Keep the README install and first-job anchors usable by already released binaries and panels.

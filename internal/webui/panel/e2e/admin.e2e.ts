@@ -16,6 +16,7 @@ test.afterEach(() => check());
 const toast = (page: Page, message: string | RegExp) => page.getByRole("region", { name: "Notifications" }).locator(".toast-message").filter({ hasText: message });
 const confirmDialog = (page: Page) => page.getByRole("alertdialog");
 const saveBar = (page: Page) => page.getByRole("region", { name: "Unsaved changes" });
+const adminTabs = (page: Page) => page.getByRole("navigation", { name: "Administration" });
 
 const settings = (revision = 3) => ({
   backend: "docker",
@@ -72,7 +73,10 @@ test.describe("settings", () => {
     await limit.fill("6");
     await expect(saveBar(page)).toContainText("Unsaved changes: 1");
 
-    // A nav link: the move is undone and the bar says why.
+    // A nav link or another administration tab: the move is undone and the bar says why.
+    await adminTabs(page).getByRole("link", { name: "Audit log" }).click();
+    await expect(saveBar(page)).toContainText("Unsaved changes (1) kept you here.");
+    await expect(page).toHaveURL(/#\/admin\/settings$/);
     await page.getByRole("link", { name: "Jobs" }).click();
     await expect(saveBar(page)).toContainText("Unsaved changes (1) kept you here.");
     await expect(page).toHaveURL(/#\/admin\/settings$/);
@@ -328,7 +332,11 @@ test.describe("audit, backups and migration", () => {
     await page.getByRole("button", { name: "Verify latest backup" }).click();
     await page.getByRole("link", { name: /^Home( |$)/ }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
-    await page.getByRole("link", { name: /^Backups( |$)/ }).click();
+    // The rail has one Administration entry (Settings first); the area's tabs reach the rest.
+    await page.getByRole("link", { name: /^Administration( |$)/ }).click();
+    await expect(page).toHaveURL(/#\/admin\/settings$/);
+    await adminTabs(page).getByRole("link", { name: "Backups" }).click();
+    await expect(adminTabs(page).getByRole("link", { name: "Backups" })).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("status").filter({ hasText: "Verifying the latest local backup…" })).toBeVisible();
     release();
     await expect(page.getByRole("status").filter({ hasText: "The latest backup was verified." })).toBeVisible();
@@ -384,7 +392,9 @@ test.describe("sample panel administration", () => {
   test("backups and migration show fixtures without writes", async ({ page }) => {
     const sent: string[] = [];
     page.on("request", (request) => new URL(request.url()).pathname.startsWith("/api/") && sent.push(request.url()));
-    await page.goto("./#/admin/backups");
+    await page.goto("./#/admin");
+    await expect(page).toHaveURL(/#\/admin\/backups$/);
+    await expect(adminTabs(page).getByRole("link")).toHaveText(["Backups", "Workflow migration"]);
     await expect(page.getByText("runquill-queue-20261119T030000Z.sqlite3.sealed").first()).toBeVisible();
     await expect(page.getByText("Downloads are not available in the sample panel.")).toBeVisible();
     await expect(page.getByRole("button", { name: /Verify latest backup|Download queue backup/ })).toHaveCount(0);

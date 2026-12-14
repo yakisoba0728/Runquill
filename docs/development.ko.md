@@ -9,7 +9,7 @@
 | `main.go` | `go build .`, `go run .`에서 사용하는 실행 진입점입니다. |
 | `internal/app/` | CLI, 매니저, 대기열, 러너 백엔드, GitHub 연동, 패널 API와 통합 테스트를 둡니다. |
 | `internal/workflow/`, `internal/route/` | 오프라인 워크플로 검사와 변환, 스케줄러도 쓰는 러너 라벨 규칙을 담당합니다. |
-| `internal/webui/` | 바이너리에 포함되는 설치 마법사와 패널 파일입니다. v2 소스는 `panel/`, 커밋한 빌드 결과는 `panelv2/`, 이전 패널은 `panelweb/`에 있습니다. |
+| `internal/webui/` | 바이너리에 포함되는 설치 마법사와 패널 파일입니다. 패널 소스는 `panel/`, 커밋한 빌드 결과는 `panelv2/`에 있습니다. |
 | `internal/backupseal/` | 암호화된 백업 형식과 스트리밍 암·복호화를 담당합니다. |
 | `runner/`, `deploy/`, `api/`, `examples/` | 러너 이미지, K3s 매니페스트, Grafana 대시보드와 Prometheus 규칙, OpenAPI 명세, 워크플로 예제입니다. 설치 스크립트와 Compose 파일은 루트에 둡니다. `internal/app`의 테스트가 대시보드와 규칙을 메트릭과 대조합니다. |
 
@@ -61,6 +61,8 @@ npx playwright test
 ```
 
 패널 소스가 바뀌면 `internal/webui/panelv2/`의 결과도 함께 커밋합니다. CI는 다시 빌드한 결과가 커밋된 파일과 정확히 일치하는지 확인하고, `go run . panel --demo`를 띄워 Chromium, Firefox, WebKit에서 Playwright를 실행합니다. Ubuntu에서는 `npx playwright install --with-deps`로 시스템 라이브러리도 설치합니다. GitHub Pages 샘플과 릴리스의 `runquill-panel-demo.tar.gz`는 같은 v2 결과를 사용합니다. 릴리스 데모를 열려면 압축을 풀고 `panelv2/` 디렉터리를 HTTP로 서빙합니다. [패널 개발 안내](../internal/webui/panel/README.md)
+
+패널의 모습을 확인하려면 `npm run build` 뒤에 `npm run screenshots`를 실행합니다. 커밋된 빌드를 `go run . panel --demo`로 18190 포트(`--port N`이나 `PANEL_SCREENSHOTS_PORT`로 바꿈)에 띄우고, 화면, 테마(다크, 라이트), 폭(1440, 1366, 390)마다 PNG를 하나씩 `SCREEN-THEME-WIDTH.png` 이름으로 저장합니다. 샘플 패널에 없는 설정, 팀, 감사 기록, API 토큰은 정해 둔 응답으로 라이브 모드에서 엽니다. 저장할 폴더는 `npm run screenshots -- DIR`로 넘기거나 `RUNQUILL_SCREENSHOTS_DIR`로 정합니다. 기본값 `internal/webui/panel/screenshots/`는 git이 무시합니다. 그 뒤의 인자는 Playwright에 넘어갑니다(예: `npm run screenshots -- DIR --grep home`). 새 화면은 `e2e/screenshots.shot.ts`에 더합니다.
 
 ## 설치와 업그레이드 검증
 

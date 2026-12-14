@@ -23,8 +23,9 @@ type notifyTestSink struct {
 	requests atomic.Int64
 }
 
+// record counts a request only once its body is stored, so a test that waits
+// for the count can read that many bodies.
 func (s *notifyTestSink) record(r *http.Request) {
-	s.requests.Add(1)
 	var body map[string]any
 	data, _ := io.ReadAll(r.Body)
 	json.Unmarshal(data, &body)
@@ -32,6 +33,7 @@ func (s *notifyTestSink) record(r *http.Request) {
 	s.bodies = append(s.bodies, body)
 	s.agents = append(s.agents, r.Header.Get("User-Agent"))
 	s.mu.Unlock()
+	s.requests.Add(1)
 }
 
 func (s *notifyTestSink) kinds() []string {

@@ -27,7 +27,7 @@ export default defineConfig({
   base: "./", // GitHub Pages sub-path and the manager root alike
   plugins: [react(), liveMode(), stratumCss()],
   build: {
-    // Phase 1-5 output; panelweb/ is the v1 panel and must survive emptyOutDir.
+    // The directory keeps its v2 name for now (panel-v3.md §11).
     outDir: "../panelv2",
     emptyOutDir: true,
     target: "es2023",

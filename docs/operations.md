@@ -76,7 +76,7 @@ RUNQUILL_MANAGER_IMAGE=runquill-manager:local docker compose -f compose.yaml -f 
 
 For release installs, omit the image override and use `--no-build` with the same Compose files. For multi-host Compose installs, include `-f compose.ssh.yaml`. If the manager runs directly, also set `RUNQUILL_PANEL_ADDR=127.0.0.1:8081`. Use an SSH tunnel for remote loopback access. For a shared panel, set `RUNQUILL_PANEL_URL` to an HTTPS origin and forward it to port 8081 through an HTTPS reverse proxy that preserves the public Host header. With an HTTPS origin, the panel sends `Strict-Transport-Security: max-age=31536000`, so browsers keep using HTTPS for that hostname for a year. Route the public webhook separately to port 8080. The [Cloudflare Tunnel guide](cloudflare-tunnel.md) shows how to share a hostname using a path rule.
 
-**Panel version.** Panel v2 is the default when `RUNQUILL_PANEL_V2` is unset or empty. To select v1 for this release, set `RUNQUILL_PANEL_V2=0` (or `false`) in the manager environment and restart. With the Compose panel overlay, set it in `.env` and rerun Compose. With the panel enabled, an invalid boolean value stops the manager at startup. The v1 opt-out is deprecated and will be removed in the next release. To try v2 with sample data from a source checkout, run `go run . panel --demo`.
+**Panel version.** Panel v1 and its `RUNQUILL_PANEL_V2` opt-out were removed. A `RUNQUILL_PANEL_V2` left in the manager environment or `.env` is ignored, and the manager logs one warning at startup. Remove it when convenient. Old panel bookmarks and links still open the matching screen. To try the panel with sample data from a source checkout, run `go run . panel --demo`.
 
 | Role | Panel access |
 | --- | --- |

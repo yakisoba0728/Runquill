@@ -9,7 +9,7 @@
 | `main.go` | Executable entry point for `go build .` and `go run .`. |
 | `internal/app/` | CLI, manager, persistent queue, runner backends, GitHub integration and panel API. Integration tests live beside the manager code. |
 | `internal/workflow/` and `internal/route/` | Offline workflow inspection and rewriting, and the runner label selectors shared with the scheduler. |
-| `internal/webui/` | Embedded setup wizard and panel assets. Panel v2 source is in `panel/`, its committed build is in `panelv2/`, and the legacy panel is in `panelweb/`. |
+| `internal/webui/` | Embedded setup wizard and panel assets. Panel source is in `panel/` and its committed build is in `panelv2/`. |
 | `internal/backupseal/` | The sealed backup format and its streaming encryption and decryption. |
 | `runner/`, `deploy/`, `api/`, `examples/` | The runner image, K3s manifest, Grafana dashboard and Prometheus rules, OpenAPI contract and starter workflows. The installer and Compose files are at the root. A test in `internal/app` checks the dashboard and rules against the metrics. |
 
@@ -61,6 +61,8 @@ npx playwright test
 ```
 
 Commit changes to `internal/webui/panelv2/` with panel source changes. CI checks that rebuilding produces exactly the committed files and runs Playwright on Chromium, Firefox and WebKit against `go run . panel --demo`. On Ubuntu, use `npx playwright install --with-deps` to install system libraries too. The same v2 build supplies the GitHub Pages sample and the release’s `runquill-panel-demo.tar.gz`. To open the release demo, extract the archive and serve the `panelv2/` directory over HTTP. [Panel development guide](../internal/webui/panel/README.md)
+
+To review the look of the panel, run `npm run screenshots` after `npm run build`. It serves the committed build with `go run . panel --demo` on port 18190 (change it with `--port N` or `PANEL_SCREENSHOTS_PORT`) and saves one PNG per screen, theme (dark, light) and width (1440, 1366, 390), named `SCREEN-THEME-WIDTH.png`. Settings, Team, Audit log and API tokens, which the sample panel does not show, open in live mode with fixed answers. Pass a folder as `npm run screenshots -- DIR` or set `RUNQUILL_SCREENSHOTS_DIR`. The default, `internal/webui/panel/screenshots/`, is ignored by git. Further arguments go to Playwright, for example `npm run screenshots -- DIR --grep home`. Add a new screen to `e2e/screenshots.shot.ts`.
 
 ## Installer and upgrade checks
 

@@ -88,6 +88,13 @@ describe("router", () => {
     expect(resolve("", viewer, false)?.redirect).toBeUndefined();
   });
 
+  it("opens the first administration screen the sample panel shows", () => {
+    const sample = ["", "jobs", "admin/backups", "admin/migrate"];
+    expect(resolve("#/admin", sample, false)?.redirect).toBe("#/admin/backups");
+    expect(resolve("#/admin", all, true)?.redirect).toBe("#/admin/settings");
+    expect(resolve("#/settings", sample, false)?.redirect).toBe("#/");
+  });
+
   it("maps every moved v2 screen to a v3 screen", () => {
     for (const target of Object.values(moved)) expect(all).toContain(target);
   });

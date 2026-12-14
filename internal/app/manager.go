@@ -109,10 +109,7 @@ func run(ctx context.Context) error {
 		q.finished = &panel.series.finished
 		panel.backend, panel.operations = runners.kind, ops
 		panel.snapshot.Polling = state.interval > 0
-		panelServer, err = panelHTTPServer(panel, access)
-		if err != nil {
-			return err
-		}
+		panelServer = panelHTTPServer(panel, access)
 		panelListener, err = net.Listen("tcp", addr)
 		if err != nil {
 			return fmt.Errorf("listen for panel: %w", err)

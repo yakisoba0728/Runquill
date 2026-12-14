@@ -93,7 +93,7 @@ func TestAPIClientSendsTokenAndDecodesErrors(t *testing.T) {
 
 // The demo panel has no API, so its bare 404 explains what the address lacks.
 func TestAPIClientExplainsMissingAPI(t *testing.T) {
-	server := httptest.NewServer(panelHandler(nil, nil, true))
+	server := httptest.NewServer(panelHandler(nil, nil))
 	defer server.Close()
 	client, err := newAPIClient(server.URL, testAPIToken)
 	if err != nil {
@@ -178,7 +178,7 @@ func TestAPIClientDropsTheDefaultPort(t *testing.T) {
 	if _, err := q.Exec(`INSERT INTO panel_users(github_id, login, role) VALUES (102, 'viewer', 'viewer')`); err != nil {
 		t.Fatal(err)
 	}
-	handler := panelHandler(newPanel(config{}), access, true)
+	handler := panelHandler(newPanel(config{}), access)
 	client, err := newAPIClient("https://panel.example.com:443/", mcpToken(t, q, 102, "fleet:read"))
 	if err != nil {
 		t.Fatal(err)

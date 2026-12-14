@@ -499,22 +499,21 @@ func TestImageMessagesHaveTranslations(t *testing.T) {
 	messages = append(messages, wait)
 	images.pulls.Done()
 	placeholder := regexp.MustCompile(`\{[a-z]+\}`)
-	for _, catalogue := range panelTranslations(t) {
-		keys, patterns := catalogue.keys, catalogue.patterns
-		for _, message := range messages {
-			matched := false
-			for pattern := range patterns {
-				parts := placeholder.Split(pattern, -1)
-				for i := range parts {
-					parts[i] = regexp.QuoteMeta(parts[i])
-				}
-				if regexp.MustCompile("^(?s)"+strings.Join(parts, "(.+?)")+"$").MatchString(message) && keys[pattern] {
-					matched = true
-				}
+	catalogue := panelTranslations(t)
+	keys, patterns := catalogue.keys, catalogue.patterns
+	for _, message := range messages {
+		matched := false
+		for pattern := range patterns {
+			parts := placeholder.Split(pattern, -1)
+			for i := range parts {
+				parts[i] = regexp.QuoteMeta(parts[i])
 			}
-			if !matched {
-				t.Errorf("%s: no translated server pattern for %q", catalogue.name, message)
+			if regexp.MustCompile("^(?s)"+strings.Join(parts, "(.+?)")+"$").MatchString(message) && keys[pattern] {
+				matched = true
 			}
+		}
+		if !matched {
+			t.Errorf("no translated server pattern for %q", message)
 		}
 	}
 }

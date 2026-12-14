@@ -18,10 +18,9 @@ import (
 	"github.com/yakisoba0728/Runquill/internal/webui"
 )
 
-// panelAssetName limits served files to flat, lower-case module and style
-// names, so nothing outside the panel's own files can be requested.
-var panelAssetName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*\.(?:js|css)$`)
-var panelV2AssetName = regexp.MustCompile(`^(?:panel|chunk|demo)-[A-Za-z0-9_-]+\.(?:js|css)$`)
+// panelAssetName limits served files to the bundle's flat entry, chunk and
+// sample-data names, so nothing outside the panel's own files can be requested.
+var panelAssetName = regexp.MustCompile(`^(?:panel|chunk|demo)-[A-Za-z0-9_-]+\.(?:js|css)$`)
 
 type panelSnapshot struct {
 	Fleet         *statusReport    `json:"fleet"`
@@ -213,29 +212,20 @@ func readPanelCompleted(ctx context.Context, q *queue, now time.Time, pools work
 	return recent, firstClean, rows.Err()
 }
 
-func panelHTTPServer(panel *panelState, access *panelAccess) (*http.Server, error) {
-	v2 := true
-	if value := strings.TrimSpace(os.Getenv("RUNQUILL_PANEL_V2")); value != "" {
-		var err error
-		v2, err = strconv.ParseBool(value)
-		if err != nil {
-			return nil, errors.New("RUNQUILL_PANEL_V2 must be true or false")
-		}
-	}
-	if !v2 {
-		slog.Warn("RUNQUILL_PANEL_V2 selects deprecated panel v1; the opt-out will be removed in the next release")
+func panelHTTPServer(panel *panelState, access *panelAccess) *http.Server {
+	// Panel v1 and its opt-out were removed; an old setting left in .env or
+	// a Compose file is ignored so the upgrade still starts.
+	if strings.TrimSpace(os.Getenv("RUNQUILL_PANEL_V2")) != "" {
+		slog.Warn("RUNQUILL_PANEL_V2 is no longer used and is ignored: panel v1 was removed; remove the setting")
 	}
 	return &http.Server{
-		Handler: panelHandler(panel, access, v2), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 8 * time.Second,
+		Handler: panelHandler(panel, access), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 8 * time.Second,
 		WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10,
-	}, nil
+	}
 }
 
-func panelHandler(panel *panelState, access *panelAccess, v2 bool) http.Handler {
+func panelHandler(panel *panelState, access *panelAccess) http.Handler {
 	assets := webui.Panel()
-	if v2 {
-		assets = webui.PanelV2()
-	}
 	files := http.FileServerFS(assets)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -251,54 +241,24 @@ func panelHandler(panel *panelState, access *panelAccess, v2 bool) http.Handler 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprint(w, strings.Replace(string(page), `data-mode="demo"`, `data-mode="live"`, 1))
 	})
-	// serve answers one embedded file: a shared top-level module named by its
-	// route, or views/{file} and demo/{file}. Live panels never send sample data.
-	serve := func(dir string) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			name := r.PathValue("file")
-			if dir == "" {
-				name = strings.TrimPrefix(r.URL.Path, "/")
-			}
-			if !panelAssetName.MatchString(name) {
-				http.Error(w, "Use a panel file name.", http.StatusBadRequest)
-				return
-			}
-			if _, err := fs.Stat(assets, dir+name); err != nil || dir == "demo/" && panel != nil {
-				http.NotFound(w, r)
-				return
-			}
-			http.ServeFileFS(w, r, assets, dir+name)
+	mux.HandleFunc("GET /theme.js", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFileFS(w, r, assets, "theme.js")
+	})
+	// Live panels never send sample data.
+	mux.HandleFunc("GET /assets/{file}", func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("file")
+		if !panelAssetName.MatchString(name) {
+			http.Error(w, "Use a panel file name.", http.StatusBadRequest)
+			return
 		}
-	}
-	mux.HandleFunc("GET /theme.js", serve(""))
-	if v2 {
-		mux.HandleFunc("GET /assets/{file}", func(w http.ResponseWriter, r *http.Request) {
-			name := r.PathValue("file")
-			if !panelV2AssetName.MatchString(name) {
-				http.Error(w, "Use a panel file name.", http.StatusBadRequest)
-				return
-			}
-			file := "assets/" + name
-			// ServeFileFS drops Cache-Control when it handles a missing file.
-			if _, err := fs.Stat(assets, file); err != nil || panel != nil && strings.HasPrefix(name, "demo-") {
-				http.NotFound(w, r)
-				return
-			}
-			http.ServeFileFS(w, r, assets, file)
-		})
-	} else {
-		mux.HandleFunc("GET /panel.css", serve(""))
-		mux.HandleFunc("GET /app.js", serve(""))
-		mux.HandleFunc("GET /api.js", serve(""))
-		mux.HandleFunc("GET /ui.js", serve(""))
-		mux.HandleFunc("GET /fleet.js", serve(""))
-		mux.HandleFunc("GET /i18n.js", serve(""))
-		mux.HandleFunc("GET /views/{file}", serve("views/"))
-		mux.HandleFunc("GET /demo/{file}", serve("demo/"))
-		if panel == nil {
-			mux.HandleFunc("GET /demo.js", serve(""))
+		file := "assets/" + name
+		// ServeFileFS drops Cache-Control when it handles a missing file.
+		if _, err := fs.Stat(assets, file); err != nil || panel != nil && strings.HasPrefix(name, "demo-") {
+			http.NotFound(w, r)
+			return
 		}
-	}
+		http.ServeFileFS(w, r, assets, file)
+	})
 	if panel != nil && access != nil {
 		access.register(mux, panel)
 		registerElasticRoutes(mux, access, panel.elastic)
@@ -349,10 +309,7 @@ func panelHostMatches(requestHost string, cfg panelOAuthConfig) bool {
 }
 
 func runPanelDemo(ctx context.Context, port uint) error {
-	server, err := panelHTTPServer(nil, nil)
-	if err != nil {
-		return err
-	}
+	server := panelHTTPServer(nil, nil)
 	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.FormatUint(uint64(port), 10)))
 	if err != nil {
 		return err

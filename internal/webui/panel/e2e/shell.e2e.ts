@@ -60,7 +60,7 @@ test.describe("sample panel", () => {
       ["Incidents", /#\/incidents$/, "Incidents"],
       ["Monitoring", /#\/monitor$/, "Monitoring"],
       ["Usage", /#\/usage$/, "Usage"],
-      ["Backups", /#\/admin\/backups$/, "Backups"],
+      ["Administration", /#\/admin\/backups$/, "Backups"],
       ["Home", /#\/$/, "Home"],
     ] as const) {
       await navLink(page, name).click();

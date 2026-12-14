@@ -9,6 +9,7 @@ import { date } from "../../format";
 import { t } from "../../i18n";
 import { setParams, type Route } from "../../router";
 import { useOlder, useRequest } from "../../request";
+import { AdminTabs } from "../admin/parts";
 
 interface Entry {
   id: number;
@@ -69,30 +70,33 @@ export default function Audit({ route }: { route: Route }) {
   ];
 
   return (
-    <Page title={t("Audit log")} actions={<Button variant="secondary" onClick={first.reload} loading={first.loading && !!first.data}>{t("Refresh")}</Button>}>
-      <form className="filter-bar" aria-label={t("Audit filters")} onSubmit={(event) => {
-        event.preventDefault();
-        setParams({ actor: typed.trim() });
-      }}>
-        <Field label={t("Action")}>
-          <Select value={action} onValueChange={(value) => setParams({ action: value })} options={auditActions.map(([value, label]) => ({ value, label: t(label) }))} />
-        </Field>
-        <Field label={t("Actor")} className="filter-grow">
-          <SearchInput value={typed} onChange={(event) => setTyped(event.currentTarget.value)} onClear={() => setParams({ actor: null })}
-            placeholder={t("Login or GitHub ID")} maxLength={100} />
-        </Field>
-      </form>
-      {first.error && (
-        <LoadError error={first.error} retry={first.reload} />
-      )}
-      <DataTable aria-label={t("Audit history")} className="rows-2" columns={columns} rows={rows} getRowId={(entry) => entry.id}
-        loading={first.loading && !first.data} empty={t(first.error ? "Audit history is unavailable." : "No audit entries yet.")} />
-      {older.error && <LoadError error={older.error} />}
-      {older.more && (
-        <div className="table-foot">
-          <Button variant="secondary" loading={older.loading} onClick={older.load}>{t("Load older entries")}</Button>
-        </div>
-      )}
+    <Page title={t("Audit log")} tabs={<AdminTabs current="admin/audit" />} actions={<Button variant="secondary" onClick={first.reload} loading={first.loading && !!first.data}>{t("Refresh")}</Button>}>
+      <section className="block" aria-labelledby="audit-history">
+        <h2 id="audit-history">{t("Audit history")}</h2>
+        <form className="filter-bar" aria-label={t("Audit filters")} onSubmit={(event) => {
+          event.preventDefault();
+          setParams({ actor: typed.trim() });
+        }}>
+          <Field label={t("Action")}>
+            <Select value={action} onValueChange={(value) => setParams({ action: value })} options={auditActions.map(([value, label]) => ({ value, label: t(label) }))} />
+          </Field>
+          <Field label={t("Actor")} className="filter-grow">
+            <SearchInput value={typed} onChange={(event) => setTyped(event.currentTarget.value)} onClear={() => setParams({ actor: null })}
+              placeholder={t("Login or GitHub ID")} maxLength={100} />
+          </Field>
+        </form>
+        {first.error && (
+          <LoadError error={first.error} retry={first.reload} />
+        )}
+        <DataTable aria-label={t("Audit history")} className="rows-2" columns={columns} rows={rows} getRowId={(entry) => entry.id}
+          loading={first.loading && !first.data} empty={t(first.error ? "Audit history is unavailable." : "No audit entries yet.")} />
+        {older.error && <LoadError error={older.error} />}
+        {older.more && (
+          <div className="table-foot">
+            <Button variant="secondary" loading={older.loading} onClick={older.load}>{t("Load older entries")}</Button>
+          </div>
+        )}
+      </section>
     </Page>
   );
 }

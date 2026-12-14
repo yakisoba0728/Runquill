@@ -1,6 +1,6 @@
 // Team (design §3.7, §4.8), admins only: enroll by GitHub login or numeric ID, change roles, disable and enable, 100
 // members a page with an `after` cursor. Ported from v1 team.js; API tokens have their own screen.
-import { Badge, Button, DataTable, Field, Input, Select, toast, type Column } from "@yakihyuk0728/stratum-ui";
+import { Button, DataTable, Field, Input, Select, toast, type Column } from "@yakihyuk0728/stratum-ui";
 import { useEffect, useRef, useState } from "react";
 import { send } from "../../actions";
 import { errorText, request, type ApiError } from "../../api";
@@ -8,6 +8,7 @@ import { LoadError, Page } from "../../components";
 import { confirm } from "../../dialogs";
 import { t } from "../../i18n";
 import { checkUser, currentUser } from "../../session";
+import { AdminTabs, State } from "../admin/parts";
 import type { Role } from "../../types";
 
 interface Member {
@@ -29,36 +30,39 @@ function AddMember({ done }: { done: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   return (
-    <form className="filter-bar" aria-label={t("Add a team member")} onSubmit={async (event) => {
-      event.preventDefault();
-      if (busy) return;
-      setBusy(true);
-      setError("");
-      const name = account.trim();
-      try {
-        // Digits alone are a numeric account ID; write @1234 for a numeric login.
-        if (/^[0-9]+$/.test(name)) await request("./api/team/" + encodeURIComponent(name), { method: "PUT", data: { role, disabled: false } });
-        else await request("./api/team", { method: "POST", data: { login: name.replace(/^@/, ""), role }, timeout: 10000 });
-        toast(t("Team member saved."), { tone: "success" });
-        setAccount("");
-        setRole("viewer");
-        await done();
-      } catch (failure) {
-        if ((failure as ApiError).status !== 401) setError(errorText(failure));
-      } finally {
-        setBusy(false);
-      }
-    }}>
-      <Field label={t("GitHub login or ID")} required className="filter-grow">
-        <Input value={account} onChange={(event) => setAccount(event.currentTarget.value)} maxLength={40} placeholder="octocat"
-          autoComplete="off" spellCheck={false} required />
-      </Field>
-      <Field label={t("Role")}>
-        <Select value={role} onValueChange={(value) => setRole(value as Role)} options={roleOptions()} />
-      </Field>
-      <Button type="submit" loading={busy}>{t("Save team member")}</Button>
-      {error && <LoadError error={error} />}
-    </form>
+    <section className="block" aria-labelledby="team-add">
+      <h2 id="team-add">{t("Add a team member")}</h2>
+      <form className="filter-bar" aria-label={t("Add a team member")} onSubmit={async (event) => {
+        event.preventDefault();
+        if (busy) return;
+        setBusy(true);
+        setError("");
+        const name = account.trim();
+        try {
+          // Digits alone are a numeric account ID; write @1234 for a numeric login.
+          if (/^[0-9]+$/.test(name)) await request("./api/team/" + encodeURIComponent(name), { method: "PUT", data: { role, disabled: false } });
+          else await request("./api/team", { method: "POST", data: { login: name.replace(/^@/, ""), role }, timeout: 10000 });
+          toast(t("Team member saved."), { tone: "success" });
+          setAccount("");
+          setRole("viewer");
+          await done();
+        } catch (failure) {
+          if ((failure as ApiError).status !== 401) setError(errorText(failure));
+        } finally {
+          setBusy(false);
+        }
+      }}>
+        <Field label={t("GitHub login or ID")} required className="filter-grow">
+          <Input value={account} onChange={(event) => setAccount(event.currentTarget.value)} maxLength={40} placeholder="octocat"
+            autoComplete="off" spellCheck={false} required />
+        </Field>
+        <Field label={t("Role")}>
+          <Select value={role} onValueChange={(value) => setRole(value as Role)} options={roleOptions()} />
+        </Field>
+        <Button type="submit" loading={busy}>{t("Save team member")}</Button>
+        {error && <LoadError error={error} />}
+      </form>
+    </section>
   );
 }
 
@@ -158,7 +162,7 @@ export default function Team() {
       );
     } },
     { key: "status", header: t("Status"), width: 120, cell: (member) => member.disabled
-      ? <Badge tone="danger" dot>{t("Disabled")}</Badge> : <Badge tone="success" dot>{t("Active")}</Badge> },
+      ? <State tone="danger">{t("Disabled")}</State> : <State tone="success">{t("Active")}</State> },
     { key: "action", header: <span className="sr-only">{t("Actions")}</span>, align: "end", width: 130, cell: (member) => (
       <Button size="sm" variant="secondary" aria-label={t("{action} {name}", { action: t(member.disabled ? "Enable" : "Disable"), name: memberName(member) })}
         onClick={(event) => void change(member, { role: member.role, disabled: !member.disabled },
@@ -170,19 +174,22 @@ export default function Team() {
   ];
 
   return (
-    <Page title={t("Team")} description={t("Enroll a teammate by GitHub login or numeric account ID.")}>
+    <Page title={t("Team")} description={t("Enroll a teammate by GitHub login or numeric account ID.")} tabs={<AdminTabs current="admin/team" />}>
       <AddMember done={() => load()} />
       {error && (
         <LoadError error={error} retry={() => void load()} />
       )}
-      <div ref={table} tabIndex={-1}>
-        <DataTable aria-label={t("Team")} columns={columns} rows={members ?? []} getRowId={(member) => member.github_id}
-          loading={loading && !members} empty={t(error ? "Team members are unavailable." : "No entries.")} />
-      </div>
-      <div className="row-actions table-pager">
-        <Button variant="secondary" size="sm" disabled={cursors.length === 1} onClick={() => turn(cursors.slice(0, -1))}>{t("Previous page")}</Button>
-        <Button variant="secondary" size="sm" disabled={!next} onClick={() => turn([...cursors, next])}>{t("Next page")}</Button>
-      </div>
+      <section className="block" aria-labelledby="team-members">
+        <h2 id="team-members">{t("Team members")}</h2>
+        <div ref={table} tabIndex={-1}>
+          <DataTable aria-label={t("Team")} columns={columns} rows={members ?? []} getRowId={(member) => member.github_id} density="compact"
+            loading={loading && !members} empty={t(error ? "Team members are unavailable." : "No entries.")} />
+        </div>
+        <div className="row-actions table-pager">
+          <Button variant="secondary" size="sm" disabled={cursors.length === 1} onClick={() => turn(cursors.slice(0, -1))}>{t("Previous page")}</Button>
+          <Button variant="secondary" size="sm" disabled={!next} onClick={() => turn([...cursors, next])}>{t("Next page")}</Button>
+        </div>
+      </section>
     </Page>
   );
 }

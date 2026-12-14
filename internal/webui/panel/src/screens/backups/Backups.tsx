@@ -2,7 +2,7 @@
 // GET /api/backups/status, POST /api/backups/verify (up to 30 minutes) and the queue backup download (POST /api/backup,
 // streamed with progress, recorded in the audit log). Restoring happens on the manager only. Ported from v1 backups.js.
 // The sample panel shows its fixture with no verify or download.
-import { Badge, Button, EmptyState, Progress, Skeleton } from "@yakihyuk0728/stratum-ui";
+import { Button, EmptyState, Progress, Skeleton } from "@yakihyuk0728/stratum-ui";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { saveFile } from "../../actions";
 import { download, errorText, isSample, request, type ApiError } from "../../api";
@@ -12,6 +12,7 @@ import { bytes, date, duration, number } from "../../format";
 import { fill, serverText, t } from "../../i18n";
 import { useRequest } from "../../request";
 import { can } from "../../session";
+import { AdminTabs, State } from "../admin/parts";
 
 interface Verification {
   name: string;
@@ -46,7 +47,7 @@ const variables: [string, string][] = [
 type Row = [ReactNode, ReactNode] | false | undefined | "" | 0;
 const rows = (list: Row[]) => list.filter(Boolean) as [ReactNode, ReactNode][];
 const withNote = (value: ReactNode, note?: string | null) => (note ? <>{value}<span className="block-sub">{note}</span></> : value);
-const onOff = (on: boolean, onLabel = "On", offLabel = "Off") => <Badge tone={on ? "success" : "neutral"} dot>{t(on ? onLabel : offLabel)}</Badge>;
+const onOff = (on: boolean, onLabel = "On", offLabel = "Off") => <State tone={on ? "success" : "neutral"}>{t(on ? onLabel : offLabel)}</State>;
 const mono = (text?: string) => <span className="font-mono">{text || "—"}</span>;
 const failed = (text: string) => <span className="text-danger">{serverText(text)}</span>;
 
@@ -69,10 +70,10 @@ function scheduleRows(status: BackupStatus) {
 function lastRows(status: BackupStatus) {
   const last = status.last ?? {};
   // A successful run clears the error, so any error text means the latest run failed.
-  const result = last.error ? <Badge tone="danger" dot>{t("Failed")}</Badge>
-    : last.last_attempt ? <Badge tone="success" dot>{t("Succeeded")}</Badge> : <Badge dot>{t("No run yet")}</Badge>;
-  const remote = last.remote === "uploaded" ? <Badge tone="success" dot>{t("Uploaded")}</Badge>
-    : last.remote === "failed" ? <Badge tone="danger" dot>{t("Upload failed")}</Badge> : "—";
+  const result = last.error ? <State tone="danger">{t("Failed")}</State>
+    : last.last_attempt ? <State tone="success">{t("Succeeded")}</State> : <State>{t("No run yet")}</State>;
+  const remote = last.remote === "uploaded" ? <State tone="success">{t("Uploaded")}</State>
+    : last.remote === "failed" ? <State tone="danger">{t("Upload failed")}</State> : "—";
   return rows([
     [t("Result"), result],
     [t("Last attempt"), date(last.last_attempt)],
@@ -88,7 +89,7 @@ function lastRows(status: BackupStatus) {
 }
 
 const verificationRows = (verification: Verification) => rows([
-  [t("Result"), verification.ok ? <Badge tone="success" dot>{t("Verified")}</Badge> : <Badge tone="danger" dot>{t("Verification failed")}</Badge>],
+  [t("Result"), verification.ok ? <State tone="success">{t("Verified")}</State> : <State tone="danger">{t("Verification failed")}</State>],
   [t("File"), mono(verification.name)],
   [t("Checked at"), date(verification.checked_at)],
   verification.error && [t("Error"), failed(verification.error)],
@@ -189,7 +190,7 @@ export default function Backups() {
 
   const hasLast = data && (data.scheduled || data.last?.last_attempt || data.last?.error);
   return (
-    <Page title={t("Backups")}
+    <Page title={t("Backups")} tabs={<AdminTabs current="admin/backups" />}
       description={fill("Restore a backup on the manager with {command}; the panel never restores.", { command: <code>runquill restore</code> })}
       actions={<Button variant="secondary" onClick={status.reload} loading={status.loading && !!data} disabled={checking}>{t("Refresh")}</Button>}>
       {status.error && (

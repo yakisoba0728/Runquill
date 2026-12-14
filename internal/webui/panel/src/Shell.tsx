@@ -243,7 +243,8 @@ function UserMenu({ user }: { user: User | null }) {
   );
 }
 
-const sections = ["Operations", "Observability", "Administration"] as const;
+// The rail's labelled sections; the administration screens follow under a hairline as one entry (§3, §5.8).
+const sections = ["Operations", "Observability"] as const;
 
 /** The rail's remembered width (a per-browser convenience). */
 const railKey = "runquill-rail";
@@ -255,8 +256,8 @@ const savedRail = () => {
   }
 };
 
-/** The screen a nav entry marks as current: the alert tabs share one entry. */
-const navId = (screen: Screen) => (screen.id.startsWith("alerts/") ? "alerts/channels" : screen.id);
+/** The screen a nav entry marks as current: the alert tabs share one entry, and so do the administration screens. */
+const navId = (screen: Screen) => (screen.id.startsWith("alerts/") ? "alerts/channels" : screen.section === "Administration" ? "admin" : screen.id);
 
 const phoneQuery = "(max-width: 900px)";
 function subscribePhone(listener: () => void) {
@@ -364,6 +365,8 @@ export function Shell({ user, sample }: { user: User | null; sample?: Sample }) 
 
   const current = navId(screen);
   const groups = sections.map((section) => [section, visible.filter((s) => s.section === section)] as const).filter(([, list]) => list.length);
+  // Administration opens the first of its screens the user may open; the screens link to each other (§5.8).
+  const admin = visible.find((s) => s.section === "Administration");
   const sidebar = (
     <Nav>
       <Nav.Brand href="#/" mark={<span className="brand-mark" aria-hidden>R</span>}>runquill</Nav.Brand>
@@ -375,6 +378,11 @@ export function Shell({ user, sample }: { user: User | null; sample?: Sample }) 
             ))}
           </Nav.Section>
         ))}
+        {admin && (
+          <div className="nav-area">
+            <Nav.Item label={t("Administration")} icon={icons.settings} href="#/admin" current={current === "admin"} />
+          </div>
+        )}
       </Nav.List>
       <Nav.Footer>
         <Nav.RailToggle collapseLabel={t("Collapse navigation")} expandLabel={t("Expand navigation")} />

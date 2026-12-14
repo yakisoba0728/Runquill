@@ -10,6 +10,7 @@ import { errorText, request, type ApiError } from "../../api";
 import { useLatest } from "../../request";
 import { useScreenCommands, type ScreenCommand } from "../../commands";
 import { LoadError, Page } from "../../components";
+import { AdminTabs } from "../admin/parts";
 import { confirm } from "../../dialogs";
 import { fill, t } from "../../i18n";
 import { useLeaveGuard } from "../../router";
@@ -139,7 +140,7 @@ export default function SettingsScreen() {
   const docker = settings?.backend === "docker";
 
   return (
-    <Page title={t("Settings")} description={t("Changes apply without restarting the manager.")}
+    <Page title={t("Settings")} description={t("Changes apply without restarting the manager.")} tabs={<AdminTabs current="admin/settings" />}
       actions={<Button ref={reloadButton} variant="secondary" disabled={saving} onClick={(event) => void reload(event.currentTarget)}>{t("Reload saved settings")}</Button>}>
       {loadError && (
         <LoadError error={loadError} retry={() => void load()} />

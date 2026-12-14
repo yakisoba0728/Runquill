@@ -14,7 +14,7 @@ func TestNotifyBatchesEventsOfOneWindow(t *testing.T) {
 	srv, sink := notifyTestServer(t, nil)
 	addNotifyChannel(t, db, notifyKindWebhook, notifyChannelSettings{URL: srv.URL + "/hook"},
 		map[string]string{notifySecretSigningSecret: "0123456789abcdef0123"})
-	n := notifyTestNew(t, notifyConfig{URL: env.URL, DB: db, BatchWindow: 400 * time.Millisecond})
+	n := notifyTestNew(t, notifyConfig{URL: env.URL, DB: db, BatchWindow: 1500 * time.Millisecond}) // wide enough for three Notify calls on a loaded race build
 	for _, host := range []string{"w1", "w2", "w3"} {
 		n.Notify(notifyEvent{Kind: notifyHostOffline, Host: host})
 	}

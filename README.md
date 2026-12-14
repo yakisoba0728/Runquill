@@ -48,7 +48,7 @@ Run one manager per fleet and keep its SQLite queue on persistent storage. Use a
 
 ## Documentation
 
-Panel v2 brings the live queue and job history together under **Jobs** and moves logs to the selected runner’s **Logs** tab. Existing bookmarks redirect to the new screens. [Web panel guide](docs/panel.md)
+The panel is an operations console: a control home with live charts, jobs with stage timelines and saved views, hosts and worker pools with warm schedules, monitoring dashboards with a series explorer, incidents, and alert channels, rules and silences for Slack, Discord, Telegram and webhooks. Bookmarks from earlier panels open the matching screens. [Web panel guide](docs/panel.md) · [Notifications and incidents](docs/notifications.md)
 
 | Task | Guide |
 | --- | --- |
