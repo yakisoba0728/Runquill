@@ -92,6 +92,10 @@ func gcRunners(ctx context.Context, db *sql.DB, image string) (runnerConfigurati
 
 func writeGCInventory(ctx context.Context, out io.Writer, db *sql.DB, hosts []dockerHostSnapshot, lookup func(context.Context, job) (string, error)) error {
 	leases, queueErr := readRunnerLeases(ctx, db)
+	var kept map[string]time.Time
+	if queueErr == nil {
+		kept, queueErr = readKeptUntil(ctx, db)
+	}
 	if queueErr != nil {
 		fmt.Fprintf(out, "Queue unavailable. Runner leases are unknown (%s)\n", strings.Join(strings.Fields(queueErr.Error()), " "))
 	}
@@ -115,11 +119,14 @@ func writeGCInventory(ctx context.Context, out io.Writer, db *sql.DB, hosts []do
 				continue
 			}
 			description := "untracked"
+			until, isKept := kept[name]
 			switch {
 			case queueErr != nil:
 				description = "unknown"
 			case tracked:
 				description = "recorded on " + owner
+			case isKept:
+				description = "kept until " + until.UTC().Format(time.RFC3339)
 			}
 			githubJob := "unknown"
 			if queueErr == nil {
@@ -174,6 +181,16 @@ func readRunnerLeases(ctx context.Context, db *sql.DB) (map[string]string, error
 		leases[runner] = owner
 	}
 	return leases, rows.Err()
+}
+
+// readKeptUntil maps each runner kept for debugging to when the manager removes it.
+func readKeptUntil(ctx context.Context, db *sql.DB) (map[string]time.Time, error) {
+	kept, err := readKeptRunners(ctx, db)
+	until := make(map[string]time.Time, len(kept))
+	for _, k := range kept {
+		until[k.name] = k.expiresAt
+	}
+	return until, err
 }
 
 func runnerJobID(name string) (int64, bool) {
@@ -305,10 +322,20 @@ func removeOrphans(ctx context.Context, out io.Writer, db *sql.DB, hosts []orpha
 	if err != nil {
 		return fmt.Errorf("read runner leases, nothing removed: %w", err)
 	}
+	kept, err := readKeptUntil(ctx, db)
+	if err != nil {
+		return fmt.Errorf("read kept runners, nothing removed: %w", err)
+	}
 	var removed, skipped int
 	for _, c := range candidates {
 		owner, tracked := leases[c.name]
 		if tracked && (owner == c.host.label() || owner == "") {
+			continue
+		}
+		if until, isKept := kept[c.name]; isKept && !tracked {
+			fmt.Fprintf(out, "Skipped %s %s: kept for debugging until %s; the manager removes it then, or remove it in the panel\n",
+				c.host.label(), c.name, until.UTC().Format(time.RFC3339))
+			skipped++
 			continue
 		}
 		reason, err := removeOrphan(ctx, db, c.host, c.runnerContainer, tracked, owner, loadAPI, grace, now)

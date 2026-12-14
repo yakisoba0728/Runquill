@@ -558,7 +558,7 @@ func TestRunnerImageVisibility(t *testing.T) {
 	if row := panelHistoryRow(jobs[0], 0, pools, time.Now()); row.RunnerOS != "ubuntu2204" {
 		t.Fatalf("history row %+v", row)
 	}
-	runners := panelRunnerInventory(nil, []statusJob{{ID: 1, Runner: "r1", RunnerOS: "ubuntu2204", RunnerImage: "x:1"}})
+	runners := panelRunnerInventory(nil, []statusJob{{ID: 1, Runner: "r1", RunnerOS: "ubuntu2204", RunnerImage: "x:1"}}, nil)
 	if len(runners) != 1 || runners[0].RunnerOS != "ubuntu2204" || runners[0].RunnerImage != "x:1" {
 		t.Fatalf("runners %+v", runners)
 	}

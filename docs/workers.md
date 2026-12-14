@@ -84,9 +84,9 @@ RUNQUILL_WORKER_POOLS='{"lint":{"hosts":["local"],"privileged":false,"cache":tru
 - `max_per_repository` caps how many runners one repository can hold in that pool. It overrides `RUNQUILL_MAX_PER_REPOSITORY` for the pool. Without either value, a repository can use every free slot.
 - `images` lists the [runner OS](workflows.md#choose-the-runner-os) names that jobs in the pool may select with `os__NAME__`. Omit it to allow every name.
 
-[Outbound workers](outbound-workers.md) in a pool with `privileged: false`, `cache: true`, `cache_writes` or `runtime` must run the same Runquill release as the manager. Older agents reject runner tasks that carry these settings, so upgrade the workers along with the manager.
+[Outbound workers](outbound-workers.md) in a pool with `privileged: false`, `cache: true`, `cache_writes` or `runtime` must run the same Runquill release as the manager. Older agents reject runner tasks that carry these settings, so upgrade the workers along with the manager. [`keep_failed_minutes` and `keep_failed_max`](#keep-failed-runners-for-debugging) need no upgrade: the manager decides to keep a runner and never sends them to a worker.
 
-The administrator panel's pool editor lets you set Docker-in-Docker, shared caching, the experimental container runtime, allowed runner OS names, `warm`, `warm_max_idle_minutes`, `warm_schedule` and `warm_timezone`. It preserves `cache_writes` and `max_per_repository` when you save. Once settings have been saved in the panel, they take precedence over `RUNQUILL_WORKER_POOLS`.
+The administrator panel's pool editor lets you set Docker-in-Docker, shared caching, the experimental container runtime, allowed runner OS names, `warm`, `warm_max_idle_minutes`, `warm_schedule`, `warm_timezone`, `keep_failed_minutes` and `keep_failed_max`. It preserves `cache_writes` and `max_per_repository` when you save. Once settings have been saved in the panel, they take precedence over `RUNQUILL_WORKER_POOLS`.
 
 ### Protect the shared cache
 
@@ -184,6 +184,35 @@ This pool keeps 3 warm runners per host on weekdays from 09:00 to 18:00 Seoul ti
 - The scheduler checks the schedule on every pass. When a window raises the count, it starts at most one warm runner per host per pass, as usual. When a window ends or lowers the count, it removes the surplus idle warm runners in the same pass, oldest first. A job that already took a warm runner is not affected.
 - The `cache: true` and outbound worker restrictions apply when any window or `warm` is above 0.
 - The panel's **Settings** edits the windows and time zone of each pool. **Hosts** shows the current target, marked when a window sets it, and `runquill doctor` lists each pool's schedule.
+
+## Keep failed runners for debugging
+
+Runquill removes a runner as soon as its job ends. Set `keep_failed_minutes` on a pool to keep the stopped runner of a failed job that long instead, so you can read its log and copy its files.
+
+```dotenv
+RUNQUILL_WORKER_POOLS='{"default":{"keep_failed_minutes":120,"keep_failed_max":2}}'
+```
+
+**A kept runner still holds the job's workspace and build output**, including the checked-out code, build artifacts and any file a step wrote from a secret. They stay on the host's disk until the runner is removed. Turn this on only for pools whose hosts may hold that data, and keep the time short.
+
+- It is off by default. `keep_failed_minutes` goes from `0` (off) to `10080` (seven days). `keep_failed_max` caps the kept runners on each host of the pool, up to `20`; `0` or no value means `2`. Once a host holds that many, the runners of further failed jobs there are removed as usual, so choose the cap from the host's free disk.
+- Only jobs of private repositories are kept. Runners of public repositories are removed at once, and so are runners of jobs that GitHub's `workflow_job` result reports as anything other than `failure` or `timed_out`, such as success or cancelled. When the webhook has not delivered the result yet, the manager asks GitHub, and it waits while GitHub still reports the job in progress.
+- A runner is kept once it has stopped. If its container still runs after GitHub reports the failure, the manager waits up to 2 minutes and then removes it as usual.
+- A kept runner holds no slot. The job's lease is released, the runner is deregistered from GitHub and the job is recorded as finished as usual. The manager keeps the list in its queue database, so a restart keeps the kept runners and their removal time. Backups leave the list out.
+- When the time runs out, the manager removes the runner. It also forgets a kept runner whose container is gone or whose host leaves the settings. A new `keep_failed_minutes` applies to later failures, and runners already kept keep their removal time.
+- Removing a worker from the settings waits until its kept runners are gone, like its other runners.
+
+Find kept runners in the panel's **Runners** screen, marked **Kept for debugging**. The runner's pane shows when it is removed, the failed job, and commands that read its log and copy its work and diagnostics folders, such as:
+
+```sh
+docker logs runquill-12345-9f2c4e1a07b3
+docker cp runquill-12345-9f2c4e1a07b3:/home/runner/_work ./runquill-12345-9f2c4e1a07b3-work
+docker cp runquill-12345-9f2c4e1a07b3:/home/runner/_diag ./runquill-12345-9f2c4e1a07b3-diag
+```
+
+For an `ssh://` host the commands add the engine's remote option, and an outbound `agent://` worker's commands run on the worker itself. The **Logs** tab also reads a kept runner on `local` and `ssh://` hosts. Administrators can remove a kept runner before its time with **Remove now**, which the audit log records as `runner.kept.remove`. `runquill status` lists kept runners under `KEPT RUNNER`, and `runquill status --json` in `kept_runners`, with the same `inspect_commands`. `runquill gc --dry-run` shows them as `kept until …`, and `gc --remove-orphans` skips them.
+
+On K3s, set `RUNQUILL_K8S_KEEP_FAILED_MINUTES` and `RUNQUILL_K8S_KEEP_FAILED_MAX` instead, because that backend has no worker pools. [K3s runner settings](../deploy/k3s/README.md#runner-settings)
 
 ## Share capacity across repositories
 

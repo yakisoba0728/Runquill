@@ -480,6 +480,50 @@ components:
           description: The warm runner settings of each configured worker pool, by name. Absent without RUNQUILL_WORKER_POOLS or worker pools set in the panel.
           items:
             $ref: '#/components/schemas/StatusPool'
+        kept_runners:
+          type: array
+          description: Stopped runners of failed jobs kept for debugging (keep_failed_minutes, or RUNQUILL_K8S_KEEP_FAILED_MINUTES on Kubernetes), oldest first. Absent when none is kept.
+          items:
+            $ref: '#/components/schemas/KeptRunner'
+    KeptRunner:
+      type: object
+      description: A runner whose job of a private repository failed, kept stopped with its workspace and build output until expires_at. It holds no slot and no lease.
+      required: [name, host, job_id, repository, conclusion, kept_at, expires_at]
+      properties:
+        name:
+          type: string
+        host:
+          type: string
+        pool:
+          type: string
+        job_id:
+          type: integer
+          format: int64
+        repository:
+          type: string
+        workflow_name:
+          type: string
+        conclusion:
+          type: string
+          description: GitHub's workflow_job conclusion, failure or timed_out.
+        url:
+          type: string
+          description: The job on GitHub.
+        kept_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+          description: When the manager removes the runner.
+        runtime_state:
+          type: string
+          description: The container or Pod state in the latest observation, normally exited; absent when the host was not observed.
+        inspect_commands:
+          type: array
+          description: Commands that read the runner's logs and files, such as docker logs and docker cp, or kubectl logs. An outbound worker's commands run on that worker.
+          items:
+            type: string
     StatusPool:
       type: object
       required: [name]
@@ -687,6 +731,10 @@ components:
           type: string
         runner_image:
           type: string
+        kept_until:
+          type: string
+          format: date-time
+          description: Present on a runner kept for debugging after its job failed, with job_id set to that job; the manager removes it then.
     CompletedJob:
       type: object
       required: [id, repository, cleaned_at]
@@ -858,6 +906,16 @@ components:
         warm_timezone:
           type: string
           description: IANA time zone name of warm_schedule's days and times, such as Asia/Seoul; absent or empty means UTC. Windows follow the wall clock across daylight saving changes.
+        keep_failed_minutes:
+          type: integer
+          minimum: 0
+          maximum: 10080
+          description: Minutes to keep the stopped runner of a job of a private repository that GitHub concluded as failure or timed_out, with its workspace and build output; absent or 0 removes every runner at once.
+        keep_failed_max:
+          type: integer
+          minimum: 0
+          maximum: 20
+          description: Failed runners each host of the pool keeps at most; absent or 0 uses 2. Further failed runners on a full host are removed as usual.
     WarmScheduleWindow:
       type: object
       additionalProperties: false
@@ -3478,12 +3536,56 @@ paths:
                 $ref: '#/components/schemas/Error'
         '503':
           $ref: '#/components/responses/AccessUnavailable'
+  /api/runners/{name}/kept:
+    delete:
+      operationId: removeKeptRunner
+      tags: [hosts]
+      summary: Removes a runner kept for debugging before its time runs out. Audited as runner.kept.remove.
+      description: Removes the stopped container or Pod from its host and forgets the record. If the latest observation no longer lists the runner, a failed removal only forgets the record.
+      x-runquill-permission: admin
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          description: Runner name from kept_runners.
+          schema:
+            type: string
+            pattern: '^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$'
+      responses:
+        '204':
+          description: Removed.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: 'Body "This runner is not kept for debugging."'
+          content:
+            text/plain:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyFailures'
+        '502':
+          description: 'The host refused or could not be reached. Body "Could not remove the kept runner. Check that its host is reachable and try again."'
+          content:
+            text/plain:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 'Body "Could not remove the kept runner."'
+          content:
+            text/plain:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/runners/{name}/logs:
     get:
       operationId: getRunnerLogs
       tags: [logs]
       summary: Container output of an active runner on a local or ssh:// Docker host. Audited as runner.logs.
-      description: 'Runs docker logs --timestamps, or podman logs with RUNQUILL_CONTAINER_ENGINE=podman, for a runner that currently holds a job in the queue. Requires a signed-in operator or administrator; viewers and API tokens are refused. Without follow the last tail lines are returned at once (20 second limit). With follow the response streams new lines for up to 15 minutes. Output stops at 8 MiB with a marker line, and runs of 200 or more base64 characters are replaced by [redacted]. At most 8 log requests run at once. Kubernetes and agent:// runners have no logs here. These are the runner process logs, not the GitHub step logs.'
+      description: 'Runs docker logs --timestamps, or podman logs with RUNQUILL_CONTAINER_ENGINE=podman, for a runner that currently holds a job in the queue or is kept for debugging after its job failed. Requires a signed-in operator or administrator; viewers and API tokens are refused. Without follow the last tail lines are returned at once (20 second limit). With follow the response streams new lines for up to 15 minutes. Output stops at 8 MiB with a marker line, and runs of 200 or more base64 characters are replaced by [redacted]. At most 8 log requests run at once. Kubernetes and agent:// runners have no logs here. These are the runner process logs, not the GitHub step logs.'
       x-runquill-permission: browser
       security:
         - sessionCookie: []

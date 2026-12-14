@@ -84,9 +84,9 @@ RUNQUILL_WORKER_POOLS='{"lint":{"hosts":["local"],"privileged":false,"cache":tru
 - `max_per_repository`는 해당 풀에서 저장소 하나가 사용할 수 있는 러너 수를 제한하며, 그 풀에서는 `RUNQUILL_MAX_PER_REPOSITORY`보다 우선합니다. 둘 다 없으면 저장소 하나가 빈 슬롯을 모두 쓸 수 있습니다.
 - `images`는 풀의 작업이 `os__NAME__`으로 고를 수 있는 [러너 OS](workflows.ko.md#러너-os-선택) 이름 목록입니다. 생략하면 모든 이름을 허용합니다.
 
-`privileged: false`, `cache: true`, `cache_writes`, `runtime` 중 하나를 설정한 풀의 [아웃바운드 워커](outbound-workers.ko.md)는 매니저와 같은 Runquill 릴리스를 실행해야 합니다. 이전 버전 에이전트는 이 설정이 담긴 러너 작업을 거부하므로 매니저와 함께 워커도 업그레이드하세요.
+`privileged: false`, `cache: true`, `cache_writes`, `runtime` 중 하나를 설정한 풀의 [아웃바운드 워커](outbound-workers.ko.md)는 매니저와 같은 Runquill 릴리스를 실행해야 합니다. 이전 버전 에이전트는 이 설정이 담긴 러너 작업을 거부하므로 매니저와 함께 워커도 업그레이드하세요. [`keep_failed_minutes`와 `keep_failed_max`](#실패한-러너를-디버깅용으로-남겨-두기)는 업그레이드가 필요 없습니다. 러너를 남길지는 매니저가 정하며 이 값을 워커에 보내지 않습니다.
 
-관리자 패널의 풀 편집기에서 Docker-in-Docker, 공유 캐시, 실험 기능인 컨테이너 런타임, 허용할 러너 OS 이름, `warm`, `warm_max_idle_minutes`, `warm_schedule`, `warm_timezone`을 설정할 수 있습니다. 저장할 때 `cache_writes`와 `max_per_repository` 값은 유지됩니다. 패널에서 설정을 한 번 저장하면 그 값이 `RUNQUILL_WORKER_POOLS`보다 우선합니다.
+관리자 패널의 풀 편집기에서 Docker-in-Docker, 공유 캐시, 실험 기능인 컨테이너 런타임, 허용할 러너 OS 이름, `warm`, `warm_max_idle_minutes`, `warm_schedule`, `warm_timezone`, `keep_failed_minutes`, `keep_failed_max`를 설정할 수 있습니다. 저장할 때 `cache_writes`와 `max_per_repository` 값은 유지됩니다. 패널에서 설정을 한 번 저장하면 그 값이 `RUNQUILL_WORKER_POOLS`보다 우선합니다.
 
 ### 공유 캐시 보호
 
@@ -184,6 +184,35 @@ RUNQUILL_WORKER_POOLS='{"default":{"warm":1,"warm_timezone":"Asia/Seoul","warm_s
 - 스케줄러는 패스마다 일정을 확인합니다. 구간이 수를 늘리면 평소처럼 패스마다 호스트당 최대 하나씩 러너를 띄웁니다. 구간이 끝나거나 수를 줄이면 같은 패스에서 남는 대기 러너를 오래된 것부터 제거합니다. 이미 작업을 가져간 러너에는 영향이 없습니다.
 - 어느 구간이나 `warm`이 0보다 크면 `cache: true`와 아웃바운드 워커 제한이 적용됩니다.
 - 패널 **설정**에서 풀마다 구간과 표준 시간대를 편집합니다. **호스트**에는 현재 목표가 나오고 구간이 정한 값이면 표시가 붙으며, `runquill doctor`는 풀마다 일정을 보여 줍니다.
+
+## 실패한 러너를 디버깅용으로 남겨 두기
+
+Runquill은 작업이 끝나면 바로 러너를 삭제합니다. 풀에 `keep_failed_minutes`를 설정하면 실패한 작업의 멈춘 러너를 그 시간 동안 남겨 두므로 로그를 읽고 파일을 복사할 수 있습니다.
+
+```dotenv
+RUNQUILL_WORKER_POOLS='{"default":{"keep_failed_minutes":120,"keep_failed_max":2}}'
+```
+
+**남겨 둔 러너에는 작업 공간과 빌드 결과물이 그대로 남아 있습니다.** 체크아웃한 코드, 빌드 산출물, 단계가 시크릿으로 만든 파일까지 러너가 삭제될 때까지 호스트 디스크에 남습니다. 이런 데이터를 맡겨도 되는 호스트의 풀에서만 켜고, 시간은 짧게 두세요.
+
+- 기본값은 꺼짐입니다. `keep_failed_minutes`는 `0`(끔)부터 `10080`(7일)까지입니다. `keep_failed_max`는 풀의 호스트마다 남겨 둘 러너 수의 상한으로 최대 `20`이며, `0`이거나 생략하면 `2`입니다. 호스트에 이미 그만큼 남아 있으면 이후 실패한 작업의 러너는 평소처럼 삭제되므로, 호스트의 여유 디스크에 맞춰 정하세요.
+- 비공개 저장소의 작업만 남깁니다. 공개 저장소의 러너는 바로 삭제하고, GitHub `workflow_job` 결과가 `failure`나 `timed_out`이 아닌 작업(성공, 취소 등)의 러너도 바로 삭제합니다. 웹훅으로 결과가 아직 오지 않았으면 매니저가 GitHub에 묻고, GitHub가 아직 진행 중이라고 하면 기다립니다.
+- 러너는 멈춘 뒤에 남깁니다. GitHub가 실패를 알린 뒤에도 컨테이너가 계속 실행 중이면 매니저는 최대 2분 기다린 다음 평소처럼 삭제합니다.
+- 남겨 둔 러너는 슬롯을 차지하지 않습니다. 작업의 리스는 해제되고, 러너는 GitHub에서 등록 해제되며, 작업은 평소처럼 끝난 것으로 기록됩니다. 매니저는 목록을 대기열 데이터베이스에 두므로 재시작해도 남겨 둔 러너와 삭제 시각이 유지됩니다. 백업에는 이 목록이 들어가지 않습니다.
+- 시간이 다 되면 매니저가 러너를 삭제합니다. 컨테이너가 사라졌거나 호스트가 설정에서 빠진 러너도 목록에서 지웁니다. 새 `keep_failed_minutes`는 이후 실패에 적용되며, 이미 남겨 둔 러너의 삭제 시각은 바뀌지 않습니다.
+- 설정에서 워커를 빼려면 다른 러너처럼 남겨 둔 러너도 모두 삭제되어야 합니다.
+
+남겨 둔 러너는 패널 **러너** 화면에 **디버깅용으로 남겨 둠**으로 표시됩니다. 러너 창에는 삭제 시각, 실패한 작업, 로그를 읽고 작업 폴더와 진단 폴더를 복사하는 명령이 나옵니다. 예를 들면 다음과 같습니다.
+
+```sh
+docker logs runquill-12345-9f2c4e1a07b3
+docker cp runquill-12345-9f2c4e1a07b3:/home/runner/_work ./runquill-12345-9f2c4e1a07b3-work
+docker cp runquill-12345-9f2c4e1a07b3:/home/runner/_diag ./runquill-12345-9f2c4e1a07b3-diag
+```
+
+`ssh://` 호스트에서는 명령에 엔진의 원격 옵션이 붙고, 아웃바운드 `agent://` 워커의 명령은 워커에서 직접 실행합니다. `local`과 `ssh://` 호스트의 남겨 둔 러너는 **로그** 탭에서도 읽을 수 있습니다. 관리자는 **지금 삭제**로 시간이 되기 전에 러너를 삭제할 수 있으며, 감사 로그에는 `runner.kept.remove`로 기록됩니다. `runquill status`는 남겨 둔 러너를 `KEPT RUNNER` 아래에, `runquill status --json`은 `kept_runners`에 같은 `inspect_commands`와 함께 보여 줍니다. `runquill gc --dry-run`에는 `kept until …`으로 나오고, `gc --remove-orphans`는 이 러너를 건너뜁니다.
+
+K3s에는 워커 풀이 없으므로 `RUNQUILL_K8S_KEEP_FAILED_MINUTES`와 `RUNQUILL_K8S_KEEP_FAILED_MAX`를 대신 설정합니다. [K3s 러너 설정](../deploy/k3s/README.ko.md#러너-설정)
 
 ## 저장소 간 슬롯 공유
 

@@ -157,6 +157,12 @@ func (s *scheduler) tickFleet(ctx context.Context, now time.Time, state *operati
 	if err := s.reconcileFleet(ctx, active, snapshots, states, now); err != nil {
 		return err
 	}
+	if err := s.sweepKeptRunners(ctx, snapshots, now); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		slog.Warn("sweep kept runners", "error", err)
+	}
 	if err := s.recheckUnleased(ctx, now); err != nil {
 		return err
 	}
@@ -835,11 +841,17 @@ func (s *scheduler) launch(ctx context.Context, j job, host, pool string, now ti
 // reconcile checks one leased runner whose observed runtime state is state.
 // removed reports that its runtime was deleted, even when a later step fails.
 func (s *scheduler) reconcile(ctx context.Context, j job, state string, detail jobDiagnostic, now time.Time) (removed bool, err error) {
-	outsideInstallation, deregistered := false, false
+	outsideInstallation, deregistered, kept := false, false, false
+	keep := s.keepPolicy(j.runnerHost)
 	if state == "running" || state == "pending" || state == "paused" || state == "restarting" {
 		switch j.phase {
 		case completed:
-			if now.Unix() < j.changedAt+int64(completionGrace.Seconds()) {
+			grace := completionGrace
+			if keep.ttl > 0 && slices.Contains(keepFailedConclusions, j.conclusion) {
+				// A runner is kept only once it has stopped by itself, so give it longer to stop.
+				grace = keepExitGrace
+			}
+			if now.Unix() < j.changedAt+int64(grace.Seconds()) {
 				return false, nil
 			}
 		default:
@@ -916,7 +928,14 @@ func (s *scheduler) reconcile(ctx context.Context, j job, state string, detail j
 			deregistered = true
 		}
 	}
-	if state != "" {
+	if state == "exited" && keep.ttl > 0 {
+		decision, err := s.keepFailedRunner(ctx, &j, keep, now)
+		if err != nil || decision == keepWait {
+			return false, err
+		}
+		kept = decision == keepKept
+	}
+	if state != "" && !kept {
 		err := s.runtime.removeOn(ctx, j.runnerHost, j.runnerName)
 		switch {
 		case errors.Is(err, errRunnerRemovalPending):
@@ -948,9 +967,8 @@ func (s *scheduler) reconcile(ctx context.Context, j job, state string, detail j
 			if err := s.queue.advanceGitHubJob(ctx, j.id, inProgress, now, observed); err != nil {
 				return removed, err
 			}
-			_, err := s.queue.ExecContext(ctx, `UPDATE jobs SET retry_at = ?,
-                retry_reason = 'waiting for GitHub to finish the job after the runner exited'
-                WHERE job_id = ? AND phase < ?`, now.Add(retryDelay).Unix(), j.id, completed)
+			_, err := s.queue.ExecContext(ctx, `UPDATE jobs SET retry_at = ?, retry_reason = ?
+                WHERE job_id = ? AND phase < ?`, now.Add(retryDelay).Unix(), keepWaitReason, j.id, completed)
 			return removed, err
 		}
 	}
@@ -998,7 +1016,11 @@ func (s *scheduler) reconcile(ctx context.Context, j job, state string, detail j
 			s.metrics.observeJob(pool, jobTiming(released, now))
 		}
 	}
-	slog.Info("runner removed", "runner", j.runnerName, "repository", j.repository, "job", j.id)
+	if kept {
+		slog.Info("runner kept for debugging", "runner", j.runnerName, "runner_host", j.runnerHost, "repository", j.repository, "job", j.id)
+	} else {
+		slog.Info("runner removed", "runner", j.runnerName, "repository", j.repository, "job", j.id)
+	}
 	return removed, nil
 }
 

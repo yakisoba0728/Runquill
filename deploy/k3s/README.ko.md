@@ -58,6 +58,8 @@ kubectl -n runquill-system port-forward svc/runquill 8080:8080 8081:8081
 | `RUNQUILL_K8S_JOB_MEMORY` | 설정 안 됨 | 러너와 init 컨테이너 모두의 메모리 요청과 한도입니다. 예: `4Gi`. 선택 사항입니다. |
 | `RUNQUILL_K8S_RUNNER_MODE` | `plain` | `plain`은 UID 1001로 단계를 직접 실행합니다. `dind`는 Docker 빌드와 컨테이너 기반 작업, 액션, 서비스를 위해 권한 있는 Docker 데몬을 추가합니다. |
 | `RUNQUILL_REGISTRY_MIRROR` | 설정 안 됨 | `dind` 데몬이 쓰는 Docker Hub 풀스루 미러입니다. 예: `http://10.0.0.5:5000`. Pod 네트워크에서 닿는 주소를 사용합니다. 선택 사항이며, [Docker Hub 미러](../../docs/runner-images.ko.md#docker-hub-미러)의 제한을 참고하세요. |
+| `RUNQUILL_K8S_KEEP_FAILED_MINUTES` | `0` | 비공개 저장소에서 실패한 작업의 멈춘 Pod를 디버깅용으로 남겨 둘 시간(분)이며 최대 `10080`입니다. `0`이면 바로 삭제합니다. [실패한 러너를 디버깅용으로 남겨 두기](../../docs/workers.ko.md#실패한-러너를-디버깅용으로-남겨-두기)를 참고하세요. |
+| `RUNQUILL_K8S_KEEP_FAILED_MAX` | `2` | 남겨 둘 Pod 수의 상한이며 `1`부터 `20`까지입니다. `0`도 `2`로 봅니다. 상한을 넘은 이후의 실패한 Pod는 평소처럼 삭제합니다. |
 
 DinD는 신뢰하는 워크플로만 실행하는 전용 클러스터에서 사용합니다. 승인한 워커 노드에 라벨을 붙이고 `RUNQUILL_K8S_NODE_SELECTOR`로 그 노드를 선택하며, 권한 있는 Pod는 러너 네임스페이스에서만 허용합니다. 매니저 네임스페이스는 restricted로 유지합니다. 이 백엔드에서는 `RUNQUILL_DOCKER_HOSTS`, `RUNQUILL_DOCKER_HOST_LIMITS`, `RUNQUILL_WORKER_POOLS`를 비워 둡니다. `RUNQUILL_MAX_PER_REPOSITORY`, `RUNQUILL_SCHEDULER_WORKERS`, `RUNQUILL_LOG_*`와 `RUNQUILL_NOTIFY_*` 설정은 여기에도 적용됩니다. `.env`에 추가하고 `runquill-config`를 다시 만든 뒤 Deployment를 재시작합니다. 실행 중인 작업을 중단하지 않고 새 배정을 멈추려면 `runquill host cordon kubernetes`를 사용합니다.
 
@@ -66,6 +68,8 @@ DinD는 신뢰하는 워크플로만 실행하는 전용 클러스터에서 사�
 각 노드는 러너 이미지를 처음 실행할 때 받습니다. 다른 노드가 이미 가진 이미지를 노드끼리 가져오게 하려면 [K3s 노드 사이에서 받은 이미지 공유](../../docs/runner-images.ko.md#k3s-노드-사이에서-받은-이미지-공유)에서 신뢰 관련 주의 사항을 읽은 뒤 K3s 내장 레지스트리 미러를 켭니다.
 
 `RUNQUILL_CONTAINER_ENGINE`은 설정하지 않습니다. 이 백엔드는 `docker` 외의 값을 거부합니다. [탄력적 한도](../../docs/elastic-limits.ko.md)와 [러너 로그](../../docs/panel.ko.md#러너-로그)는 Kubernetes 러너에 적용되지 않습니다. [예약 백업](../../docs/backups.ko.md)은 여기서도 동작합니다. `RUNQUILL_BACKUP_DIR`을 영구 볼륨의 경로로 지정하되 가능하면 대기열 PVC가 아닌 곳을 쓰거나, S3로 업로드합니다.
+
+`RUNQUILL_K8S_KEEP_FAILED_MINUTES`를 설정하면 비공개 저장소에서 실패한 작업의 멈춘 Pod가 시간이 다 되거나 관리자가 패널 **러너** 화면에서 삭제할 때까지 슬롯을 차지하지 않고 `runquill-runners`에 남습니다. 작업 공간과 빌드 결과물도 노드에 함께 남습니다. `kubectl -n runquill-runners logs POD -c runner`와 `kubectl -n runquill-runners describe pod POD`로 확인하며, 이 명령은 패널과 `runquill status --json`에도 나옵니다. 멈춘 컨테이너에는 `kubectl cp`와 `kubectl exec`가 닿지 않으므로 작업 파일은 노드에서만 읽을 수 있습니다.
 
 K3s 기본 local-path 볼륨은 저장소 노드에서 매니저 재시작 후에도 유지됩니다. 노드를 잃었을 때 복구하려면 클러스터에 맞는 영구 스토리지와 백업을 사용합니다. 매니저 복제본은 하나로 유지합니다. 러너 백엔드를 바꾸기 전에 실행 중인 작업을 모두 끝냅니다.
 

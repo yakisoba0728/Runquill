@@ -124,6 +124,8 @@ type docker struct {
 	// runtime is the pool's OCI runtime: empty for the engine's default, or sysboxRuntime, which runs
 	// Docker-in-Docker without --privileged.
 	runtime string
+	// keepFailed is the pool's keep_failed_minutes and keep_failed_max; the zero value removes every runner.
+	keepFailed keepFailedPolicy
 }
 
 func (d docker) command(ctx context.Context, input []byte, args ...string) (string, error) {

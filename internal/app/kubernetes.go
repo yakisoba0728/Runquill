@@ -47,6 +47,8 @@ type kubeRunnerOptions struct {
 	namespace, image, mode, pullSecret, mirror string
 	nodeSelector                               map[string]string
 	resources                                  core.ResourceRequirements
+	// keepFailed keeps the Pods of failed jobs (RUNQUILL_K8S_KEEP_FAILED_MINUTES and _MAX); see kept_runners.go.
+	keepFailed keepFailedPolicy
 }
 
 func readKubeRunnerOptions(image string) (kubeRunnerOptions, error) {
@@ -97,6 +99,18 @@ func readKubeRunnerOptions(image string) (kubeRunnerOptions, error) {
 	if len(limits) > 0 {
 		opts.resources = core.ResourceRequirements{Limits: limits, Requests: limits.DeepCopy()}
 	}
+	minutes, err := envKeepFailed("RUNQUILL_K8S_KEEP_FAILED_MINUTES", maxKeepFailedMinutes)
+	if err != nil {
+		return opts, err
+	}
+	most, err := envKeepFailed("RUNQUILL_K8S_KEEP_FAILED_MAX", maxKeepFailedPerHost)
+	if err != nil {
+		return opts, err
+	}
+	if err := checkKeepFailed(minutes, most); err != nil {
+		return opts, err
+	}
+	opts.keepFailed = keepFailedPolicyOf(minutes, most)
 	return opts, nil
 }
 

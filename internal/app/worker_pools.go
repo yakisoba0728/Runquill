@@ -47,6 +47,11 @@ type workerPool struct {
 	WarmTimezone string `json:"warm_timezone,omitempty"`
 	// PidsLimit caps each runner's processes and threads; 0 uses defaultRunnerPidsLimit and -1 the engine's default.
 	PidsLimit int64 `json:"pids_limit,omitempty"`
+	// KeepFailedMinutes keeps the stopped runner of a failed job of a private repository this long; 0 removes it
+	// at once. See kept_runners.go. The manager decides, so outbound workers need no new release.
+	KeepFailedMinutes int `json:"keep_failed_minutes,omitempty"`
+	// KeepFailedMax caps the failed runners kept on each host of the pool; 0 uses defaultKeepFailedMax.
+	KeepFailedMax int `json:"keep_failed_max,omitempty"`
 
 	schedule *warmSchedule // WarmSchedule once configurePools has checked it
 }
@@ -106,6 +111,9 @@ func (f *dockerFleet) configurePools(raw string) (workerPools, error) {
 		if !validRuntime(pool.Runtime) {
 			return nil, fmt.Errorf("worker pool %q: runtime must be %q or absent", name, sysboxRuntime)
 		}
+		if err := checkKeepFailed(pool.KeepFailedMinutes, pool.KeepFailedMax); err != nil {
+			return nil, fmt.Errorf("worker pool %q: %w", name, err)
+		}
 		if err := checkPoolImageNames(pool.Images); err != nil {
 			return nil, fmt.Errorf("worker pool %q: %w", name, err)
 		}
@@ -160,6 +168,7 @@ func (f *dockerFleet) configurePools(raw string) (workerPools, error) {
 			return nil, invalidWarmPoolError{fmt.Errorf("worker pool %q: warm runners are not supported on outbound worker %s", host.pool, host.label())}
 		}
 		host.warm, host.warmSchedule, host.warmMaxIdle = pool.Warm, pool.schedule, warmMaxIdle(pool)
+		host.keepFailed = keepFailedPolicyOf(pool.KeepFailedMinutes, pool.KeepFailedMax)
 	}
 	return pools, nil
 }

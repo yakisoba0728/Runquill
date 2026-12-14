@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"slices"
+	"time"
 )
 
 type panelRunner struct {
@@ -13,9 +14,11 @@ type panelRunner struct {
 	JobID        int64  `json:"job_id,omitempty"`
 	RunnerOS     string `json:"runner_os,omitempty"`
 	RunnerImage  string `json:"runner_image,omitempty"`
+	// KeptUntil is when a runner kept for debugging after its job failed is removed.
+	KeptUntil *time.Time `json:"kept_until,omitempty"`
 }
 
-func panelRunnerInventory(hosts []hostCapacity, jobs []statusJob) []panelRunner {
+func panelRunnerInventory(hosts []hostCapacity, jobs []statusJob, kept []statusKeptRunner) []panelRunner {
 	runners := make([]panelRunner, 0)
 	positions := make(map[[2]string]int)
 	byName := make(map[string]int)
@@ -44,6 +47,12 @@ func panelRunnerInventory(hosts []hostCapacity, jobs []statusJob) []panelRunner 
 		} else {
 			runners = append(runners, panelRunner{Name: job.Runner, Host: job.RunnerHost, Pool: job.Pool, JobID: job.ID,
 				RunnerOS: job.RunnerOS, RunnerImage: job.RunnerImage})
+		}
+	}
+	for _, k := range kept {
+		if index, found := positions[[2]string{k.Host, k.Name}]; found && runners[index].JobID == 0 {
+			until := k.ExpiresAt
+			runners[index].JobID, runners[index].KeptUntil = k.JobID, &until
 		}
 	}
 	slices.SortFunc(runners, func(a, b panelRunner) int {

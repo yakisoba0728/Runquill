@@ -103,7 +103,9 @@ func (l *runnerLogs) serve(w http.ResponseWriter, r *http.Request, user panelIde
 	}
 	ctx := r.Context()
 	var host string
-	err := l.db.QueryRowContext(ctx, `SELECT coalesce(runner_host, '') FROM jobs WHERE runner_name = ?`, name).Scan(&host)
+	// A runner kept after its job failed has no lease but keeps its logs.
+	err := l.db.QueryRowContext(ctx, `SELECT coalesce(runner_host, '') FROM jobs WHERE runner_name = ?
+        UNION ALL SELECT host FROM kept_runners WHERE runner_name = ? LIMIT 1`, name, name).Scan(&host)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && host == "") {
 		http.Error(w, "This runner is not active in Runquill.", http.StatusNotFound)
 		return

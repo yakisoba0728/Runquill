@@ -108,6 +108,9 @@ func (a *panelAccess) register(mux *http.ServeMux, panel *panelState) {
 		mux.HandleFunc("PUT /api/settings", a.require("admin", func(w http.ResponseWriter, r *http.Request, user panelIdentity) {
 			a.saveOperationSettings(w, r, user, panel)
 		}))
+		mux.HandleFunc("DELETE /api/runners/{name}/kept", a.require("admin", func(w http.ResponseWriter, r *http.Request, user panelIdentity) {
+			a.removeKeptRunner(w, r, user, panel)
+		}))
 	}
 	mux.HandleFunc("GET /api/jobs", a.require("fleet:read", func(w http.ResponseWriter, r *http.Request, user panelIdentity) {
 		panel.jobHistory(w, r, a.db, user.Scope != "")
