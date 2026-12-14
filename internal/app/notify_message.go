@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -74,6 +75,8 @@ const (
 	incidentJobConclusion     = "job_conclusion"
 	incidentAudit             = "audit"
 	incidentManagerStarted    = "manager_started"
+	// incidentRule is a user threshold rule's incident; its title is the rule's name.
+	incidentRule = "rule"
 )
 
 var incidentKinds = map[string]incidentKind{
@@ -104,13 +107,14 @@ var incidentKinds = map[string]incidentKind{
 		series: []string{"jobs.finished.failure"}},
 	incidentAudit:          {severity: severityInfo, title: "Audited change", oneShot: true},
 	incidentManagerStarted: {severity: severityInfo, title: "Manager started", oneShot: true},
+	incidentRule:           {severity: severityWarning, title: "Threshold rule"},
 }
 
 // incidentKindNames lists the kinds a channel filter may name, in a fixed order.
 var incidentKindNames = []string{incidentQueueStalled, incidentHostOffline, incidentJobFailed,
 	incidentBackupFailed, incidentGitHubUnreachable, incidentLaunchFailing, incidentJobOOM, incidentImagePullFailed,
 	incidentCapacitySaturated, incidentWarmTargetUnmet, incidentGitHubRateLow, incidentAuthFailures,
-	incidentBackupStale, incidentCostBudget, incidentJobConclusion, incidentAudit, incidentManagerStarted}
+	incidentBackupStale, incidentCostBudget, incidentJobConclusion, incidentAudit, incidentManagerStarted, incidentRule}
 
 // incident maps an event to the incident it opens or, for a recovery, resolves.
 func (e notifyEvent) incident() (kind, scope string, resolved bool) {
@@ -150,6 +154,8 @@ func (e notifyEvent) incident() (kind, scope string, resolved bool) {
 		kind = incidentAudit
 	case notifyManagerStarted:
 		kind = incidentManagerStarted
+	case notifyRuleTriggered, notifyRuleRecovered:
+		kind, scope = incidentRule, strings.TrimSpace("rule:"+strconv.FormatInt(e.Rule, 10)+" "+e.Detail)
 	}
 	return kind, scope, e.recovery()
 }
@@ -302,6 +308,8 @@ var notifyTitles = map[notifyKind][2]string{ // English, Korean
 	notifyJobConclusion:       {"Job failed on GitHub", "GitHub 작업 실패"},
 	notifyAudit:               {"Audited change", "감사 기록 변경"},
 	notifyManagerStarted:      {"Manager started", "매니저 시작"},
+	notifyRuleTriggered:       {"Threshold rule", "임계값 규칙"},
+	notifyRuleRecovered:       {"Threshold rule recovered", "임계값 규칙 정상화"},
 }
 
 // notifyConclusions names the job conclusions job_conclusion reports.
@@ -326,6 +334,8 @@ func (m notifyMessage) text(locale, detail string) notifyText {
 		title = pick(names[0], names[1])
 	}
 	switch {
+	case m.Title != "" && m.Resolved:
+		title = m.Title + pick(" recovered", " 정상화")
 	case m.Title != "":
 		title = m.Title
 	case m.Host != "":
@@ -446,6 +456,13 @@ func (m notifyMessage) text(locale, detail string) notifyText {
 		}
 	case notifyManagerStarted:
 		summary = pick("Runquill "+m.Subject+" started.", "Runquill "+m.Subject+"이(가) 시작되었습니다.")
+	case notifyRuleTriggered:
+		series := m.Subject + ruleScopeSuffix(m.Detail, ko)
+		summary = pick(fmt.Sprintf("%s is %s %s, against %s for %s.", series, alertNumber(m.Value), m.Unit, m.Reason, notifyDuration(m.Waiting, locale)),
+			fmt.Sprintf("%s 값이 %s %s로, %s 동안 조건 %s을(를) 만족했습니다.", series, alertNumber(m.Value), m.Unit, notifyDuration(m.Waiting, locale), m.Reason))
+	case notifyRuleRecovered:
+		series := m.Subject + ruleScopeSuffix(m.Detail, ko)
+		summary = pick(series+" is back within the rule's threshold.", series+" 값이 다시 규칙의 기준 안에 있습니다.")
 	}
 	if d := m.duration(); d > 0 {
 		summary += pick(" It was open for "+notifyDuration(d, locale)+".", " "+notifyDuration(d, locale)+" 동안 열려 있었습니다.")
@@ -517,6 +534,9 @@ func notifyReasonCode(kind notifyKind, reason string) string {
 	if reason == "" {
 		return ""
 	}
+	if kind == notifyRuleTriggered {
+		return reason // the rule's own condition
+	}
 	if kind == notifyJobFailed {
 		head, last, quoted := strings.Cut(reason, failureLastError)
 		if !quoted {
@@ -525,6 +545,22 @@ func notifyReasonCode(kind notifyKind, reason string) string {
 		return head + failureLastError + classifyError(last)
 	}
 	return classifyError(reason)
+}
+
+// ruleScopeSuffix names a rule's series scope after the series, such as " (pool gpu)".
+func ruleScopeSuffix(scope string, ko bool) string {
+	if scope == "" {
+		return ""
+	}
+	if ko {
+		return "(" + notifyScopeLabel(scope, true) + ")"
+	}
+	return " (" + notifyScopeLabel(scope, false) + ")"
+}
+
+// alertNumber writes a measured value with at most four decimals.
+func alertNumber(v float64) string {
+	return strconv.FormatFloat(math.Round(v*10000)/10000, 'f', -1, 64)
 }
 
 // notifyDuration writes d coarsely, such as "1h 5m" or "1시간 5분".

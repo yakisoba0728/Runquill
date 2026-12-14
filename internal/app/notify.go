@@ -73,6 +73,8 @@ const (
 	notifyJobConclusion       notifyKind = "job_conclusion"
 	notifyAudit               notifyKind = "audit"
 	notifyManagerStarted      notifyKind = "manager_started"
+	notifyRuleTriggered       notifyKind = "rule_triggered"
+	notifyRuleRecovered       notifyKind = "rule_recovered"
 )
 
 // notifyEvent is one notification. Only the fields relevant to Kind need to be set.
@@ -97,6 +99,7 @@ type notifyEvent struct {
 	Limit  float64 // the threshold Value crossed: a share, the warm target or the budget
 	Count  int     // launch_failing: consecutive failures; capacity_saturated: queued jobs
 	// Rule and Title name the user rule of a rule event; Severity replaces the kind's default severity.
+	// A rule event's Subject is the series, Detail its scope and Reason the condition, such as "p95 > 600".
 	Rule     int64
 	Title    string
 	Severity string
@@ -139,6 +142,8 @@ func (e notifyEvent) key() string {
 		return "cost/" + e.Subject + "/" + e.Detail
 	case notifyJobConclusion:
 		return "conclusion/" + strconv.FormatInt(e.JobID, 10)
+	case notifyRuleTriggered, notifyRuleRecovered:
+		return "rule/" + strconv.FormatInt(e.Rule, 10)
 	case notifyAudit, notifyManagerStarted:
 		// Every one is its own notification.
 		return string(e.Kind) + "/" + e.Subject + " " + e.Detail + "/" + strconv.FormatInt(e.Time.UnixNano(), 10)
@@ -150,7 +155,7 @@ func (e notifyEvent) recovery() bool {
 	switch e.Kind {
 	case notifyQueueRecovered, notifyHostRecovered, notifyBackupRecovered, notifyGitHubRecovered,
 		notifyLaunchRecovered, notifyImagePullRecovered, notifyCapacityRecovered, notifyWarmTargetMet,
-		notifyGitHubRateRecovered, notifyBackupFresh:
+		notifyGitHubRateRecovered, notifyBackupFresh, notifyRuleRecovered:
 		return true
 	}
 	return false
@@ -234,6 +239,11 @@ func (e notifyEvent) text() string {
 		s = fmt.Sprintf("Runquill: %s by %s: %s", e.Subject, cmp.Or(e.Actor, "runquill"), e.Detail)
 	case notifyManagerStarted:
 		s = "Runquill: manager started, version " + e.Subject
+	case notifyRuleTriggered:
+		s = fmt.Sprintf("Runquill: rule %q: %s%s is %s, against %s for %s", e.Title, e.Subject, ruleScopeSuffix(e.Detail, false),
+			alertNumber(e.Value), e.Reason, e.Waiting.Round(time.Second))
+	case notifyRuleRecovered:
+		s = fmt.Sprintf("Runquill: rule %q: %s%s is back within its threshold", e.Title, e.Subject, ruleScopeSuffix(e.Detail, false))
 	default:
 		s = "Runquill: " + string(e.Kind)
 	}
@@ -283,7 +293,7 @@ func (e notifyEvent) payload(format string) notifyPayload {
 // measured reports whether the event carries Value and Limit, which may be 0.
 func (e notifyEvent) measured() bool {
 	switch e.Kind {
-	case notifyCapacitySaturated, notifyWarmTargetUnmet, notifyGitHubRateLow, notifyCostBudget:
+	case notifyCapacitySaturated, notifyWarmTargetUnmet, notifyGitHubRateLow, notifyCostBudget, notifyRuleTriggered:
 		return true
 	}
 	return false
@@ -494,14 +504,18 @@ func newNotifier(cfg notifyConfig) (*notifier, error) {
 		}
 		return nil, err
 	}
-	if _, err := n.db.ExecContext(start, notifySchema+incidentSchema); err != nil {
+	if _, err := n.db.ExecContext(start, notifySchema+incidentSchema+alertSchema); err != nil {
 		return fail(fmt.Errorf("create notification tables: %w", err))
 	}
 	if cfg.URL != "" {
 		n.env = envNotifyTarget(cfg)
 	}
 	n.cfg.URL, n.cfg.Client = "", nil
-	n.rules.Store(builtinAlertRules(n.cfg))
+	doc, revision, err := loadAlertDocument(start, n.db)
+	if err != nil {
+		return fail(fmt.Errorf("read alert rules: %w", err))
+	}
+	n.rules.Store(doc.ruleSet(n.cfg, revision))
 	targets, err := loadNotifyTargets(start, n.db, n.cfg, n.log)
 	if err != nil {
 		return fail(fmt.Errorf("load notification channels: %w", err))
@@ -614,7 +628,7 @@ func (n *notifier) Notify(ev notifyEvent) {
 	ctx, cancel := context.WithTimeout(context.Background(), notifyStoreTimeout)
 	defer cancel()
 	msg := newNotifyMessage(ev)
-	rule := n.rule(msg.Kind)
+	rule := n.ruleFor(msg)
 	if ev.Severity == "" {
 		msg.Severity = rule.Severity
 	}

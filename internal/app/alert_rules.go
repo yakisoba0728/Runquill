@@ -77,8 +77,12 @@ func builtinAlertRule(kind string, cfg notifyConfig) alertKindRule {
 // alertRuleSet is the rules in force. It is replaced whole, never changed.
 type alertRuleSet struct {
 	kinds map[string]alertKindRule
+	users []alertCompiledRule
 	// longest is the longest cooldown, after which a cooldown stamp can be forgotten.
 	longest time.Duration
+	// doc and revision are the saved settings the set was built from.
+	doc      alertDocument
+	revision int64
 }
 
 func newAlertRuleSet(kinds map[string]alertKindRule) *alertRuleSet {
@@ -95,6 +99,17 @@ func builtinAlertRules(cfg notifyConfig) *alertRuleSet {
 		kinds[kind] = builtinAlertRule(kind, cfg)
 	}
 	return newAlertRuleSet(kinds)
+}
+
+// ruleFor returns the rule that routes msg: its user rule for a rule event.
+// A user rule removed since its event was raised routes like the built-in rule.
+func (n *notifier) ruleFor(msg notifyMessage) alertKindRule {
+	if msg.Kind == incidentRule {
+		if rule, ok := n.rules.Load().userRule(msg.Rule); ok {
+			return rule.kindRule()
+		}
+	}
+	return n.rule(msg.Kind)
 }
 
 // rule returns kind's rule in force.

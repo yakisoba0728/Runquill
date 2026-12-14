@@ -217,6 +217,14 @@ func run(ctx context.Context) error {
 			panel.series.run(workerCtx)
 		}
 	}()
+	rulesExit := make(chan struct{})
+	go func() {
+		defer close(rulesExit)
+		// Threshold rules read the series, which are recorded only with the panel.
+		if panel != nil {
+			newRuleEvaluator(q.DB, notify, panel.metricDefinitions).run(workerCtx)
+		}
+	}()
 	pruneExit := make(chan struct{})
 	go func() {
 		defer close(pruneExit)
@@ -278,6 +286,7 @@ func run(ctx context.Context) error {
 	<-backupExit
 	<-githubExit
 	<-seriesExit
+	<-rulesExit
 	<-pruneExit
 	return serveErr
 }

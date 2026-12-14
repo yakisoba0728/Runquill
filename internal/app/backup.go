@@ -59,6 +59,7 @@ var queueBackupTables = []struct {
 	{"incident_notes", "id incident author at body", 5},
 	{"notify_channels", "id name kind enabled settings created_at updated_at", 7},
 	{"notify_secrets", "channel name value", 3},
+	{"alert_config", "id revision document", 3},
 }
 
 // queueCopyOmit names the credentials a queue copy leaves out. Unsealed
@@ -77,7 +78,7 @@ var queueBackupFilters = map[string]string{
 
 // queueBackupOptionalTables may be missing from an older queue or archive; the copy then leaves them empty.
 var queueBackupOptionalTables = []string{"operation_settings", "worker_authorities", "metric_series", "metric_points",
-	"incidents", "incident_notes", "notify_channels", "notify_secrets"}
+	"incidents", "incident_notes", "notify_channels", "notify_secrets", "alert_config"}
 
 func runQueueBackup(ctx context.Context, out io.Writer, command string, args []string) error {
 	flags := flag.NewFlagSet("runquill "+command, flag.ExitOnError)

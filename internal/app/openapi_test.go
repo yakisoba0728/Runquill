@@ -247,6 +247,8 @@ func TestOpenAPISchemasMatchGoStructs(t *testing.T) {
 		"NotifyChannel":    notifyChannelView{},
 		"NotifyTestResult": notifyTestResult{}, "TelegramChat": telegramChat{}, "TelegramChats": telegramChatsResponse{},
 		"NotifyDelivery": notifyDeliveryView{}, "NotifyDeliveryPage": notifyDeliveryPage{},
+		"AlertThresholds": alertThresholds{}, "AlertOverride": alertOverride{}, "AlertDefaultRule": alertDefaultView{},
+		"AlertUserRule": alertUserRule{}, "AlertRules": alertRulesResponse{},
 	} {
 		checkOpenAPIFields(t, name, schemas, schemas.get(name), value)
 	}

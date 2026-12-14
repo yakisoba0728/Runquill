@@ -34,6 +34,8 @@ tags:
     description: Problems Runquill detected, opened and resolved by the same events that send notifications.
   - name: notifications
     description: Notification channels and their delivery history. Secrets are write-only.
+  - name: alerts
+    description: The rule of every incident kind and user threshold rules on the time series.
 components:
   securitySchemes:
     sessionCookie:
@@ -1652,6 +1654,7 @@ components:
         - job_conclusion
         - audit
         - manager_started
+        - rule
     IncidentFields:
       type: object
       description: The latest values the problem reported. API tokens get reason as a code.
@@ -1893,6 +1896,217 @@ components:
         generated_signing_secret:
           type: string
           description: The signing secret Runquill generated, returned only by the request that created or rotated it.
+    AlertThresholds:
+      type: object
+      additionalProperties: false
+      description: 'The thresholds a kind reads; any other is refused. Durations are Go durations such as 15m. queue_stalled reads after, github_unreachable for, launch_failing count and window, capacity_saturated ratio and for, warm_target_unmet for, github_rate_low ratio, backup_stale factor and job_conclusion repositories.'
+      properties:
+        after:
+          type: string
+          description: How long the oldest job waits before queue_stalled, from 1m to 24h.
+        for:
+          type: string
+          description: How long the condition lasts before the incident opens, up to 24h.
+        window:
+          type: string
+          description: launch_failing's failures in a row happen within it, from 1m to 24h.
+        count:
+          type: integer
+          minimum: 1
+          maximum: 100
+          description: launch_failing's failures in a row.
+        ratio:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 1
+          description: The share of usable slots in use for capacity_saturated, or of the rate limit left for github_rate_low.
+        factor:
+          type: number
+          minimum: 1
+          maximum: 100
+          description: backup_stale's multiple of the backup interval.
+        repositories:
+          type: array
+          maxItems: 100
+          description: The repositories job_conclusion reports, as lowercase owner/name.
+          items:
+            type: string
+    AlertOverride:
+      type: object
+      additionalProperties: false
+      description: Saved changes to a kind's built-in rule. Absent fields keep the built-in value, which follows RUNQUILL_NOTIFY_COOLDOWN and RUNQUILL_NOTIFY_STALL_AFTER.
+      properties:
+        enabled:
+          type: boolean
+          description: A kind turned off opens no incident; its recovery closes one left open without a message. Turning job_conclusion on needs repositories.
+        severity:
+          type: string
+          enum: [info, warning, critical]
+        channels:
+          type: array
+          maxItems: 20
+          description: Only these channels receive the kind; 0 is RUNQUILL_NOTIFY_URL. Absent or empty sends to every channel whose own filter passes.
+          items:
+            type: integer
+            format: int64
+            minimum: 0
+        cooldown:
+          type: string
+          description: Minimum gap between repeats of one condition on one channel, from 1m to 168h.
+        thresholds:
+          $ref: '#/components/schemas/AlertThresholds'
+    AlertDefaultRule:
+      type: object
+      required: [kind, enabled, severity, channels, cooldown, thresholds]
+      description: A kind's rule in force.
+      properties:
+        kind:
+          $ref: '#/components/schemas/IncidentKind'
+        enabled:
+          type: boolean
+          description: job_conclusion and audit are off until turned on.
+        severity:
+          type: string
+          enum: [info, warning, critical]
+        channels:
+          type: array
+          description: Empty sends to every channel whose own filter passes.
+          items:
+            type: integer
+            format: int64
+        cooldown:
+          type: string
+        thresholds:
+          $ref: '#/components/schemas/AlertThresholds'
+        override:
+          $ref: '#/components/schemas/AlertOverride'
+    AlertUserRule:
+      type: object
+      required: [id, name, enabled, series, scope, agg, op, threshold, for, severity, channels, cooldown]
+      description: 'A threshold rule on one time series. A series recorded each minute is checked each minute, a latency series every five minutes. The incident opens once the condition holds over consecutive points for the duration, and closes on the first point that does not meet it. Its kind is rule and its scope rule:ID followed by the series scope.'
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+          maxLength: 100
+          description: The incident and message title.
+        enabled:
+          type: boolean
+        series:
+          type: string
+          description: A series from GET /api/metrics/catalog.
+        scope:
+          type: string
+          description: 'A scope the series has, such as pool:gpu, or empty for the fleet.'
+        agg:
+          type: string
+          enum: [avg, min, max, sum, p50, p95]
+          description: An agg the series has.
+        op:
+          type: string
+          enum: ['>', '>=', '<', '<=']
+        threshold:
+          type: number
+        for:
+          type: string
+          description: How long the condition holds before the incident opens, up to 24h; 0s opens it on the first point.
+        severity:
+          type: string
+          enum: [info, warning, critical]
+        channels:
+          type: array
+          maxItems: 20
+          description: Only these channels receive the rule; 0 is RUNQUILL_NOTIFY_URL. Empty sends to every channel whose own filter passes.
+          items:
+            type: integer
+            format: int64
+        cooldown:
+          type: string
+          description: From 1m to 168h; empty follows RUNQUILL_NOTIFY_COOLDOWN.
+    AlertUserRuleInput:
+      type: object
+      additionalProperties: false
+      required: [name, series, agg, op, threshold]
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: The ID of a saved rule; leave it out for a new rule. IDs are never reused.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        enabled:
+          type: boolean
+          default: true
+        series:
+          type: string
+        scope:
+          type: string
+          default: ''
+        agg:
+          type: string
+        op:
+          type: string
+          enum: ['>', '>=', '<', '<=']
+        threshold:
+          type: number
+        for:
+          type: string
+          default: 0s
+        severity:
+          type: string
+          enum: [info, warning, critical]
+          default: warning
+        channels:
+          type: array
+          maxItems: 20
+          items:
+            type: integer
+            format: int64
+            minimum: 0
+        cooldown:
+          type: string
+    AlertRules:
+      type: object
+      required: [revision, defaults, rules, max_rules]
+      properties:
+        revision:
+          type: integer
+          format: int64
+          description: Increases with every save; 0 before the first.
+        defaults:
+          type: array
+          description: Every incident kind but rule, in a fixed order.
+          items:
+            $ref: '#/components/schemas/AlertDefaultRule'
+        rules:
+          type: array
+          items:
+            $ref: '#/components/schemas/AlertUserRule'
+        max_rules:
+          type: integer
+    AlertRulesUpdate:
+      type: object
+      additionalProperties: false
+      description: Replaces every saved change. A kind left out of defaults returns to its built-in rule, and a saved rule left out of rules is removed, closing its open incident without a message.
+      properties:
+        revision:
+          type: integer
+          format: int64
+          description: When given, the save fails with 409 unless it is the saved revision.
+        defaults:
+          type: object
+          description: Changes by incident kind; rule is not a kind with a built-in rule.
+          additionalProperties:
+            $ref: '#/components/schemas/AlertOverride'
+        rules:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/AlertUserRuleInput'
     NotifyChannelRequest:
       type: object
       additionalProperties: false
@@ -4495,6 +4709,81 @@ paths:
           $ref: '#/components/responses/TooManyFailures'
         '503':
           description: 'Body "Could not read notification deliveries." or "Could not check panel access."'
+          content:
+            text/plain:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/alerts/rules:
+    get:
+      operationId: getAlertRules
+      tags: [alerts]
+      summary: The rule in force for every incident kind, the saved changes to it, and the user threshold rules.
+      x-runquill-permission: fleet:read
+      security:
+        - sessionCookie: []
+        - bearerToken: []
+      responses:
+        '200':
+          description: The rules.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertRules'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyFailures'
+        '503':
+          description: 'Body "Could not read the alert rules." or "Could not check panel access."'
+          content:
+            text/plain:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      operationId: saveAlertRules
+      tags: [alerts]
+      summary: Replaces the saved alert rule changes and threshold rules (body at most 64 KiB). Audited as alerts.rules.update.
+      description: Saved values win over RUNQUILL_NOTIFY_COOLDOWN and RUNQUILL_NOTIFY_STALL_AFTER and are included in queue backups. A threshold rule whose series, scope, agg, op or threshold changes starts over, and its open incident closes without a message.
+      x-runquill-permission: admin
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertRulesUpdate'
+      responses:
+        '200':
+          description: The rules as saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertRules'
+        '400':
+          description: Invalid JSON or an invalid rule. The body says which limit was not met, such as "Keep up to 50 threshold rules."
+          content:
+            text/plain:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: 'Body "The alert rules changed since you read them. Reload and try again."'
+          content:
+            text/plain:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          $ref: '#/components/responses/NotJSON'
+        '429':
+          $ref: '#/components/responses/TooManyFailures'
+        '503':
+          description: 'Body "Could not save the alert rules.", "Could not read the alert rules." or "Could not check panel access."'
           content:
             text/plain:
               schema:
