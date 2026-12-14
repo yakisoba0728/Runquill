@@ -26,7 +26,8 @@ export function unreadable(runner: { host?: string; job_id?: number }) {
   return "";
 }
 
-const stillRunning = (name: string) => runnerRows(live.get().snapshot).some((runner) => runner.name === name && runner.job_id);
+// A kept runner has stopped, so its log stream ends at once.
+const stillRunning = (name: string) => runnerRows(live.get().snapshot).some((runner) => runner.name === name && runner.job_id && !runner.kept_until);
 
 function lineNode(text: string) {
   const line = document.createElement("div");

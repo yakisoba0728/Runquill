@@ -76,6 +76,11 @@ func inspectStatus(ctx context.Context, db *sql.DB) (*statusReport, error) {
 	report.configure(runners.kind, scope, runners.pools, jobs, hosts,
 		jobPlacementDiagnostics{images: runners.images, runtime: runners.runtime, repoCap: repoCap})
 	report.PublicRepositories, _ = parseAllowPublic(os.Getenv(allowPublicEnv))
+	kept, err := readKeptRunners(ctx, db)
+	if err != nil {
+		return nil, fmt.Errorf("read kept runners: %w", err)
+	}
+	report.describeKept(kept, hosts, runners.runtime)
 	if probeErr != nil {
 		report.DockerError = strings.Join(strings.Fields(probeErr.Error()), " ")
 	}
@@ -156,7 +161,9 @@ type statusReport struct {
 	DockerError        string         `json:"docker_error,omitempty"`
 	// Pools lists the warm settings of each configured worker pool, so the panel can draw its warm schedule.
 	Pools []statusPool `json:"pools,omitempty"`
-	pools workerPools
+	// KeptRunners lists the stopped runners of failed jobs kept for debugging, oldest first.
+	KeptRunners []statusKeptRunner `json:"kept_runners,omitempty"`
+	pools       workerPools
 }
 
 // statusPool is a worker pool's warm runner settings, as RUNQUILL_WORKER_POOLS or the panel set them.
@@ -410,6 +417,18 @@ func (r statusReport) writeText(out io.Writer) error {
 				detail = strings.TrimSpace("pool=" + host.Pool + " " + detail)
 			}
 			fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", host.Name, host.Status, mode, slots, detail)
+		}
+		if err := table.Flush(); err != nil {
+			return err
+		}
+	}
+	if len(r.KeptRunners) > 0 {
+		fmt.Fprintln(table, "\nKEPT RUNNER\tHOST\tJOB\tUNTIL\tDETAIL")
+		for _, k := range r.KeptRunners {
+			fmt.Fprintf(table, "%s\t%s\t%d\t%s\t%s %s\n", k.Name, k.Host, k.JobID, k.ExpiresAt.Format(time.RFC3339), k.Repository, k.Conclusion)
+			for _, command := range k.InspectCommands {
+				fmt.Fprintf(table, "\t\t\t\t%s\n", command)
+			}
 		}
 		if err := table.Flush(); err != nil {
 			return err

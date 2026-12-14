@@ -1,19 +1,23 @@
 // Runners (design §4.5): every runner container or Pod Runquill observes, and the leases it holds without an
 // observation, with a detail pane. Ported from panelweb/views/runners.js. The pane has Details and, for operators and
-// admins (and the sample panel, as in v1), Logs: #/runners/NAME/logs (v1 views/logs.js, RunnerLogs.tsx).
-import { DataTable, EmptyState, SplitView, Tabs, useSplitViewNavigation, type Column } from "@yakihyuk0728/stratum-ui";
-import { useMemo, useRef, type ReactNode } from "react";
+// admins (and the sample panel, as in v1), Logs: #/runners/NAME/logs (v1 views/logs.js, RunnerLogs.tsx). A failed job's
+// stopped runner kept for debugging (kept_runners.go) shows how to read it and, for admins, a button that removes it.
+import { Button, DataTable, EmptyState, SplitView, Tabs, toast, useSplitViewNavigation, type Column } from "@yakihyuk0728/stratum-ui";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import { send, useBusy } from "../../actions";
 import { isSample } from "../../api";
 import { useScreenCommands, type ScreenCommand } from "../../commands";
 import { Clip, KeyValue, Notice, Page, StatusBadge } from "../../components";
+import { CopyField } from "../../components/CopyField";
+import { confirm } from "../../dialogs";
 import { isGitHubJobURL, poolName, runnerKey, runnerRows, runnerStatus, type RunnerRow } from "../../fleet";
 import { date } from "../../format";
 import { t } from "../../i18n";
-import { useLive } from "../../live";
+import { live, useLive } from "../../live";
 import { phoneColumns, useNarrow } from "../../narrow";
 import { format, navigate, type Route } from "../../router";
 import { can } from "../../session";
-import type { Job } from "../../types";
+import type { Job, KeptRunner } from "../../types";
 import { RunnerLogs, unreadable } from "./RunnerLogs";
 
 const enc = encodeURIComponent;
@@ -26,10 +30,67 @@ const image = (runner: RunnerRow) => runner.runner_image || runner.job?.runner_i
 const os = (runner: RunnerRow) => runner.runner_os || runner.job?.runner_os;
 
 function JobLink({ runner }: { runner: RunnerRow }) {
-  const job = runner.job;
+  // A kept runner's job has left the live jobs; its history page still opens.
+  const job = runner.job ?? (runner.kept && { id: runner.kept.job_id, repository: runner.kept.repository });
   if (!job) return <span className="text-text-hint">{t("Untracked runner")}</span>;
   const text = job.repository + " #" + job.id;
   return <a href={"#/jobs/" + job.id} title={text}>{text}</a>;
+}
+
+// What an inspection command (inspectKept) shows.
+const commandLabel = (command: string) => / logs /.test(command) ? "Read its log" : / cp /.test(command) ? "Copy its files" : "Show its details";
+
+// The GitHub results that keep a runner (keepFailedConclusions).
+const keptConclusions: Record<string, string> = { failure: "Failure", timed_out: "Timed out" };
+
+/** A kept runner's expiry, result and inspection commands, with the files it still holds. */
+function KeptSection({ kept, until }: { kept?: KeptRunner; until: string }) {
+  const [copied, setCopied] = useState("");
+  const commands = kept?.inspect_commands ?? [];
+  return (
+    <section aria-labelledby="kept-runner" className="pane-sections">
+      <h3 id="kept-runner">{t("Kept for debugging")}</h3>
+      <KeyValue rows={[
+        [t("Kept until"), date(until)],
+        ...(kept ? [[t("GitHub conclusion"), <StatusBadge status="FAILED" label={t(keptConclusions[kept.conclusion] ?? kept.conclusion)} />] as [ReactNode, ReactNode]] : []),
+      ]} />
+      <Notice tone="warning">
+        <p>{t("This stopped runner still holds the job's workspace and build output, including files written from secrets. Runquill removes it when the time runs out.")}</p>
+      </Notice>
+      {commands.length > 0 && (
+        <>
+          <p className="text-sm">{t("Run these commands where you can reach its host.")}</p>
+          {commands.map((command) => (
+            <CopyField key={command} label={t(commandLabel(command))} value={command} copyLabel={t("Copy")} report={setCopied} />
+          ))}
+          <p className="text-sm text-text-hint" role="status">{copied}</p>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Admins remove a kept runner before its time runs out. The sample panel has nothing to remove. */
+function RemoveKept({ runner }: { runner: RunnerRow }) {
+  const [busy, run, idle] = useBusy<"remove">();
+  if (!runner.kept_until || isSample() || !can("admin")) return null;
+  const remove = async (button: HTMLElement) => {
+    if (!idle() || !await confirm({
+      title: t("Remove the kept runner {name}?", { name: runner.name }),
+      description: t("Its workspace, build output and logs are deleted."),
+      confirmLabel: t("Remove"), danger: true, returnFocus: button,
+    })) return;
+    await run("remove", async () => {
+      if (await send("DELETE", "./api/runners/" + enc(runner.name) + "/kept") === undefined) return;
+      toast(t("Kept runner removed."), { tone: "success" });
+      await live.refresh();
+    });
+  };
+  return (
+    <SplitView.PaneFooter className="pane-actions">
+      <Button variant="danger" size="sm" loading={busy === "remove"} onClick={(event) => void remove(event.currentTarget)}>{t("Remove now")}</Button>
+    </SplitView.PaneFooter>
+  );
 }
 
 /** Runner logs: operators and admins with a session; the sample panel shows its fixed lines to everyone (v1). */
@@ -90,6 +151,8 @@ function RunnerPane({ name, runner, tab, open }: { name: string; runner?: Runner
       <div className="pane-sections">
         <KeyValue rows={rows} />
         {isGitHubJobURL(job?.url) && <p className="m-0"><a href={job.url} target="_blank" rel="noopener noreferrer">{t("Open in GitHub")}</a></p>}
+        {!job && isGitHubJobURL(runner.kept?.url) && <p className="m-0"><a href={runner.kept.url} target="_blank" rel="noopener noreferrer">{t("Open in GitHub")}</a></p>}
+        {runner.kept_until && <KeptSection kept={runner.kept} until={runner.kept_until} />}
       </div>
     );
   }
@@ -98,6 +161,7 @@ function RunnerPane({ name, runner, tab, open }: { name: string; runner?: Runner
       <>
         <SplitView.PaneHeader title={name} />
         <SplitView.PaneBody>{body}</SplitView.PaneBody>
+        {runner && <RemoveKept runner={runner} />}
       </>
     );
   }
@@ -118,19 +182,21 @@ function RunnerPane({ name, runner, tab, open }: { name: string; runner?: Runner
           </Tabs.Panel>
         </Tabs.Panels>
       </SplitView.PaneBody>
+      {runner && <RemoveKept runner={runner} />}
     </Tabs>
   );
 }
 
 /** The row a runner address shows: the one tracking a job when its name is on more than one host. */
 export const pick = (rows: RunnerRow[], name: string) =>
-  rows.find((runner) => runner.name === name && runner.job) ?? rows.find((runner) => runner.name === name);
+  rows.find((runner) => runner.name === name && (runner.job || runner.kept_until)) ?? rows.find((runner) => runner.name === name);
 
 export default function Runners({ route }: { route: Route }) {
   const snapshot = useLive((s) => s.snapshot);
   const rows = useMemo(() => runnerRows(snapshot), [snapshot]);
   const name = route.id ?? null;
   const observed = rows.filter((runner) => runner.runtime_state).length;
+  const kept = rows.filter((runner) => runner.kept_until).length;
   const open = (next: string, replace = false) => navigate(format({ screen: "infra/runners", id: next, params: new URLSearchParams() }), { replace });
   // The address is the name; a name on two hosts opens its first row, the one tracking a job if any.
   const names = useMemo(() => [...new Set(rows.map((runner) => runner.name))], [rows]);
@@ -147,7 +213,8 @@ export default function Runners({ route }: { route: Route }) {
   [rows, name, route.sub, allowed]);
   useScreenCommands(commands);
   return (
-    <Page title={t("Runners")} description={fleet ? t("{observed} observed, {leases} unobserved leases", { observed, leases: rows.length - observed }) : undefined}>
+    <Page title={t("Runners")} description={fleet ? t("{observed} observed, {leases} unobserved leases", { observed, leases: rows.length - observed })
+      + (kept ? ", " + t("{n} kept for debugging", { n: kept }) : "") : undefined}>
       <SplitView className="page-split" open={name !== null} onOpenChange={(next) => !next && navigate("#/infra/runners")} navigation={navigation}>
         <SplitView.List>
           <div className="tab-content">

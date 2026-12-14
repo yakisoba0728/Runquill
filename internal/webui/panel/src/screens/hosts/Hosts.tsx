@@ -312,7 +312,8 @@ function HostPane({ name, host, cordon, enrollment }: {
           <h3 id="host-runners">{t("Runners")}</h3>
           {runners.length ? (
             <ul className="pane-list">{runners.map((runner) => (
-              <li key={runner.name}><a className="font-mono" href={"#/infra/runners/" + enc(runner.name)}>{runner.name}</a></li>
+              <li key={runner.name}><a className="font-mono" href={"#/infra/runners/" + enc(runner.name)}>{runner.name}</a>
+                {runner.kept_until && <span className="block-sub">{t("Kept for debugging until {time}", { time: date(runner.kept_until) })}</span>}</li>
             ))}</ul>
           ) : <p className="text-sm text-text-hint">{t("No runners on this host.")}</p>}
         </section>

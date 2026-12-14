@@ -139,7 +139,8 @@ func (q *queue) migrate() error {
 	if _, err := q.Exec(workerAuthoritySchema); err != nil {
 		return err
 	}
-	if _, err := q.Exec(notifySchema + incidentSchema + alertSchema + alertSilenceSchema + notifyHeldSchema + notifyDigestSchema + notifyBatchSchema); err != nil {
+	if _, err := q.Exec(notifySchema + incidentSchema + alertSchema + alertSilenceSchema + notifyHeldSchema + notifyDigestSchema + notifyBatchSchema +
+		keptRunnerSchema); err != nil {
 		return err
 	}
 	for _, column := range []struct{ name, definition string }{
@@ -276,7 +277,7 @@ func (q *queue) jobs(ctx context.Context, condition string, args ...any) ([]job,
         SELECT job_id, repository, repository_id, installation_id, route, phase, changed_at,
                coalesce(runner_name, ''), coalesce(runner_host, ''), coalesce(runner_id, 0),
                coalesce(launched_at, 0), retry_at, retry_reason, coalesce(failure, ''), launch_failures,
-               coalesce(runner_launch_ms, 0)
+               coalesce(runner_launch_ms, 0), coalesce(conclusion, '')
         FROM jobs `+condition, args...)
 	if err != nil {
 		return nil, err
@@ -287,7 +288,7 @@ func (q *queue) jobs(ctx context.Context, condition string, args ...any) ([]job,
 		var j job
 		err := rows.Scan(&j.id, &j.repository, &j.repositoryID, &j.installationID, &j.route, &j.phase,
 			&j.changedAt, &j.runnerName, &j.runnerHost, &j.runnerID, &j.launchedAt, &j.retryAt,
-			&j.retryReason, &j.failure, &j.launchFailures, &j.runnerLaunchMS)
+			&j.retryReason, &j.failure, &j.launchFailures, &j.runnerLaunchMS, &j.conclusion)
 		if err != nil {
 			return nil, err
 		}

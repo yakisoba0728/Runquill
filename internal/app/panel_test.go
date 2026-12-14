@@ -286,6 +286,10 @@ func TestPanelServerMessagesHaveTranslations(t *testing.T) {
 		"warm_schedule.go": func(fn *ast.FuncDecl) bool { return fn != nil && fn.Name.Name == "compileWarmSchedule" },
 		// runquill host forget prints to the terminal; its audit action shows in the panel.
 		"host_forget.go": func(*ast.FuncDecl) bool { return false },
+		// Settings show the keep_failed checks, wrapped as "worker pool %q: %w", beside the removal route.
+		"kept_runners.go": func(fn *ast.FuncDecl) bool {
+			return fn != nil && (fn.Name.Name == "removeKeptRunner" || fn.Name.Name == "checkKeepFailed")
+		},
 	}
 	// Handlers may send a non-literal message only here, and only when its
 	// text is a checked sentinel or a dynamic detail handled by serverPatterns.
@@ -419,7 +423,7 @@ func TestPanelServerMessagesHaveTranslations(t *testing.T) {
 					}
 				case callee == "errors.New" && userFacing:
 					text(call.Args[0])
-				case callee == "fmt.Errorf" && userFacing && (name == "../workflow/rewrite.go" || name == "warm_schedule.go"):
+				case callee == "fmt.Errorf" && userFacing && (name == "../workflow/rewrite.go" || name == "warm_schedule.go" || name == "kept_runners.go"):
 					text(call)
 				case strings.HasSuffix(callee, ".refuse") || callee == "refuse":
 					if len(call.Args) == 2 && !text(call.Args[1]) {
@@ -555,7 +559,7 @@ func TestPanelRunnerInventoryKeepsUnobservedLeases(t *testing.T) {
 		{ID: 20, Runner: "leased", RunnerHost: "offline", Pool: "build"},
 		{ID: 30, Runner: "legacy"},
 	}
-	rows := panelRunnerInventory(hosts, jobs)
+	rows := panelRunnerInventory(hosts, jobs, nil)
 	if len(rows) != 3 || rows[0].JobID != 20 || rows[0].RuntimeState != "" ||
 		rows[1].JobID != 30 || rows[1].RuntimeState != "created" || rows[2].JobID != 10 ||
 		rows[2].RuntimeState != "running" || rows[2].Pool != "build" {

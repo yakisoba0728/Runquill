@@ -93,6 +93,24 @@ describe("settings draft", () => {
     expect(pools.lint).not.toHaveProperty("runtime");
   });
 
+  it("round-trips keeping failed runners and leaves it absent when off", () => {
+    const loaded = settings();
+    Object.assign(loaded.policy.worker_pools!.lint, { keep_failed_minutes: 120, keep_failed_max: 3 });
+    const draft = draftOf(loaded);
+    expect(draft.pools.map((pool) => [pool.keepFailed, pool.keepFailedMax])).toEqual([["", ""], ["120", "3"]]);
+    let pools = JSON.parse(JSON.stringify(settingsBody(draft).worker_pools));
+    expect(pools.build).not.toHaveProperty("keep_failed_minutes");
+    expect(pools.build).not.toHaveProperty("keep_failed_max");
+    expect([pools.lint.keep_failed_minutes, pools.lint.keep_failed_max]).toEqual([120, 3]);
+    Object.assign(draft.pools[0], { keepFailed: "60" });
+    Object.assign(draft.pools[1], { keepFailed: "0", keepFailedMax: "" });
+    expect(listChanges(draftOf(loaded).pools, draft.pools)).toBe(2);
+    pools = JSON.parse(JSON.stringify(settingsBody(draft).worker_pools));
+    expect(pools.build.keep_failed_minutes).toBe(60);
+    expect(pools.lint).not.toHaveProperty("keep_failed_minutes");
+    expect(pools.lint).not.toHaveProperty("keep_failed_max");
+  });
+
   it("drops empty warm, OS list and unrestricted repositories, and trims", () => {
     const draft = draftOf(settings());
     Object.assign(draft.pools[0], { warm: "", warmIdle: "0", images: " ", restrict: false, repositories: "o/x", name: " build " });

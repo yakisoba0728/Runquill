@@ -134,7 +134,13 @@ func (p *panelState) capture(ctx context.Context, q *queue, hosts []hostCapacity
 	}
 	report.configure(p.backend, p.repositoryScope, pools, jobs, hosts, placement)
 	report.PublicRepositories = p.allowPublic
-	inventory := panelRunnerInventory(hosts, report.Jobs)
+	kept, err := readKeptRunners(ctx, q.DB)
+	if err != nil {
+		slog.Warn("read kept runners", "error", err)
+		return
+	}
+	report.describeKept(kept, hosts, placement.runtime)
+	inventory := panelRunnerInventory(hosts, report.Jobs, report.KeptRunners)
 	if probeErr != nil {
 		report.DockerError = "Runner host discovery failed. Check the manager logs."
 	}

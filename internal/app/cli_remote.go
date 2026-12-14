@@ -554,7 +554,11 @@ func runRunnersList(ctx context.Context, c *apiClient, o *remoteOptions, _ []str
 		if runner.JobID != 0 {
 			job = strconv.FormatInt(runner.JobID, 10)
 		}
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", cell(runner.Name), cell(runner.Host), cell(runner.Pool), cell(runner.RuntimeState), job)
+		state := cell(runner.RuntimeState)
+		if runner.KeptUntil != nil {
+			state += ", kept until " + runner.KeptUntil.UTC().Format(time.RFC3339)
+		}
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", cell(runner.Name), cell(runner.Host), cell(runner.Pool), state, job)
 	}
 	return table.Flush()
 }

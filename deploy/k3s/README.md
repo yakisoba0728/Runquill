@@ -58,6 +58,8 @@ A runner Pod can stay Terminating, for example on a NotReady node. Runquill does
 | `RUNQUILL_K8S_JOB_MEMORY` | unset | Optional memory request and limit for both the runner and its init container, for example `4Gi`. |
 | `RUNQUILL_K8S_RUNNER_MODE` | `plain` | `plain` executes steps directly under UID 1001. `dind` adds the privileged Docker daemon for Docker builds and container-based jobs, actions, and services. |
 | `RUNQUILL_REGISTRY_MIRROR` | unset | Optional Docker Hub pull-through mirror for the `dind` daemon, such as `http://10.0.0.5:5000`. Use an address the Pod network reaches. See the [Docker Hub mirror](../../docs/runner-images.md#docker-hub-mirror) limits. |
+| `RUNQUILL_K8S_KEEP_FAILED_MINUTES` | `0` | Minutes to keep the stopped Pod of a failed private-repository job for debugging, up to `10080`. `0` deletes it at once. See [Keep failed runners for debugging](../../docs/workers.md#keep-failed-runners-for-debugging). |
+| `RUNQUILL_K8S_KEEP_FAILED_MAX` | `2` | Kept Pods at most, from `1` to `20`; `0` also means `2`. Later failed Pods are deleted as usual. |
 
 For DinD, use a dedicated cluster with trusted workflows. Label the approved worker nodes, set `RUNQUILL_K8S_NODE_SELECTOR` to select them, and allow privileged Pods in the runner namespace only. Keep the manager namespace restricted. Leave `RUNQUILL_DOCKER_HOSTS`, `RUNQUILL_DOCKER_HOST_LIMITS`, and `RUNQUILL_WORKER_POOLS` empty for this backend. `RUNQUILL_MAX_PER_REPOSITORY`, `RUNQUILL_SCHEDULER_WORKERS`, the `RUNQUILL_LOG_*` and `RUNQUILL_NOTIFY_*` settings apply here as well. Add them to `.env`, recreate `runquill-config`, and restart the Deployment. Use `runquill host cordon kubernetes` to pause new assignments without interrupting active jobs.
 
@@ -66,6 +68,8 @@ A job can select another [runner OS](../../docs/runner-images.md#select-an-os-in
 Each node pulls a runner image the first time it runs it. To let nodes fetch images another node already has, enable the K3s embedded registry mirror after reading its trust caveats in [Share pulled images between K3s nodes](../../docs/runner-images.md#share-pulled-images-between-k3s-nodes).
 
 Leave `RUNQUILL_CONTAINER_ENGINE` unset; this backend refuses any value other than `docker`. [Elastic limits](../../docs/elastic-limits.md) and [runner logs](../../docs/panel.md#runner-logs) do not apply to Kubernetes runners. [Scheduled backups](../../docs/backups.md) work here too: point `RUNQUILL_BACKUP_DIR` at a path on a persistent volume, preferably not the queue PVC, or upload them to S3.
+
+With `RUNQUILL_K8S_KEEP_FAILED_MINUTES` set, the stopped Pod of a failed private-repository job stays in `runquill-runners` without a slot until the time runs out or an administrator removes it in the panel's **Runners** screen. Its workspace and build output stay on the node with it. Read it with `kubectl -n runquill-runners logs POD -c runner` and `kubectl -n runquill-runners describe pod POD`, which the panel and `runquill status --json` list. `kubectl cp` and `kubectl exec` cannot reach a stopped container, so the job's files can be read only on the node itself.
 
 The default K3s local-path volume persists manager restarts on its storage node. Use cluster-appropriate persistent storage and backups for recovery from node loss. Keep the manager at one replica. Drain existing jobs before switching the runner backend.
 

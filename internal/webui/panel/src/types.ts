@@ -80,6 +80,26 @@ export interface Runner {
   runtime_state?: string;
   runner_os?: string;
   runner_image?: string;
+  /** Set while the stopped runner of a failed job is kept for debugging (kept_runners.go); it then holds no slot. */
+  kept_until?: string;
+}
+
+/** A failed job's stopped runner kept for debugging (status.go statusKeptRunner). */
+export interface KeptRunner {
+  name: string;
+  host: string;
+  pool?: string;
+  job_id: number;
+  repository: string;
+  workflow_name?: string;
+  /** GitHub's result for the job: failure or timed_out. */
+  conclusion: string;
+  url?: string;
+  kept_at: string;
+  expires_at: string;
+  runtime_state?: string;
+  /** Commands that read the runner's logs and files, run where the operator has access to its host. */
+  inspect_commands?: string[];
 }
 
 /** GET /api/jobs rows; GET /api/jobs/{id} adds timing and resources. */
@@ -226,6 +246,7 @@ export interface Fleet {
   };
   /** Each configured worker pool's warm settings (status.go statusPool). */
   pools?: StatusPool[];
+  kept_runners?: KeptRunner[];
 }
 
 /** One window of a pool's warm_schedule: days it starts on ("mon-fri", "sat,sun", empty for every day), HH:MM times. */

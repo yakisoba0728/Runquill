@@ -35,6 +35,8 @@
   "warm_schedule rule {n}: from and to must be times from 00:00 to 23:59",
   "warm_schedule rule {n}: warm must be between 0 and {max}",
   "warm_schedule rules {first} and {second} overlap on {day} at {time}",
+  "keep_failed_minutes must be between 0 and {n}",
+  "keep_failed_max must be between 0 and {n}",
   "worker pool {name}: {detail}",
   "host surplus is {surplus} CPUs but {lent} are lent; returning {amount} borrowed CPUs",
   "idle at {usage} of {guarantee} guaranteed CPUs; returning {amount} borrowed CPUs",

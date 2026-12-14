@@ -53,7 +53,7 @@ describe("i18n", () => {
     }
     // Codes and fixed text that are not translated.
     const literal = new Set(["POST", "PUT", "DELETE", "Meta+K /", "Control+K /", "Ctrl K", "English", "UTC",
-      "CORDONED", "RUNNING", "PAUSED", "STARTING", "CLEANUP", "UNKNOWN", "RETRY", "WAITING"]);
+      "CORDONED", "RUNNING", "PAUSED", "STARTING", "CLEANUP", "UNKNOWN", "RETRY", "WAITING", "KEPT"]);
     const missing = [...keys].filter((key) => !Object.hasOwn(ko, key) && !literal.has(key));
     expect(missing).toEqual([]);
   });

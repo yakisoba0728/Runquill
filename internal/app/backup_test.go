@@ -166,6 +166,9 @@ var queueBackupExclusions = map[string]string{
 	"notify_digests": "the time of each channel's last digest",
 	// A restored manager sends no old notification, so it has no batch to space the next message from.
 	"notify_batches": "when each channel's latest notification batch goes out",
+	// Kept runners are containers on the previous fleet's hosts and expire within a week; gc --remove-orphans
+	// removes one a restore leaves behind.
+	"kept_runners": "failed runners kept for debugging on the previous fleet's hosts",
 }
 
 func TestQueueBackupCoversEveryManagerColumn(t *testing.T) {

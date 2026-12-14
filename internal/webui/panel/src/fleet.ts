@@ -1,12 +1,12 @@
 // Snapshot helpers shared by the shell and screens, ported from panelweb/fleet.js and the state labels in panelweb/ui.js.
 import { serverText, t } from "./i18n";
-import type { Host, Job, Runner, Snapshot } from "./types";
+import type { Host, Job, KeptRunner, Runner, Snapshot } from "./types";
 
 export type Tone = "neutral" | "success" | "warning" | "danger";
 
 const tones: Record<string, Tone> = {
   RUNNING: "success", UP: "success", CLEANED: "success", FINISHED: "success", DONE: "success",
-  WAITING: "warning", RETRY: "warning", CORDONED: "warning", CLEANUP: "warning", STARTING: "warning", PAUSED: "warning",
+  WAITING: "warning", RETRY: "warning", CORDONED: "warning", CLEANUP: "warning", STARTING: "warning", PAUSED: "warning", KEPT: "warning",
   FAILED: "danger", UNAVAILABLE: "danger",
 };
 
@@ -15,7 +15,7 @@ const labels: Record<string, string> = {
   RUNNING: "Running", UP: "Ready", CLEANED: "Cleaned up", FINISHED: "Finished", DONE: "Done",
   WAITING: "Waiting", RETRY: "Retry scheduled", CORDONED: "On maintenance", CLEANUP: "Cleaning up",
   STARTING: "Starting", PAUSED: "Paused", FAILED: "Failed", UNAVAILABLE: "Unavailable", OFFLINE: "Offline",
-  UNKNOWN: "Unknown",
+  UNKNOWN: "Unknown", KEPT: "Kept for debugging",
 };
 
 export const statusTone = (status: string): Tone => tones[status] ?? "neutral";
@@ -54,11 +54,12 @@ const runtimeStates: Record<string, string> = {
   running: "RUNNING", paused: "PAUSED", created: "STARTING", pending: "STARTING", dead: "CLEANUP", exited: "CLEANUP",
 };
 
-/** A runner's runtime state as a status code; UNKNOWN when its lease has no observation. */
-export const runnerStatus = (runner: Runner) =>
-  runner.runtime_state ? runtimeStates[runner.runtime_state] ?? runner.runtime_state.toUpperCase() : "UNKNOWN";
+/** A runner's runtime state as a status code; KEPT for a failed job's runner kept for debugging, UNKNOWN when its lease has no observation. */
+export const runnerStatus = (runner: Runner) => runner.kept_until ? "KEPT"
+  : runner.runtime_state ? runtimeStates[runner.runtime_state] ?? runner.runtime_state.toUpperCase() : "UNKNOWN";
 
-export type RunnerRow = Runner & { job?: Job };
+/** job: the job whose lease the runner holds; kept: the failed job's details while the runner is kept for debugging. */
+export type RunnerRow = Runner & { job?: Job; kept?: KeptRunner };
 
 /** runner_inventory joined with the jobs the runners hold. */
 /**
@@ -69,7 +70,10 @@ export const runnerKey = (runner: { name: string; host?: string }) => (runner.ho
 
 export function runnerRows(snapshot: Snapshot | null): RunnerRow[] {
   const jobs = new Map((snapshot?.fleet?.jobs ?? []).map((job) => [job.id, job]));
-  return (snapshot?.runner_inventory ?? []).map((runner) => ({ ...runner, job: runner.job_id ? jobs.get(runner.job_id) : undefined }));
+  const kept = new Map((snapshot?.fleet?.kept_runners ?? []).map((runner) => [runnerKey(runner), runner]));
+  return (snapshot?.runner_inventory ?? []).map((runner) => ({
+    ...runner, job: runner.job_id ? jobs.get(runner.job_id) : undefined, kept: runner.kept_until ? kept.get(runnerKey(runner)) : undefined,
+  }));
 }
 
 export interface PoolRow {
