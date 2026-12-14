@@ -11,7 +11,7 @@
 | `internal/workflow/` and `internal/route/` | Offline workflow inspection and rewriting, and the runner label selectors shared with the scheduler. |
 | `internal/webui/` | Embedded setup wizard and panel assets. Panel v2 source is in `panel/`, its committed build is in `panelv2/`, and the legacy panel is in `panelweb/`. |
 | `internal/backupseal/` | The sealed backup format and its streaming encryption and decryption. |
-| `runner/`, `deploy/`, `api/`, `examples/` | The runner image, K3s manifest, OpenAPI contract and starter workflows. The installer and Compose files are at the root. |
+| `runner/`, `deploy/`, `api/`, `examples/` | The runner image, K3s manifest, Grafana dashboard and Prometheus rules, OpenAPI contract and starter workflows. The installer and Compose files are at the root. A test in `internal/app` checks the dashboard and rules against the metrics. |
 
 ## Develop and release
 
