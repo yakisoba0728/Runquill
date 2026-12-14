@@ -1,0 +1,98 @@
+POST https://hooks.example.com/runquill
+Content-Type: application/json
+User-Agent: runquill
+X-Runquill-Delivery: 6f1c2a52-0b9e-4c55-9d1e-8a3f5f0c7b11
+X-Runquill-Event: host_offline
+X-Runquill-Signature: sha256=b0e2aa919cf2fe410798ba1c6748ff080f20c79eed9f2e090237b4cd30019908
+X-Runquill-Timestamp: 1796119200
+X-Team: ci
+
+{
+  "schema": "runquill.event.v1",
+  "delivery": "6f1c2a52-0b9e-4c55-9d1e-8a3f5f0c7b11",
+  "event": "host_offline",
+  "kind": "host_offline",
+  "severity": "critical",
+  "resolved": false,
+  "scope": "host:builder-1",
+  "title": "호스트 오프라인: builder-1",
+  "summary": "이 호스트의 러너 목록을 읽지 못했습니다. 다시 응답할 때까지 러너 슬롯을 그대로 잡아 둡니다.",
+  "occurred_at": "2026-12-01T09:30:00Z",
+  "url": "https://runquill.example.com/#/incidents/7",
+  "incident": {
+    "id": 7,
+    "occurrences": 2,
+    "flapping": true,
+    "opened_at": "2026-12-01T09:27:00Z"
+  },
+  "data": {
+    "host": "builder-1"
+  }
+}
+
+POST https://hooks.example.com/runquill
+Content-Type: application/json
+User-Agent: runquill
+X-Runquill-Delivery: 0d5e7f8a-1b2c-4d3e-8f4a-5b6c7d8e9f00
+X-Runquill-Event: host_recovered
+X-Runquill-Signature: sha256=aee350b1b03259a862cf485d589be13079529b8cc2a66100260d24acce019f9b
+X-Runquill-Timestamp: 1796119200
+X-Team: ci
+
+{
+  "schema": "runquill.event.v1",
+  "delivery": "0d5e7f8a-1b2c-4d3e-8f4a-5b6c7d8e9f00",
+  "event": "host_recovered",
+  "kind": "host_offline",
+  "severity": "critical",
+  "resolved": true,
+  "scope": "host:builder-1",
+  "title": "호스트 복구: builder-1",
+  "summary": "호스트가 다시 응답합니다. 28분 동안 열려 있었습니다.",
+  "occurred_at": "2026-12-01T09:55:00Z",
+  "url": "https://runquill.example.com/#/incidents/7",
+  "incident": {
+    "id": 7,
+    "occurrences": 2,
+    "flapping": true,
+    "opened_at": "2026-12-01T09:27:00Z"
+  },
+  "data": {
+    "host": "builder-1"
+  }
+}
+
+POST https://hooks.example.com/runquill
+Content-Type: application/json
+User-Agent: runquill
+X-Runquill-Delivery: a9b8c7d6-e5f4-4a3b-9c2d-1e0f9a8b7c6d
+X-Runquill-Event: job_failed
+X-Runquill-Signature: sha256=a07d6027f956eca2469c42aab88c75653d4847a6bb105e6c90d9bbf6bdd3194a
+X-Runquill-Timestamp: 1796119200
+X-Team: ci
+
+{
+  "schema": "runquill.event.v1",
+  "delivery": "a9b8c7d6-e5f4-4a3b-9c2d-1e0f9a8b7c6d",
+  "event": "job_failed",
+  "kind": "job_failed",
+  "severity": "warning",
+  "resolved": false,
+  "scope": "repo:acme/app",
+  "title": "작업 실패: acme/app",
+  "summary": "Runquill이 작업 \"build \u0026 test \u003clinux\u003e\"(42)을(를) 실패로 기록했습니다: not started within 24 hours; last error: auth_failed",
+  "occurred_at": "2026-12-01T10:30:00Z",
+  "incident": {
+    "id": 8,
+    "occurrences": 1,
+    "flapping": false,
+    "opened_at": "2026-12-01T10:30:00Z"
+  },
+  "data": {
+    "repository": "acme/app",
+    "job": "build \u0026 test \u003clinux\u003e",
+    "job_id": 42,
+    "reason": "not started within 24 hours; last error: auth_failed"
+  }
+}
+

@@ -185,11 +185,9 @@ func (m *fleetMetrics) writePrometheus(w io.Writer) {
 	counter("runner_launch_errors_total", "Errors while attempting to launch a runner.", m.launchErrors.Load())
 	counter("runner_lease_releases_total", "Runner leases released after reconciliation.", m.releases.Load())
 	counter("scheduler_tick_errors_total", "Scheduler ticks that returned an error.", m.tickErrors.Load())
-	if m.notify != nil {
-		counter("notifications_sent_total", "Notifications delivered to the webhook.", m.notify.Sent())
-		counter("notifications_failed_total", "Notifications not delivered after all attempts.", m.notify.Failed())
-		counter("notifications_dropped_total", "Notifications discarded because the queue was full or closed.", m.notify.Dropped())
-	}
+	// Each notification channel has its own series, labelled channel="env"
+	// for RUNQUILL_NOTIFY_URL and with the channel ID for the panel's.
+	m.notify.writePrometheus(w)
 	m.outcomes.writePrometheus(w)
 	m.elastic.writePrometheus(w)
 	m.writeJobStages(w)

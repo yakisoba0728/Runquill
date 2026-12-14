@@ -52,7 +52,7 @@ scrape_configs:
 
 For K3s, add `RUNQUILL_METRICS_ADDR=127.0.0.1:9090` to the manager configuration and restart it. Use a collector in the same Pod or `kubectl -n runquill-system port-forward deployment/runquill 9090:9090` for local inspection. To scrape a non-loopback address, mount the token as a Kubernetes Secret and restrict network access to the collector. The bundled `runquill-manager` NetworkPolicy admits only ports 8080 and 8081, so add the metrics port to it with the collector as the allowed source.
 
-Metric values describe the fleet as a whole. Samples carry no repository, job or runner identifiers. Only the elastic gauges below carry a host label, and only the job stage histograms carry pool and backend labels. `runquill_build_info` carries the manager version, and `runquill_jobs_finished_total` a fixed set of [job outcomes](#freshness-and-job-outcomes).
+Metric values describe the fleet as a whole. Samples carry no repository, job or runner identifiers. Only the elastic gauges below carry a host label, only the job stage histograms carry pool and backend labels, and only the notification counters carry a channel label. `runquill_build_info` carries the manager version, and `runquill_jobs_finished_total` a fixed set of [job outcomes](#freshness-and-job-outcomes).
 
 | Gauge | Meaning |
 | --- | --- |
@@ -64,7 +64,9 @@ Metric values describe the fleet as a whole. Samples carry no repository, job or
 
 Counters `runquill_runner_starts_total`, `runquill_runner_launch_errors_total`, `runquill_runner_lease_releases_total`, and `runquill_scheduler_tick_errors_total` reset on manager restart. Lease releases include cleanup before a retry and can include jobs that did not finish successfully.
 
-With [notifications](operations.md#send-notifications) configured, `runquill_notifications_sent_total`, `runquill_notifications_failed_total` and `runquill_notifications_dropped_total` count events delivered to the webhook, events not delivered after all attempts, and events discarded because the in-memory queue was full or the manager was stopping. These counters are absent without `RUNQUILL_NOTIFY_URL` and also reset on manager restart.
+With [notification channels](notifications.md) configured, `runquill_notifications_sent_total`, `runquill_notifications_failed_total` and `runquill_notifications_dropped_total` count notifications delivered, notifications not delivered after all attempts, and notifications discarded because a channel had 500 waiting or the manager was stopping. Each channel has its own series, labelled `channel="env"` for `RUNQUILL_NOTIFY_URL` and with the channel ID for a channel added in the panel, so `sum()` gives the totals earlier releases reported. The counters are absent while no channel is configured and also reset on manager restart.
+
+`runquill_incidents_open{severity="critical"|"warning"|"info"}` reports the [incidents](notifications.md#incidents) that are open, whether or not a channel is configured.
 
 The [elastic limits](elastic-limits.md) loop adds `runquill_elastic_changes_total{applied="true"|"false"}` for applied and observed-only decisions and `runquill_elastic_update_errors_total` for changes Docker rejected. With `RUNQUILL_ELASTIC` set to `observe` or `apply`, the gauges `runquill_elastic_surplus_cpus`, `runquill_elastic_lent_cpus`, `runquill_elastic_surplus_memory_bytes`, `runquill_elastic_extra_memory_bytes` and `runquill_elastic_held_slots` report each managed local host, labelled `host`, when its pool sets `cpus` or `memory_mib`. The counters reset on manager restart.
 
@@ -144,10 +146,12 @@ While the [panel](panel.md) is enabled, the manager also keeps its own time seri
 | `latency.scheduler_wait`, `latency.github_assign`, `latency.execution` | fleet, pool | p50 and p95 of the [job stages](#job-stage-histograms) of the same name, computed exactly from the jobs that finished in each 5-minute or hourly interval. These series have no 1-minute points. |
 | `github.rate_remaining` | fleet | The lowest share of the GitHub REST rate limit left in each minute, from the `X-RateLimit-Remaining` and `X-RateLimit-Limit` headers of GitHub's responses. |
 | `freshness.webhook`, `freshness.poll` | fleet | Seconds since the last webhook and the last successful poll. |
+| `notify.sent`, `notify.failed` | channel | Notifications each [channel](notifications.md#channels) delivered, and those it gave up on after every attempt. `channel:env` is `RUNQUILL_NOTIFY_URL` and `channel:ID` a panel channel. |
+| `incidents.open` | fleet | Open [incidents](notifications.md#events-and-incidents). |
 
 `GET /api/metrics/catalog` lists every series with its unit, aggregations, resolutions and the scopes recorded so far. `GET /api/metrics/query` returns points. Repeat `series` for up to 20 series, and add these parameters as needed:
 
-- `scope`: omit it for the whole fleet, or use `pool:NAME`, `host:NAME` or `repo:OWNER/NAME`. `pool:*`, `host:*` and `repo:*` return every recorded scope of that kind, up to 20 series.
+- `scope`: omit it for the whole fleet, or use `pool:NAME`, `host:NAME`, `repo:OWNER/NAME`, `channel:env` or `channel:ID`. `pool:*`, `host:*`, `repo:*` and `channel:*` return every recorded scope of that kind, up to 20 series.
 - `from` and `to`: Unix seconds or RFC 3339 times, at most 90 days apart. The default is the last 6 hours.
 - `step`: seconds per point, a multiple of the resolution.
 - `agg`: `avg`, `min`, `max`, `sum`, `p50` or `p95`. Each series uses its first aggregation by default.

@@ -1,0 +1,121 @@
+POST https://discord.com/api/webhooks/123/discord-secret?thread_id=998877665544332211&wait=true
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "allowed_mentions": {
+    "parse": [],
+    "roles": [
+      "112233445566778899"
+    ]
+  },
+  "content": "\u003c@\u0026112233445566778899\u003e",
+  "embeds": [
+    {
+      "color": 14232864,
+      "description": "이 호스트의 러너 목록을 읽지 못했습니다. 다시 응답할 때까지 러너 슬롯을 그대로 잡아 둡니다.\n\n[패널에서 보기](https://runquill.example.com/#/incidents/7)",
+      "fields": [
+        {
+          "inline": true,
+          "name": "심각도",
+          "value": "critical"
+        },
+        {
+          "inline": true,
+          "name": "범위",
+          "value": "호스트 builder-1"
+        },
+        {
+          "inline": true,
+          "name": "인시던트",
+          "value": "\\#7"
+        },
+        {
+          "inline": true,
+          "name": "발생 횟수",
+          "value": "2번\\(흔들림\\)"
+        }
+      ],
+      "timestamp": "2026-12-01T09:30:00Z",
+      "title": "🔴 호스트 오프라인: builder-1",
+      "url": "https://runquill.example.com/#/incidents/7"
+    }
+  ]
+}
+
+POST https://discord.com/api/webhooks/123/discord-secret?thread_id=998877665544332211&wait=true
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "allowed_mentions": {
+    "parse": []
+  },
+  "embeds": [
+    {
+      "color": 1226602,
+      "description": "호스트가 다시 응답합니다. 28분 동안 열려 있었습니다.\n\n[패널에서 보기](https://runquill.example.com/#/incidents/7)",
+      "fields": [
+        {
+          "inline": true,
+          "name": "심각도",
+          "value": "resolved"
+        },
+        {
+          "inline": true,
+          "name": "범위",
+          "value": "호스트 builder-1"
+        },
+        {
+          "inline": true,
+          "name": "인시던트",
+          "value": "\\#7"
+        },
+        {
+          "inline": true,
+          "name": "발생 횟수",
+          "value": "2번\\(흔들림\\)"
+        }
+      ],
+      "timestamp": "2026-12-01T09:55:00Z",
+      "title": "✅ 호스트 복구: builder-1",
+      "url": "https://runquill.example.com/#/incidents/7"
+    }
+  ]
+}
+
+POST https://discord.com/api/webhooks/123/discord-secret?thread_id=998877665544332211&wait=true
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "allowed_mentions": {
+    "parse": []
+  },
+  "embeds": [
+    {
+      "color": 16224265,
+      "description": "Runquill이 작업 \"build \u0026 test \u003clinux\\\u003e\"\\(42\\)을\\(를\\) 실패로 기록했습니다: not started within 24 hours; last error: auth\\_failed",
+      "fields": [
+        {
+          "inline": true,
+          "name": "심각도",
+          "value": "warning"
+        },
+        {
+          "inline": true,
+          "name": "범위",
+          "value": "저장소 acme/app"
+        },
+        {
+          "inline": true,
+          "name": "인시던트",
+          "value": "\\#8"
+        }
+      ],
+      "timestamp": "2026-12-01T10:30:00Z",
+      "title": "🟠 작업 실패: acme/app"
+    }
+  ]
+}
+

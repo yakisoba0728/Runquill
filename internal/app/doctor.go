@@ -212,12 +212,8 @@ func checkStrayHosts(ctx context.Context, report func(string, error), warn func(
 // loaders. It reports a setting only when it is configured or invalid, and never contacts S3.
 func checkManagerSettings(ctx context.Context, report func(string, error), info func(string)) {
 	checkBackupSettings(report, info)
-	notify, err := notifierFromEnv(os.Getenv)
-	if err != nil {
+	if _, configured, err := notifyConfigFromEnv(os.Getenv); err != nil || configured {
 		report("notifications (RUNQUILL_NOTIFY_*)", err)
-	} else if notify != nil {
-		notify.Close(ctx)
-		report("notifications (RUNQUILL_NOTIFY_*)", nil)
 	}
 	if elastic, err := loadElasticConfig(os.Getenv); err != nil || elastic.Mode != elasticOff {
 		report("elastic limits (RUNQUILL_ELASTIC*)", err)

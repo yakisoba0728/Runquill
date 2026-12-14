@@ -312,10 +312,10 @@ func TestNotifyURLNeverLeaks(t *testing.T) {
 		if n.Failed() != 1 {
 			t.Fatalf("%s: failed = %d", base, n.Failed())
 		}
-		if _, err := n.post([]byte(`{}`)); err == nil {
-			t.Fatal("post after close succeeded")
+		if result := n.send(n.ctx, n.env, notifyTestMessage(time.Now())); result.err == nil {
+			t.Fatal("send after close succeeded")
 		} else {
-			check("post error", err.Error())
+			check("send error", result.err.Error())
 		}
 	}
 	if otherSink.requests.Load() != 0 {

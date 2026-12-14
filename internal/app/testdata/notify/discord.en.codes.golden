@@ -1,0 +1,121 @@
+POST https://discord.com/api/webhooks/123/discord-secret?thread_id=998877665544332211&wait=true
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "allowed_mentions": {
+    "parse": [],
+    "roles": [
+      "112233445566778899"
+    ]
+  },
+  "content": "\u003c@\u0026112233445566778899\u003e",
+  "embeds": [
+    {
+      "color": 14232864,
+      "description": "Runquill cannot read this host's runner inventory. Its runner slots stay reserved until it answers again.\n\n[Open in panel](https://runquill.example.com/#/incidents/7)",
+      "fields": [
+        {
+          "inline": true,
+          "name": "Severity",
+          "value": "critical"
+        },
+        {
+          "inline": true,
+          "name": "Scope",
+          "value": "host builder-1"
+        },
+        {
+          "inline": true,
+          "name": "Incident",
+          "value": "\\#7"
+        },
+        {
+          "inline": true,
+          "name": "Occurrences",
+          "value": "2 \\(flapping\\)"
+        }
+      ],
+      "timestamp": "2026-12-01T09:30:00Z",
+      "title": "🔴 Host offline: builder-1",
+      "url": "https://runquill.example.com/#/incidents/7"
+    }
+  ]
+}
+
+POST https://discord.com/api/webhooks/123/discord-secret?thread_id=998877665544332211&wait=true
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "allowed_mentions": {
+    "parse": []
+  },
+  "embeds": [
+    {
+      "color": 1226602,
+      "description": "The host answers again. It was open for 28m.\n\n[Open in panel](https://runquill.example.com/#/incidents/7)",
+      "fields": [
+        {
+          "inline": true,
+          "name": "Severity",
+          "value": "resolved"
+        },
+        {
+          "inline": true,
+          "name": "Scope",
+          "value": "host builder-1"
+        },
+        {
+          "inline": true,
+          "name": "Incident",
+          "value": "\\#7"
+        },
+        {
+          "inline": true,
+          "name": "Occurrences",
+          "value": "2 \\(flapping\\)"
+        }
+      ],
+      "timestamp": "2026-12-01T09:55:00Z",
+      "title": "✅ Host back online: builder-1",
+      "url": "https://runquill.example.com/#/incidents/7"
+    }
+  ]
+}
+
+POST https://discord.com/api/webhooks/123/discord-secret?thread_id=998877665544332211&wait=true
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "allowed_mentions": {
+    "parse": []
+  },
+  "embeds": [
+    {
+      "color": 16224265,
+      "description": "Runquill marked job \"build \u0026 test \u003clinux\\\u003e\" \\(42\\) failed: not started within 24 hours; last error: auth\\_failed",
+      "fields": [
+        {
+          "inline": true,
+          "name": "Severity",
+          "value": "warning"
+        },
+        {
+          "inline": true,
+          "name": "Scope",
+          "value": "repository acme/app"
+        },
+        {
+          "inline": true,
+          "name": "Incident",
+          "value": "\\#8"
+        }
+      ],
+      "timestamp": "2026-12-01T10:30:00Z",
+      "title": "🟠 Job failed: acme/app"
+    }
+  ]
+}
+

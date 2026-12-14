@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -315,7 +314,8 @@ func takeScheduledBackup(ctx context.Context, deps backupScheduleDeps, at time.T
 	defer os.RemoveAll(stage)
 	name := backupObjectName(at, cfg.passphrase != nil)
 	plain := filepath.Join(stage, "queue.sqlite3")
-	if err := backupQueue(ctx, io.Discard, deps.database, plain); err != nil {
+	// The copy keeps the notification secrets only when it is sealed below.
+	if err := publishQueueCopy(ctx, deps.database, plain, identity, queueArchiveID, queueCopyOmit{notifySecrets: passphrase == nil}); err != nil {
 		return "", 0, err
 	}
 	if err := verifyQueueBackup(ctx, plain, identity); err != nil {

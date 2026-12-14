@@ -1,9 +1,8 @@
 package app
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,10 +19,12 @@ import (
 	"time"
 )
 
-// Outbound webhook notifications for operator-relevant fleet events.
+// Outbound notifications for operator-relevant fleet events.
 //
-// The webhook URL is treated as a secret (Slack and similar services embed a
-// token in its path): it is never logged and never included in returned errors.
+// Webhook URLs and tokens are treated as secrets (Slack and similar services
+// embed a token in the URL): they are never logged and never included in
+// returned errors. The channels are in notify_channels.go, the outbox in
+// notify_outbox.go and incidents in incidents.go.
 
 const (
 	notifyFormatSlack = "slack" // {"text": ...} plus structured fields (default)
@@ -33,7 +35,7 @@ const (
 	notifyDefaultTimeout    = 10 * time.Second
 	notifyDefaultAttempts   = 3
 	notifyDefaultBackoff    = time.Second
-	notifyDefaultQueueSize  = 64
+	notifyDefaultQueueSize  = 500
 	notifyMaxTracked        = 4096
 	notifyUserAgent         = "runquill"
 )
@@ -149,18 +151,27 @@ func (e notifyEvent) payload(format string) notifyPayload {
 
 // notifyConfig configures a notifier. Zero values select defaults.
 type notifyConfig struct {
-	URL        string        // required; https, or http to a loopback host
+	URL        string        // RUNQUILL_NOTIFY_URL: https, or http to a loopback host; empty for none
 	Format     string        // notifyFormatSlack (default) or notifyFormatText
-	Cooldown   time.Duration // minimum gap between repeats of one condition
+	Cooldown   time.Duration // minimum gap between repeats of one condition on one channel
 	StallAfter time.Duration // queue stall threshold, for the caller's deriveNotifyEvents input
 	Timeout    time.Duration // per request
-	Attempts   int           // total attempts per event
+	Attempts   int           // total attempts per delivery
 	Backoff    time.Duration // first retry delay, doubled per attempt
-	QueueSize  int
-	Client     *http.Client // optional; copied and given a redirect policy
-	Logger     *slog.Logger // optional; defaults to slog.Default()
+	QueueSize  int           // pending deliveries kept per channel
+	Client     *http.Client  // optional; copied and given a redirect policy
+	Logger     *slog.Logger  // optional; defaults to slog.Default()
+	// DB holds the outbox, incidents and panel channels; nil uses a private
+	// in-memory database that ends with the notifier.
+	DB *sql.DB
+	// PanelURL is the RUNQUILL_PANEL_URL origin incident links start with; empty for none.
+	PanelURL string
+	// TelegramAPI replaces https://api.telegram.org, for tests.
+	TelegramAPI string
+	// MaintainEvery spaces incident and delivery housekeeping.
+	MaintainEvery time.Duration
 
-	now func() time.Time // test clock
+	now func() time.Time // test clock for incidents and cooldowns
 }
 
 // notifierFromEnv builds a notifier from RUNQUILL_NOTIFY_* variables.
@@ -174,12 +185,12 @@ func notifierFromEnv(getenv func(string) string) (*notifier, error) {
 	return newNotifier(cfg)
 }
 
+// notifyConfigFromEnv reads RUNQUILL_NOTIFY_*. ok reports whether
+// RUNQUILL_NOTIFY_URL is set; the cooldown and stall threshold apply to the
+// panel's channels as well, so they are read and checked either way.
 func notifyConfigFromEnv(getenv func(string) string) (notifyConfig, bool, error) {
 	cfg := notifyConfig{URL: strings.TrimSpace(getenv("RUNQUILL_NOTIFY_URL")),
 		Format: strings.TrimSpace(getenv("RUNQUILL_NOTIFY_FORMAT"))}
-	if cfg.URL == "" {
-		return notifyConfig{}, false, nil
-	}
 	for _, d := range []struct {
 		name string
 		dst  *time.Duration
@@ -194,46 +205,25 @@ func notifyConfigFromEnv(getenv func(string) string) (notifyConfig, bool, error)
 		}
 		*d.dst = v
 	}
-	return cfg, true, nil
+	if err := cfg.normalize(); err != nil {
+		return notifyConfig{}, false, err
+	}
+	return cfg, cfg.URL != "", nil
 }
 
-var (
-	errNotifyRedirect       = errors.New("webhook redirect to a different host refused")
-	errNotifyMethodRedirect = errors.New("webhook redirect refused because it would resend the POST as a GET without its body; only 307 and 308 redirects are followed")
-)
-
-type notifyItem struct {
-	ev    notifyEvent
-	stamp time.Time // cooldown stamp set at enqueue; zero for recovery events
-}
-
-type notifier struct {
-	url      string
-	cfg      notifyConfig
-	client   *http.Client
-	log      *slog.Logger
-	queue    chan notifyItem
-	ctx      context.Context
-	cancel   context.CancelFunc
-	done     chan struct{}
-	dropped  atomic.Uint64
-	failed   atomic.Uint64
-	sent     atomic.Uint64
-	mu       sync.Mutex
-	closed   bool
-	lastSent map[string]time.Time
-}
-
-func newNotifier(cfg notifyConfig) (*notifier, error) {
-	if err := notifyValidateURL(cfg.URL); err != nil {
-		return nil, err
+// normalize checks the configuration and fills in defaults. Its errors never mention the URL.
+func (cfg *notifyConfig) normalize() error {
+	if cfg.URL != "" {
+		if err := notifyValidateURL(cfg.URL); err != nil {
+			return err
+		}
 	}
 	switch cfg.Format {
 	case "":
 		cfg.Format = notifyFormatSlack
 	case notifyFormatSlack, notifyFormatText:
 	default:
-		return nil, fmt.Errorf("notify format must be %q or %q", notifyFormatSlack, notifyFormatText)
+		return fmt.Errorf("notify format must be %q or %q", notifyFormatSlack, notifyFormatText)
 	}
 	if cfg.Cooldown <= 0 {
 		cfg.Cooldown = notifyDefaultCooldown
@@ -253,26 +243,149 @@ func newNotifier(cfg notifyConfig) (*notifier, error) {
 	if cfg.QueueSize <= 0 {
 		cfg.QueueSize = notifyDefaultQueueSize
 	}
+	if cfg.MaintainEvery <= 0 {
+		cfg.MaintainEvery = time.Minute
+	}
 	if cfg.now == nil {
 		cfg.now = time.Now
+	}
+	return nil
+}
+
+var (
+	errNotifyRedirect       = errors.New("webhook redirect to a different host refused")
+	errNotifyMethodRedirect = errors.New("webhook redirect refused because it would resend the POST as a GET without its body; only 307 and 308 redirects are followed")
+)
+
+// notifier is the notification bus. Notify records the incident an event
+// opens or resolves, decides which channels receive it (admit), and writes
+// the deliveries to the outbox; the dispatcher (run) sends them.
+type notifier struct {
+	cfg       notifyConfig
+	client    *http.Client
+	log       *slog.Logger
+	db        *sql.DB
+	ownDB     bool
+	incidents *incidentTracker
+
+	ctx       context.Context
+	cancel    context.CancelFunc
+	done      chan struct{} // the dispatcher has stopped
+	maintDone chan struct{}
+	closing   chan struct{} // closed by Close
+	wake      chan struct{}
+	finish    sync.Once
+
+	mu       sync.Mutex
+	closed   bool
+	env      *notifyTarget           // RUNQUILL_NOTIFY_URL, nil when unset
+	targets  map[int64]*notifyTarget // panel channels by ID
+	lastSent map[int64]map[string]time.Time
+	counts   map[int64]*notifyCounts
+}
+
+type notifyCounts struct {
+	sent, failed, dropped atomic.Uint64
+}
+
+// notifyTarget is one channel as the bus routes to it: RUNQUILL_NOTIFY_URL
+// (ID 0) or a channel configured in the panel.
+type notifyTarget struct {
+	id       int64
+	name     string
+	kind     string
+	enabled  bool
+	settings notifyChannelSettings
+	// channel is nil while a required secret is missing.
+	channel notifyChannel
+	missing []string
+	// secrets are scrubbed from every error the channel reports.
+	secrets     []string
+	secretState map[string]notifySecretState
+	headerNames []string
+	created     time.Time
+	updated     time.Time
+}
+
+func (t *notifyTarget) label() string { return channelLabel(t.id) }
+
+func (t *notifyTarget) errorLabel() string {
+	if t.kind == notifyKindEnv {
+		return "notify webhook"
+	}
+	return "notify " + t.kind
+}
+
+func newNotifier(cfg notifyConfig) (*notifier, error) {
+	if err := cfg.normalize(); err != nil {
+		return nil, err
+	}
+	if cfg.URL == "" && cfg.DB == nil {
+		return nil, errors.New("notify URL is not a valid absolute URL")
 	}
 	logger := cfg.Logger
 	if logger == nil {
 		logger = slog.Default()
 	}
-	client := &http.Client{}
-	if cfg.Client != nil {
-		*client = *cfg.Client
-	}
-	client.CheckRedirect = notifyCheckRedirect
 	ctx, cancel := context.WithCancel(context.Background())
-	n := &notifier{url: cfg.URL, cfg: cfg, client: client, log: logger,
-		queue: make(chan notifyItem, cfg.QueueSize), ctx: ctx, cancel: cancel,
-		done: make(chan struct{}), lastSent: make(map[string]time.Time)}
-	n.cfg.URL = ""
-	n.cfg.Client = nil
+	n := &notifier{cfg: cfg, client: notifyHTTPClient(cfg.Client), log: logger, db: cfg.DB, ctx: ctx, cancel: cancel,
+		done: make(chan struct{}), maintDone: make(chan struct{}), closing: make(chan struct{}), wake: make(chan struct{}, 1),
+		targets: make(map[int64]*notifyTarget), lastSent: make(map[int64]map[string]time.Time),
+		counts: make(map[int64]*notifyCounts)}
+	start, stop := context.WithTimeout(ctx, 30*time.Second)
+	defer stop()
+	if n.db == nil {
+		db, err := sql.Open("sqlite", "file::memory:?_pragma=busy_timeout(5000)")
+		if err != nil {
+			cancel()
+			return nil, err
+		}
+		db.SetMaxOpenConns(1)
+		db.SetConnMaxLifetime(0)
+		db.SetConnMaxIdleTime(0)
+		n.db, n.ownDB = db, true
+	}
+	fail := func(err error) (*notifier, error) {
+		cancel()
+		if n.ownDB {
+			n.db.Close()
+		}
+		return nil, err
+	}
+	if _, err := n.db.ExecContext(start, notifySchema+incidentSchema); err != nil {
+		return fail(fmt.Errorf("create notification tables: %w", err))
+	}
+	if cfg.URL != "" {
+		n.env = envNotifyTarget(cfg)
+	}
+	n.cfg.URL, n.cfg.Client = "", nil
+	targets, err := loadNotifyTargets(start, n.db, n.cfg, n.log)
+	if err != nil {
+		return fail(fmt.Errorf("load notification channels: %w", err))
+	}
+	n.targets = targets
+	if err := n.resumeSending(start); err != nil {
+		return fail(fmt.Errorf("resume notification deliveries: %w", err))
+	}
+	if err := n.seedCooldowns(start); err != nil {
+		return fail(fmt.Errorf("read notification cooldowns: %w", err))
+	}
+	n.incidents = newIncidentTracker(n.db, n.log)
+	if err := n.incidents.refresh(start); err != nil {
+		return fail(fmt.Errorf("read incidents: %w", err))
+	}
 	go n.run()
+	go n.maintain()
 	return n, nil
+}
+
+// envNotifyTarget is the read-only channel RUNQUILL_NOTIFY_URL configures.
+func envNotifyTarget(cfg notifyConfig) *notifyTarget {
+	return &notifyTarget{id: 0, name: "RUNQUILL_NOTIFY_URL", kind: notifyKindEnv, enabled: true,
+		settings: notifyChannelSettings{Locale: notifyLocaleEnglish, Detail: notifyDetailFull, MinSeverity: severityInfo,
+			Kinds: []string{}, Format: cfg.Format},
+		channel: &envChannel{url: cfg.URL, format: cfg.Format}, secrets: []string{cfg.URL},
+		secretState: map[string]notifySecretState{notifySecretEnvURL: secretState(cfg.URL)}}
 }
 
 // notifyValidateURL never mentions the URL in its errors.
@@ -323,10 +436,11 @@ func (n *notifier) StallAfter() time.Duration {
 	return n.cfg.StallAfter
 }
 
-// Notify enqueues ev without blocking. Repeats of a condition inside the
-// cooldown are suppressed; a recovery event clears the cooldown so the next
-// occurrence notifies immediately, and is itself sent only if the problem was.
-// When the queue is full the oldest queued event is dropped.
+// Notify records ev and queues it for every channel that admits it. Repeats of
+// a condition inside the cooldown are suppressed per channel; a recovery
+// clears the cooldown so the next occurrence notifies immediately, and is
+// itself sent only where the problem was. A channel with too many pending
+// deliveries drops the oldest of the lowest severity.
 func (n *notifier) Notify(ev notifyEvent) {
 	if n == nil {
 		return
@@ -335,89 +449,189 @@ func (n *notifier) Notify(ev notifyEvent) {
 	if ev.Time.IsZero() {
 		ev.Time = now
 	}
-	key := ev.key()
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.closed {
-		n.dropped.Add(1)
+		for _, t := range n.targetsLocked() {
+			if t.enabled && t.channel != nil {
+				n.countsLocked(t.id).dropped.Add(1)
+			}
+		}
 		return
 	}
-	item := notifyItem{ev: ev}
-	if ev.recovery() {
-		if _, notified := n.lastSent[key]; !notified {
-			return
-		}
-		delete(n.lastSent, key)
-	} else {
-		if last, ok := n.lastSent[key]; ok && now.Sub(last) < n.cfg.Cooldown {
-			return
-		}
-		if len(n.lastSent) >= notifyMaxTracked {
-			n.pruneLocked(now)
-		}
-		n.lastSent[key] = now
-		item.stamp = now
+	ctx, cancel := context.WithTimeout(context.Background(), notifyStoreTimeout)
+	defer cancel()
+	msg := newNotifyMessage(ev)
+	ref, err := n.incidents.observe(ctx, msg, now)
+	if err != nil {
+		n.log.Warn("record incident", "kind", msg.Kind, "error", err)
 	}
-	for {
-		select {
-		case n.queue <- item:
-			return
-		default:
-		}
-		select {
-		case old := <-n.queue:
-			n.dropped.Add(1)
-			n.forgetLocked(old)
-		default:
+	msg.attach(ref, n.cfg.PanelURL)
+	key := ev.key()
+	var queued []notifyQueued
+	for _, t := range n.targetsLocked() {
+		if stamp, ok := n.admitLocked(t, msg, ref, key, now); ok {
+			queued = append(queued, notifyQueued{channel: t.id, key: key, stamp: stamp})
 		}
 	}
+	if len(queued) == 0 {
+		return
+	}
+	dropped, err := n.enqueue(ctx, msg, queued)
+	if err != nil {
+		n.log.Warn("queue notification", "kind", string(ev.Kind), "error", err)
+		for _, q := range queued {
+			n.countsLocked(q.channel).dropped.Add(1)
+			n.forgetLocked(q.channel, q.key, q.stamp.UnixNano())
+		}
+		return
+	}
+	for _, d := range dropped {
+		n.countsLocked(d.channel).dropped.Add(1)
+		n.forgetLocked(d.channel, d.key, d.stamp)
+	}
+	n.signal()
 }
 
-func (n *notifier) pruneLocked(now time.Time) {
-	for k, t := range n.lastSent {
-		if now.Sub(t) >= n.cfg.Cooldown {
-			delete(n.lastSent, k)
+// admitLocked decides whether channel t receives msg, and returns the cooldown
+// stamp it recorded. It is the one place where deliveries are filtered:
+// silences, quiet hours, maintenance windows and batching belong here.
+func (n *notifier) admitLocked(t *notifyTarget, msg notifyMessage, ref incidentRef, key string, now time.Time) (time.Time, bool) {
+	if !t.enabled || t.channel == nil || !t.settings.accepts(msg) {
+		return time.Time{}, false
+	}
+	sent := n.lastSent[t.id]
+	if sent == nil {
+		sent = make(map[string]time.Time)
+		n.lastSent[t.id] = sent
+	}
+	if msg.Resolved {
+		if _, notified := sent[key]; !notified {
+			return time.Time{}, false
+		}
+		delete(sent, key)
+		return time.Time{}, true
+	}
+	// An acknowledged incident stops repeating; its recovery is still sent.
+	if ref.Acked {
+		return time.Time{}, false
+	}
+	if last, ok := sent[key]; ok && now.Sub(last) < n.cfg.Cooldown {
+		return time.Time{}, false
+	}
+	if len(sent) >= notifyMaxTracked {
+		for k, t := range sent {
+			if now.Sub(t) >= n.cfg.Cooldown {
+				delete(sent, k)
+			}
 		}
 	}
+	sent[key] = now
+	return now, true
+}
+
+// targetsLocked lists the channels in routing order: RUNQUILL_NOTIFY_URL, then panel channels by ID.
+func (n *notifier) targetsLocked() []*notifyTarget {
+	targets := make([]*notifyTarget, 0, len(n.targets)+1)
+	if n.env != nil {
+		targets = append(targets, n.env)
+	}
+	ids := make([]int64, 0, len(n.targets))
+	for id := range n.targets {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		targets = append(targets, n.targets[id])
+	}
+	return targets
+}
+
+// target returns the channel with id, or nil.
+func (n *notifier) target(id int64) *notifyTarget {
+	if n == nil {
+		return nil
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if id == 0 {
+		return n.env
+	}
+	return n.targets[id]
+}
+
+func (n *notifier) countsLocked(id int64) *notifyCounts {
+	c := n.counts[id]
+	if c == nil {
+		c = &notifyCounts{}
+		n.counts[id] = c
+	}
+	return c
 }
 
 // forgetLocked clears the cooldown stamp of an undelivered event so the
 // condition is reported again on its next occurrence.
-func (n *notifier) forgetLocked(item notifyItem) {
-	if item.stamp.IsZero() {
+func (n *notifier) forgetLocked(channel int64, key string, stamp int64) {
+	if stamp == 0 {
 		return
 	}
-	if k := item.ev.key(); n.lastSent[k].Equal(item.stamp) {
-		delete(n.lastSent, k)
+	if last, ok := n.lastSent[channel][key]; ok && last.UnixNano() == stamp {
+		delete(n.lastSent[channel], key)
 	}
 }
 
-// Dropped counts events discarded because the queue was full or closed.
+// reloadChannels reads the panel's channels again after a change.
+func (n *notifier) reloadChannels(ctx context.Context) error {
+	if n == nil {
+		return nil
+	}
+	targets, err := loadNotifyTargets(ctx, n.db, n.cfg, n.log)
+	if err != nil {
+		return err
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for id := range n.targets {
+		if _, kept := targets[id]; !kept {
+			delete(n.lastSent, id)
+			delete(n.counts, id)
+		}
+	}
+	n.targets = targets
+	return nil
+}
+
+func (n *notifier) total(read func(*notifyCounts) uint64) uint64 {
+	if n == nil {
+		return 0
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	var sum uint64
+	for _, c := range n.counts {
+		sum += read(c)
+	}
+	return sum
+}
+
+// Dropped counts deliveries discarded because a channel's backlog was full or the notifier closed.
 func (n *notifier) Dropped() uint64 {
-	if n == nil {
-		return 0
-	}
-	return n.dropped.Load()
+	return n.total(func(c *notifyCounts) uint64 { return c.dropped.Load() })
 }
 
-// Failed counts events not delivered after all attempts.
+// Failed counts deliveries not accepted after all attempts.
 func (n *notifier) Failed() uint64 {
-	if n == nil {
-		return 0
-	}
-	return n.failed.Load()
+	return n.total(func(c *notifyCounts) uint64 { return c.failed.Load() })
 }
 
-// Sent counts delivered events.
+// Sent counts delivered notifications.
 func (n *notifier) Sent() uint64 {
-	if n == nil {
-		return 0
-	}
-	return n.sent.Load()
+	return n.total(func(c *notifyCounts) uint64 { return c.sent.Load() })
 }
 
-// Close stops accepting events and waits for queued ones to be delivered.
-// If ctx ends first, in-flight delivery is cancelled and ctx.Err() returned.
+// Close stops accepting events and waits until no delivery is pending. If ctx
+// ends first, in-flight requests are cancelled, the deliveries they carried
+// stay in the outbox for the next start, and ctx.Err() is returned.
 func (n *notifier) Close(ctx context.Context) error {
 	if n == nil {
 		return nil
@@ -425,115 +639,89 @@ func (n *notifier) Close(ctx context.Context) error {
 	n.mu.Lock()
 	if !n.closed {
 		n.closed = true
-		close(n.queue)
+		close(n.closing)
 	}
 	n.mu.Unlock()
+	var err error
 	select {
 	case <-n.done:
-		return nil
 	case <-ctx.Done():
 		n.cancel()
 		<-n.done
-		return ctx.Err()
+		err = ctx.Err()
 	}
-}
-
-func (n *notifier) run() {
-	defer close(n.done)
-	defer n.cancel()
-	for item := range n.queue {
-		if err := n.deliver(item.ev); err != nil {
-			n.mu.Lock()
-			n.forgetLocked(item)
-			n.mu.Unlock()
-			n.failed.Add(1)
-			n.log.Warn("notification not delivered", "kind", string(item.ev.Kind), "error", err)
-			continue
+	n.finish.Do(func() {
+		n.cancel()
+		<-n.maintDone
+		if n.ownDB {
+			n.db.Close()
 		}
-		n.sent.Add(1)
+	})
+	return err
+}
+
+// maintain resolves quiet one-shot incidents and deletes old incidents and
+// delivery records until the notifier stops.
+func (n *notifier) maintain() {
+	defer close(n.maintDone)
+	ticker := time.NewTicker(n.cfg.MaintainEvery)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-n.ctx.Done():
+			return
+		case <-ticker.C:
+			n.housekeep(n.ctx, n.cfg.now())
+		}
 	}
 }
 
-func (n *notifier) deliver(ev notifyEvent) error {
-	body, err := json.Marshal(ev.payload(n.cfg.Format))
-	if err != nil {
-		return err
+func (n *notifier) housekeep(ctx context.Context, now time.Time) {
+	if err := n.incidents.maintain(ctx, now); err != nil && ctx.Err() == nil {
+		n.log.Warn("maintain incidents", "error", err)
 	}
-	delay := n.cfg.Backoff
-	var lastErr error
-	for attempt := 1; attempt <= n.cfg.Attempts; attempt++ {
-		if attempt > 1 {
-			t := time.NewTimer(delay)
-			select {
-			case <-n.ctx.Done():
-				t.Stop()
-				return fmt.Errorf("%w (after %v)", n.ctx.Err(), lastErr)
-			case <-t.C:
+	if _, err := n.pruneDeliveries(ctx, time.Now()); err != nil && ctx.Err() == nil {
+		n.log.Warn("prune notification deliveries", "error", err)
+	}
+}
+
+// writePrometheus writes the notification counters by channel and the open
+// incidents by severity. A channel's counters restart with the manager.
+func (n *notifier) writePrometheus(w io.Writer) {
+	if n == nil {
+		return
+	}
+	n.mu.Lock()
+	ids := make([]int64, 0, len(n.counts)+len(n.targets)+1)
+	if n.env != nil {
+		ids = append(ids, 0)
+	}
+	for id := range n.targets {
+		ids = append(ids, id)
+	}
+	for id := range n.counts {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	values := make([][3]uint64, len(ids))
+	for i, id := range ids {
+		c := n.countsLocked(id)
+		values[i] = [3]uint64{c.sent.Load(), c.failed.Load(), c.dropped.Load()}
+	}
+	n.mu.Unlock()
+	if len(ids) > 0 {
+		for metric, help := range [3]string{"Notifications delivered, by channel.",
+			"Notifications not delivered after all attempts, by channel.",
+			"Notifications discarded because a channel's backlog was full or the manager was stopping, by channel."} {
+			name := "runquill_notifications_" + [3]string{"sent", "failed", "dropped"}[metric] + "_total"
+			fmt.Fprintf(w, "# HELP %s %s\n# TYPE %s counter\n", name, help, name)
+			for i, id := range ids {
+				fmt.Fprintf(w, "%s{channel=\"%s\"} %d\n", name, channelLabel(id), values[i][metric])
 			}
-			delay *= 2
-		}
-		retry, err := n.post(body)
-		if err == nil {
-			return nil
-		}
-		lastErr = err
-		if !retry {
-			return err
-		}
-		n.log.Debug("notification attempt failed", "kind", string(ev.Kind), "attempt", attempt, "error", err)
-	}
-	return lastErr
-}
-
-// post sends one request. Errors never contain the webhook URL.
-func (n *notifier) post(body []byte) (retry bool, err error) {
-	ctx, cancel := context.WithTimeout(n.ctx, n.cfg.Timeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, n.url, bytes.NewReader(body))
-	if err != nil {
-		return false, errors.New("notify webhook: cannot build request")
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", notifyUserAgent)
-	res, err := n.client.Do(req)
-	if err != nil {
-		for _, refused := range []error{errNotifyRedirect, errNotifyMethodRedirect} {
-			if errors.Is(err, refused) {
-				return false, errors.New("notify webhook: " + refused.Error())
-			}
-		}
-		return n.ctx.Err() == nil, n.redact(err)
-	}
-	defer res.Body.Close()
-	io.Copy(io.Discard, io.LimitReader(res.Body, 4<<10))
-	if res.StatusCode >= 200 && res.StatusCode < 300 {
-		return false, nil
-	}
-	err = fmt.Errorf("notify webhook: HTTP %d", res.StatusCode)
-	return res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500, err
-}
-
-// redact drops the *url.Error wrapper (which embeds the URL) and scrubs any
-// remaining occurrence of the URL or its path.
-func (n *notifier) redact(err error) error {
-	msg := err.Error()
-	var ue *url.Error
-	if errors.As(err, &ue) {
-		msg = ue.Err.Error()
-		if ue.Timeout() {
-			msg = "request timed out"
 		}
 	}
-	msg = strings.ReplaceAll(msg, n.url, "[redacted]")
-	if u, perr := url.Parse(n.url); perr == nil {
-		if u.RawQuery != "" {
-			msg = strings.ReplaceAll(msg, u.RawQuery, "[redacted]")
-		}
-		if len(u.Path) > 1 {
-			msg = strings.ReplaceAll(msg, u.Path, "[redacted]")
-		}
-	}
-	return errors.New("notify webhook: " + msg)
+	n.incidents.writePrometheus(w)
 }
 
 // notifyFleetInput is one observation of the fleet for deriveNotifyEvents.
@@ -588,11 +776,21 @@ func deriveNotifyEvents(prev notifyFleetState, in notifyFleetInput) ([]notifyEve
 type fleetAlerts struct {
 	notifier *notifier
 	state    notifyFleetState
+	// seeded is set once the state starts from the incidents still open, so a
+	// restarted manager closes them when their condition has cleared.
+	seeded bool
 }
 
 func (a *fleetAlerts) observe(ctx context.Context, q *queue, hosts []hostCapacity, now time.Time, capped bool) error {
 	if a == nil || a.notifier == nil {
 		return nil
+	}
+	if !a.seeded {
+		state, err := a.notifier.incidents.fleetState(ctx)
+		if err != nil {
+			return err
+		}
+		a.state, a.seeded = state, true
 	}
 	age, err := q.oldestQueuedAge(ctx, now, capped)
 	if err != nil {
@@ -604,11 +802,35 @@ func (a *fleetAlerts) observe(ctx context.Context, q *queue, hosts []hostCapacit
 	}
 	events, next := deriveNotifyEvents(a.state, notifyFleetInput{Now: now, OldestQueuedAge: age,
 		StallAfter: a.notifier.StallAfter(), HostsOnline: online})
+	// A host removed while offline is forgotten without a recovery.
+	for host := range a.state.Offline {
+		if _, observed := online[host]; !observed {
+			a.notifier.forget(notifyEvent{Kind: notifyHostRecovered, Host: host, Time: now})
+		}
+	}
 	a.state = next
 	for _, ev := range events {
 		a.notifier.Notify(ev)
 	}
 	return nil
+}
+
+// forget resolves the incident a recovery event names without notifying, and
+// clears its cooldown, for a condition that ended because its subject is gone.
+func (n *notifier) forget(ev notifyEvent) {
+	if n == nil {
+		return
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), notifyStoreTimeout)
+	defer cancel()
+	if _, err := n.incidents.observe(ctx, newNotifyMessage(ev), ev.Time); err != nil {
+		n.log.Warn("record incident", "kind", string(ev.Kind), "error", err)
+	}
+	for _, sent := range n.lastSent {
+		delete(sent, ev.key())
+	}
 }
 
 func (a *fleetAlerts) jobFailed(j job, now time.Time, reason string) {
@@ -711,6 +933,8 @@ func (a *githubAlerts) observe(now time.Time, problem string) []notifyEvent {
 }
 
 // watchGitHub sends github_unreachable and github_recovered until ctx ends.
+// An incident left open by an earlier run makes the first healthy observation
+// resolve it.
 func watchGitHub(ctx context.Context, api *github, n *notifier) {
 	if n == nil {
 		return
@@ -718,6 +942,7 @@ func watchGitHub(ctx context.Context, api *github, n *notifier) {
 	ticker := time.NewTicker(githubAlertEvery)
 	defer ticker.Stop()
 	var alerts githubAlerts
+	alerts.unreachable, _ = n.incidents.isOpen(ctx, incidentGitHubUnreachable, "")
 	for {
 		select {
 		case <-ctx.Done():

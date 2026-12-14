@@ -246,7 +246,9 @@ Set `RUNQUILL_NOTIFY_URL` to an incoming webhook, such as a Slack webhook, to re
 
 When a per-repository cap is configured, jobs of a repository that already has an active runner are left out of the stalled-queue age, so a cap alone does not raise `queue_stalled`. A condition that persists is repeated after `RUNQUILL_NOTIFY_COOLDOWN` (default `30m`). Recovery is sent once and only after its problem was notified.
 
-`RUNQUILL_NOTIFY_FORMAT=slack` (the default) posts `text` plus `source`, `kind`, `host`, `repository`, `job` (the runner label), `job_id`, `reason`, `waiting_seconds` (how long the queue has waited or GitHub has been unreachable) and `timestamp`. Use `text` for receivers that accept only `{"text": ...}`. Each event gets up to three attempts with a 10-second timeout, retrying on network errors, HTTP 429 and 5xx. Up to 64 events wait in memory, and the oldest is dropped when the queue is full. On shutdown, the manager waits up to 10 seconds for pending deliveries. With [metrics](metrics.md) enabled, the `runquill_notifications_*` counters track the results.
+`RUNQUILL_NOTIFY_FORMAT=slack` (the default) posts `text` plus `source`, `kind`, `host`, `repository`, `job` (the runner label), `job_id`, `reason`, `waiting_seconds` (how long the queue has waited or GitHub has been unreachable) and `timestamp`. Use `text` for receivers that accept only `{"text": ...}`. Each event gets up to three attempts with a 10-second timeout, retrying on network errors, HTTP 429 and 5xx. Deliveries wait in the queue database, so they survive a restart; up to 500 wait per channel, and the oldest of the lowest severity is dropped beyond that. On shutdown, the manager waits up to 10 seconds for deliveries due within 5 seconds. With [metrics](metrics.md) enabled, the `runquill_notifications_*` counters track the results.
+
+Runquill also records each problem as an incident that operators can acknowledge, and sends it to Slack, Discord, Telegram and signed webhook channels added through the panel API. See [Notifications and incidents](notifications.md).
 
 ## Back up and recover the queue
 

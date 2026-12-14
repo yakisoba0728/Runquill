@@ -1,0 +1,184 @@
+POST https://hooks.slack.com/services/T000/B000/slack-secret
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "🔴 Host offline: builder-1",
+        "type": "plain_text"
+      },
+      "type": "header"
+    },
+    {
+      "text": {
+        "text": "Runquill cannot read this host's runner inventory. Its runner slots stay reserved until it answers again.",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    },
+    {
+      "fields": [
+        {
+          "text": "*Severity*\ncritical",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*Scope*\nhost builder-1",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*Incident*\n#7",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*Occurrences*\n2 (flapping)",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "section"
+    },
+    {
+      "elements": [
+        {
+          "text": {
+            "text": "Open in panel",
+            "type": "plain_text"
+          },
+          "type": "button",
+          "url": "https://runquill.example.com/#/incidents/7"
+        }
+      ],
+      "type": "actions"
+    }
+  ],
+  "text": "🔴 [critical] Host offline: builder-1\nRunquill cannot read this host's runner inventory. Its runner slots stay reserved until it answers again.\n\u003chttps://runquill.example.com/#/incidents/7|Open in panel\u003e"
+}
+
+POST https://hooks.slack.com/services/T000/B000/slack-secret
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "✅ Host back online: builder-1",
+        "type": "plain_text"
+      },
+      "type": "header"
+    },
+    {
+      "text": {
+        "text": "The host answers again. It was open for 28m.",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    },
+    {
+      "fields": [
+        {
+          "text": "*Severity*\nresolved",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*Scope*\nhost builder-1",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*Incident*\n#7",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*Occurrences*\n2 (flapping)",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "section"
+    },
+    {
+      "elements": [
+        {
+          "text": {
+            "text": "Open in panel",
+            "type": "plain_text"
+          },
+          "type": "button",
+          "url": "https://runquill.example.com/#/incidents/7"
+        }
+      ],
+      "type": "actions"
+    }
+  ],
+  "text": "✅ [resolved] Host back online: builder-1\nThe host answers again. It was open for 28m.\n\u003chttps://runquill.example.com/#/incidents/7|Open in panel\u003e"
+}
+
+POST https://hooks.slack.com/services/T000/B000/slack-secret
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "🟠 Job failed: acme/app",
+        "type": "plain_text"
+      },
+      "type": "header"
+    },
+    {
+      "text": {
+        "text": "Runquill marked job \"build \u0026amp; test \u0026lt;linux\u0026gt;\" (42) failed: not started within 24 hours; last error: docker: Error response from daemon: pull access denied for \"ghcr.io/acme/runner\" \u0026lt;img\u0026gt;",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    },
+    {
+      "fields": [
+        {
+          "text": "*Severity*\nwarning",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*Scope*\nrepository acme/app",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*Incident*\n#8",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "section"
+    }
+  ],
+  "text": "🟠 [warning] Job failed: acme/app\nRunquill marked job \"build \u0026amp; test \u0026lt;linux\u0026gt;\" (42) failed: not started within 24 hours; last error: docker: Error response from daemon: pull access denied for \"ghcr.io/acme/runner\" \u0026lt;img\u0026gt;"
+}
+
+POST https://hooks.slack.com/services/T000/B000/slack-secret
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "text": "🔴 [critical] Host offline: builder-1\nRunquill cannot read this host's runner inventory. Its runner slots stay reserved until it answers again.\n\u003chttps://runquill.example.com/#/incidents/7|Open in panel\u003e"
+}
+
+POST https://hooks.slack.com/services/T000/B000/slack-secret
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "text": "✅ [resolved] Host back online: builder-1\nThe host answers again. It was open for 28m.\n\u003chttps://runquill.example.com/#/incidents/7|Open in panel\u003e"
+}
+
+POST https://hooks.slack.com/services/T000/B000/slack-secret
+Content-Type: application/json
+User-Agent: runquill
+
+{
+  "text": "🟠 [warning] Job failed: acme/app\nRunquill marked job \"build \u0026amp; test \u0026lt;linux\u0026gt;\" (42) failed: not started within 24 hours; last error: docker: Error response from daemon: pull access denied for \"ghcr.io/acme/runner\" \u0026lt;img\u0026gt;"
+}
+

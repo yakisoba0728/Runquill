@@ -491,8 +491,8 @@ var mcpTools = []mcpTool{
 		InputSchema: mcpObject(nil, map[string]*mcpSchema{
 			"series": {Type: "string", Description: "One series, such as queue.ready, slots.used, jobs.finished or latency.execution; an unknown name lists the others.",
 				Pattern: `^[a-z][a-z0-9_.]*$`, MaxLength: 64},
-			"scope": {Type: "string", Description: "pool:NAME, host:NAME or repo:OWNER/NAME, or pool:*, host:* or repo:* for every recorded scope of that kind. Omit for the fleet.",
-				Pattern: `^(pool|host|repo):\S+$`, MaxLength: metricMaxScope},
+			"scope": {Type: "string", Description: "pool:NAME, host:NAME, repo:OWNER/NAME, channel:env or channel:ID, or pool:*, host:*, repo:* or channel:* for every recorded scope of that kind. Omit for the fleet.",
+				Pattern: `^(pool|host|repo|channel):\S+$`, MaxLength: metricMaxScope},
 			"window": {Type: "string", Description: "The window, ending now.", Enum: []string{"1h", "6h", "24h", "7d", "30d", "90d"}, Default: "24h"},
 			"agg":    {Type: "string", Description: "The aggregation; defaults to the series' first. Needs series.", Enum: []string{"avg", "min", "max", "sum", "p50", "p95"}},
 		})},
