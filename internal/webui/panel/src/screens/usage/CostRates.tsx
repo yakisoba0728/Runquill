@@ -1,6 +1,6 @@
 // "Cost rates" for admins: PUT /api/usage/cost with the currency, the default runner-hour and GitHub-hosted per-minute
-// rates and per-pool overrides. Runquill ships no prices; the description links GitHub's pricing page. Errors stay in the
-// dialog, next to the form that caused them.
+// rates, per-pool overrides and the daily and monthly budgets the cost_budget alert watches. Runquill ships no prices;
+// the description links GitHub's pricing page. Errors stay in the dialog, next to the form that caused them.
 import { Button, Dialog, Field, Fieldset, Input } from "@yakihyuk0728/stratum-ui";
 import { useEffect, useState } from "react";
 import { errorText, request, type ApiError } from "../../api";
@@ -8,7 +8,7 @@ import { LoadError } from "../../components";
 import { confirm } from "../../dialogs";
 import { fill, t } from "../../i18n";
 import type { UsageCost } from "../../types";
-import { costBody, costDraft, maxPoolRates, type CostDraft, type PoolRateRow } from "./cost";
+import { costBody, costDraft, maxBudget, maxPoolRates, type CostDraft, type PoolRateRow } from "./cost";
 
 const pricingPage = "https://docs.github.com/en/billing/reference/actions-runner-pricing";
 
@@ -127,6 +127,18 @@ export function CostRates({ open, onOpenChange, rates, onSaved }: {
                 set({ pools: [...draft.pools, row] });
                 requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-entry="c-${row.key}"] input`)?.focus());
               }}>{t("Add pool rate")}</Button>
+            </div>
+          </Fieldset>
+          <Fieldset legend={t("Budgets")} description={t("Runquill opens a cost budget incident once per UTC day or month whose runner cost passes its budget, in the currency above. Budgets need a runner cost per hour.")}>
+            <div className="cost-grid">
+              <Field label={t("Daily budget")}>
+                <Input type="number" inputMode="decimal" min={0} max={maxBudget} step="any" value={draft.dailyBudget}
+                  onChange={(event) => set({ dailyBudget: event.currentTarget.value })} />
+              </Field>
+              <Field label={t("Monthly budget")}>
+                <Input type="number" inputMode="decimal" min={0} max={maxBudget} step="any" value={draft.monthlyBudget}
+                  onChange={(event) => set({ monthlyBudget: event.currentTarget.value })} />
+              </Field>
             </div>
           </Fieldset>
           {error && <LoadError error={error} />}
