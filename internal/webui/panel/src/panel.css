@@ -302,6 +302,23 @@ a.band-item:hover { background: var(--color-hover); color: var(--color-text); }
 .failure-list .block-sub { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-activity .activity-feed { max-height: 320px; }
 
+/* Monitoring (panel-v3.md §5.4) and incidents (§5.5) */
+.monitor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.explorer { display: grid; gap: 12px; min-width: 0; }
+.explorer-condition { display: flex; gap: 6px; }
+.explorer-condition > .input-wrap, .explorer-condition > input { flex: 1 1 auto; min-width: 0; }
+.explorer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.incident-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 8px 0 0; }
+.incident-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 12px 0; }
+.incident-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.incident-charts h3 { margin: 0 0 4px; font-weight: 600; }
+.affected-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.incident-note { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-form { display: grid; gap: 8px; justify-items: start; margin-top: 12px; }
+.note-form > .field { width: 100%; }
+.silence-length { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.incident-scope { flex: 0 1 260px; }
+
 /* Sign-in */
 .signin { min-height: 100dvh; display: grid; place-items: center; padding: 16px; box-sizing: border-box; }
 .signin-box {
@@ -378,7 +395,7 @@ a.band-item:hover { background: var(--color-hover); color: var(--color-text); }
 }
 
 @media (max-width: 1024px) {
-  .home-charts { grid-template-columns: minmax(0, 1fr); }
+  .home-charts, .monitor-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 520px) {

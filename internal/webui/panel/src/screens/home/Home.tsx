@@ -19,6 +19,7 @@ import { phoneColumns, useNarrow } from "../../narrow";
 import { useRequest } from "../../request";
 import { setParams, type Route } from "../../router";
 import { rebucket, useSeries, values, type SeriesState } from "../../series";
+import { exploreHref } from "../../monitor";
 import { homeQueries, outcomes } from "./queries";
 import type { HistoryJob, IncidentPage, Job, Snapshot } from "../../types";
 
@@ -122,18 +123,18 @@ function Kpis({ counts, series }: { counts: Summary | null; series: SeriesState 
   const usedShare = counts && counts.limit ? counts.used / counts.limit : 0;
   return (
     <section className="kpis" aria-label={t("Fleet figures")}>
-      <Kpi label={t("Queued jobs")} href="#/jobs" value={counts ? number(counts.queued) : wait} trend={queued}
+      <Kpi label={t("Queued jobs")} href={exploreHref({ series: "queue.ready" })} value={counts ? number(counts.queued) : wait} trend={queued}
         help={counts && t("{ready} ready, {retrying} retrying", { ready: counts.ready, retrying: counts.retrying })} />
-      <Kpi label={t("Longest wait")} href="#/jobs" value={counts ? (counts.oldestWait >= 0 ? duration(counts.oldestWait) : "—") : wait}
+      <Kpi label={t("Longest wait")} href={exploreHref({ series: "queue.oldest_wait" })} value={counts ? (counts.oldestWait >= 0 ? duration(counts.oldestWait) : "—") : wait}
         trend={values(fleet(series, "queue.oldest_wait"))} unit="s" tone={counts && counts.oldestWait >= 600 ? "warning" : undefined} />
-      <Kpi label={t("Running")} href="#/infra/runners" value={counts ? number(counts.running) : wait} trend={values(fleet(series, "runners.running"))} />
-      <Kpi label={t("Slots in use")} href="#/infra/hosts" value={counts ? t("{used} of {limit}", { used: number(counts.used), limit: number(counts.limit) }) : wait}
+      <Kpi label={t("Running")} href={exploreHref({ series: "runners.running" })} value={counts ? number(counts.running) : wait} trend={values(fleet(series, "runners.running"))} />
+      <Kpi label={t("Slots in use")} href={exploreHref({ series: "slots.used" })} value={counts ? t("{used} of {limit}", { used: number(counts.used), limit: number(counts.limit) }) : wait}
         help={counts && [percent(usedShare), t("{n} free", { n: counts.free }), counts.reserved ? t("{n} reserved", { n: counts.reserved }) : ""].filter(Boolean).join(" · ")}
         trend={values(fleet(series, "slots.used"))} tone={usedShare >= 0.9 ? "warning" : undefined} />
-      <Kpi label={t("Success rate")} href="#/jobs?tab=history" value={rate?.value != null ? percent(rate.value, 1) : "—"} trend={rate?.trend}
+      <Kpi label={t("Success rate")} href={exploreHref({ series: "jobs.finished.failure" })} value={rate?.value != null ? percent(rate.value, 1) : "—"} trend={rate?.trend}
         help={rate && rate.finished ? t("{n} finished, {failed} not successful", { n: number(rate.finished), failed: number(rate.failed) }) : t("No jobs finished in this range")}
         tone={rate?.value != null && rate.finished >= 10 && rate.value < 0.9 ? "danger" : undefined} />
-      <Kpi label={t("Wait p95")} href="#/jobs?tab=history" value={latest !== null ? duration(Math.round(latest)) : "—"} trend={p95} unit="s"
+      <Kpi label={t("Wait p95")} href={exploreHref({ series: "latency.scheduler_wait", agg: "p95" })} value={latest !== null ? duration(Math.round(latest)) : "—"} trend={p95} unit="s"
         help={t("Scheduler wait of finished jobs")} tone={latest !== null && latest >= 600 ? "warning" : undefined} />
     </section>
   );
