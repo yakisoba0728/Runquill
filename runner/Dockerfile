@@ -11,7 +11,7 @@ ARG RUNQUILL_DEBIAN12=pinned-debian12
 ARG RUNQUILL_UBUNTU2604=pinned-ubuntu26.04
 ARG RUNQUILL_DEBIAN13=pinned-debian13
 
-FROM ghcr.io/actions/actions-runner:latest@sha256:10b27a808cadac719f97ba54e0aad3f97de2809fae33a9d7c0e7173147952359 AS pinned-actions-runner
+FROM ghcr.io/actions/actions-runner:latest@sha256:c42d2486c3e48af611257202bf1616cceaa916d5b56d5a1c84a5a138d206e84f AS pinned-actions-runner
 FROM ubuntu:jammy@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb AS pinned-ubuntu22.04
 FROM debian:bookworm@sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75 AS pinned-debian12
 FROM ubuntu:resolute@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS pinned-ubuntu26.04
